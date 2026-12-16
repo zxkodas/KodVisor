@@ -5,6 +5,11 @@
 - [x] **Stage 0:** done. This PC can run our own hypervisor through AEHD. `build\check-hypervisor.exe` proves it.
 - [ ] **Stage 1, last step:** download 2048 and Rogue into `lc3/games/` (ask first), then the user plays 2048.
 
+**Waiting:** the user is going to reinstall with an official Windows (not Home). Don't start stage 2 before that. Afterwards:
+1. Install Visual Studio Build Tools 2022 (C++ tools) and Git, then run `.\test.ps1`. Its AEHD check will fail, which is expected.
+2. Turn on Windows Hypervisor Platform and restart.
+3. Use it for stage 2 instead of AEHD, because Microsoft still supports it. Port `tools/check-hypervisor.c` first.
+
 **Next:** write a short plan for stage 2. Start from `tools/check-hypervisor.c`, which already runs a few guest instructions.
 
 ## Stages
