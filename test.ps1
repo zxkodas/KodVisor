@@ -17,6 +17,14 @@ if ($LASTEXITCODE -eq 0 -and $text.StartsWith("Hello from LC-3!`n54321")) {
     $failed = $true
 }
 
+$text = (& "$build\check-hypervisor.exe") -join "`n"
+if ($LASTEXITCODE -eq 0) {
+    Write-Host 'ok      hypervisor check'
+} else {
+    Write-Host "FAILED  hypervisor check. It printed: $text"
+    $failed = $true
+}
+
 if ($failed) { Write-Host 'TESTS FAILED'; exit 1 }
 Write-Host 'ALL TESTS PASSED'
 exit 0
