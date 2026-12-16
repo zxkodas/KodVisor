@@ -1,0 +1,45 @@
+# Compiles everything into the build folder.
+$ErrorActionPreference = 'Stop'
+$root  = $PSScriptRoot
+$build = Join-Path $root 'build'
+$log   = Join-Path $build 'log.txt'
+New-Item -ItemType Directory -Force $build | Out-Null
+Set-Content $log '' -Encoding utf8
+
+# The compiler needs settings from a Microsoft script. Load them once per PowerShell window.
+if (-not $env:VSCMD_VER) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (-not $vs) { throw 'Visual Studio Build Tools with the C++ tools were not found.' }
+    $env:PATH += ';' + (Split-Path $vswhere) # Microsoft's script looks for vswhere here
+    cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+        if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] }
+    }
+}
+
+# /W4 /WX: many warnings, and every warning stops the build.
+$strict = '/nologo', '/std:c11', '/W4', '/WX', '/utf-8', '/D_CRT_SECURE_NO_WARNINGS'
+
+function Invoke-Compile($name, $sources, $options) {
+    $objDir = Join-Path $build "obj-$name"
+    New-Item -ItemType Directory -Force $objDir | Out-Null
+    $files = $sources | ForEach-Object { Join-Path $root $_ }
+    $out = & cl.exe $strict $options "/Fo$objDir\" "/Fd$objDir\" "/Fe$build\$name.exe" $files
+    $failed = $LASTEXITCODE -ne 0
+    Add-Content $log "== $name", $out -Encoding utf8
+    if ($failed) {
+        Write-Host "FAILED  $name"
+        $out | Select-String 'error|warning' | Select-Object -First 15 | ForEach-Object { Write-Host "  $($_.Line)" }
+        exit 1
+    }
+    Write-Host "ok      $name.exe"
+}
+
+Invoke-Compile 'lc3' @('lc3\main.c', 'lc3\lc3.c') @('/O2')
+# The tests also use AddressSanitizer, which stops the program on memory mistakes.
+Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsanitize=address')
+Invoke-Compile 'check-hypervisor' @('tools\check-hypervisor.c') @('/O2')
+
+& (Join-Path $root 'tools\hex2obj.ps1') (Join-Path $root 'lc3\programs\hello.hex') (Join-Path $build 'hello.obj')
+Write-Host 'ok      hello.obj'
+exit 0

@@ -1,0 +1,5 @@
+# Made by build.ps1
+build/
+
+# Downloaded games: other people's work, so they stay out of our history
+lc3/games/

@@ -1,0 +1,37 @@
+; A program in raw LC-3 machine code: prints a greeting, then counts down.
+; build.ps1 turns this file into build\hello.obj. Try changing the text!
+
+3000   ; load the program at address x3000
+
+; address  instruction
+E00A   ; x3000  LEA  R0, x300B     R0 = address of the text
+F022   ; x3001  TRAP PUTS          print the text at R0
+2006   ; x3002  LD   R0, x3009     R0 = the character '5'
+2206   ; x3003  LD   R1, x300A     R1 = 5, how many times to repeat
+F021   ; x3004  TRAP OUT           print the character in R0
+103F   ; x3005  ADD  R0, R0, #-1   go to the previous digit
+127F   ; x3006  ADD  R1, R1, #-1   one repeat fewer
+03FC   ; x3007  BRp  x3004         if R1 is still positive, go back
+F025   ; x3008  TRAP HALT          stop
+
+; data
+0035   ; x3009  the character '5'
+0005   ; x300A  the number 5
+0048   ; x300B  H
+0065   ; e
+006C   ; l
+006C   ; l
+006F   ; o
+0020   ; (space)
+0066   ; f
+0072   ; r
+006F   ; o
+006D   ; m
+0020   ; (space)
+004C   ; L
+0043   ; C
+002D   ; -
+0033   ; 3
+0021   ; !
+000A   ; new line
+0000   ; a zero marks the end of the text
