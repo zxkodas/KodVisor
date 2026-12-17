@@ -229,7 +229,7 @@ static const uint8_t ARP_QUESTION[42] = {
 
 static void test_arp(void)
 {
-    network_init(&network, NULL, keep_packet);
+    network_init(&network, NULL, keep_packet, NULL);
     sent_count = 0;
     network_handle(&network, ARP_QUESTION, sizeof(ARP_QUESTION));
     CHECK(sent_count, 1);

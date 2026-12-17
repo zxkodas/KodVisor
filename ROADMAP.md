@@ -9,17 +9,17 @@
   - [x] **2.2 It keeps time.** The timer interrupts the guest 100 times per second (`vm/pit.c`, `vm/pic.c`). An idle guest uses no CPU. Late ticks arrive afterwards. `test.ps1` compares the guest with the real clock.
   - [x] **2.3 It reads the keyboard.** A prompt with the commands `help`, `echo`, `time`, `wait`, `test` and `exit`. Ctrl+C closes the VM. The lesson is `docs/lessons/02-hypervisor.md`.
 
-- [ ] **Stage 3:** Linux in our VM. The shell works, and the network comes next.
+- [ ] **Stage 3:** Linux in our VM. The shell works, and the guest can find the address of a name.
   - [x] **3.1 Linux says its first words.** `tools/get-linux.ps1` downloads the kernel, and `vm/linux.c` loads it. Try it with `build\vm.exe linux\vmlinuz-virt`. It already starts completely and stops because it has no disk.
   - [x] **3.2 Linux starts without complaints.** It knows the date (`vm/rtc.c`) and the CPU's speed, finds a 16550A serial port, and restarts after `Unable to mount root fs`. `vm/tests_devices.c` tests each device alone.
   - [x] **3.3 A shell you can use.** `tools/make-initramfs.ps1` packs the files. Arrows, Ctrl+C, colors, `vi` and `poweroff` work. Ctrl+Alt+C closes the VM, even if the guest is stuck. `vm/tests_console.c` tests the keys in a real console. The lesson is `docs/lessons/03-linux.md`.
   - The user asked for the network now, instead of in stage 6, to use `ssh`, and for neofetch in the VM.
   - [x] **3.4 Alpine with neofetch.** The initramfs is now Alpine's small system ("minirootfs"), bash, the original neofetch script and our `initramfs/` folder. `neofetch` takes less than a second.
   - [x] **3.5 A network card.** `vm/netcard.c` is a virtio card at a memory address, and `vm/network.c` is the other end of the cable: it answers ARP and `ping` as 10.0.2.2. The guest is 10.0.2.15. `vm/tests_network.c` tests both alone. The lesson is `docs/lessons/04-network.md`.
-  - [ ] **3.6 Addresses and names.** First pack `af_packet.ko` too, from `initramfs-virt`: the DHCP program needs it. Then DHCP, UDP and DNS, translated to normal Windows connections (NAT), without third-party libraries. Test: the guest finds the address of a name.
+  - [x] **3.6 Addresses and names.** The guest gets its address by DHCP (`vm/dhcp.c`). Its UDP packets go to the internet through Windows sockets (`vm/nat.c`), and questions about names go to the DNS server that Windows uses. `vm/tests_nat.c` tests all three. The lesson is `docs/lessons/05-internet.md`.
   - [ ] **3.7 Real connections.** TCP through the same NAT. It's the hardest one. Add an `ssh` client. Tests: `wget` from a small server in `test.ps1`. The user tries `ssh` and `apk add`. First remove the `no-network` line from `initramfs/init`.
 
-**Next:** step 3.6. The user tried step 3.3 with the real keyboard, and it works well.
+**Next:** step 3.7. The user tried step 3.3 with the real keyboard, and it works well.
 
 
 ## Stages
@@ -57,6 +57,11 @@ None.
 - For a device at a memory address, WHP doesn't say what the instruction does. `WinHvEmulation`, which is part of Windows, does the instruction's work. So we don't decode instructions ourselves.
 - The network card's driver comes from Alpine's `initramfs-virt` (10 MB), not from the package `linux-virt` (42 MB). It has `virtio_net`, `failover`, `net_failover` and `af_packet`.
 - The network card takes no packets while the guest has no free buffer: they're lost, as in a real network. TCP (step 3.7) has to send them again, or wait.
+- NAT keeps 64 UDP conversations, and forgets the quietest one when it needs room. An answer of more than 1472 bytes is lost, because we don't join or split packets. Normal DNS answers are shorter.
+- The guest can reach the internet and the home network, but not 127.0.0.1 or other ports of 10.0.2.2. The test of step 3.7 needs a way to reach a server on this PC.
+- `ping` only works to 10.0.2.2. Other addresses don't answer.
+- `test.ps1` needs internet now. It asks for `dns.msftncsi.com`, which Windows uses to check its own connection, so its address never changes.
+- `vm-tests.exe` only starts from `test.ps1`, because that's where the path to AddressSanitizer is set.
 - If a VM is open, `build.ps1` can't replace `vm.exe`. Rename the open one instead of closing the user's VM.
 - Alpine's kernel has no `earlyprintk`. Use `earlycon` to see early messages.
 - Without a network, `apk` waits 10 seconds for it each time, and neofetch calls `apk`. So `initramfs/init` turns its network off.

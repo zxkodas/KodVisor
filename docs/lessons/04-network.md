@@ -23,7 +23,7 @@ The part of Linux that knows how to use the card is a **driver**, `virtio_net`. 
 3. Linux sends "are you there?" with some bytes. That's ICMP.
 4. We swap the two addresses and send the same bytes back.
 
-All of that is in [network.c](../../vm/network.c), and no packet leaves the PC yet.
+All of that is in [network.c](../../vm/network.c). No packet leaves the PC for this.
 
 ## Try it
 
@@ -39,8 +39,8 @@ All of that is in [network.c](../../vm/network.c), and no packet leaves the PC y
 | `ip neigh` | The MACs that Linux learned by asking. Try it before and after a `ping` |
 | `cat /proc/interrupts` | The line `virtio0` counts our calls |
 
-Then change something: in `network.c`, the answer to a ping has `to[IP_TIME_LEFT] = 64`. Write another number up to 255, run `.\build.ps1`, and look for it in what `ping` prints.
+Then change something: in `network.c`, each packet that we send has `ip[IP_TIME_LEFT] = 64`. Write another number up to 255, run `.\build.ps1`, and look for it in what `ping` prints.
 
 ## What comes next
 
-10.0.2.2 will become a door. When the guest wants to talk to the internet, our program will open a normal Windows connection and carry the data between both.
+10.0.2.2 becomes a door to the internet, in [lesson 5](05-internet.md).

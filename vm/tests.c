@@ -1,5 +1,5 @@
 // Tests the parts of the VM that work without a hypervisor. The devices are in tests_devices.c
-// and tests_network.c.
+// and tests_network.c, and the way to the internet is in tests_nat.c.
 // test.ps1 tests the complete VM.
 #include "boot.h"
 #include "linux.h"
@@ -104,6 +104,7 @@ int main(void)
 {
     test_devices();
     test_network();
+    test_internet();
     test_boot();
     test_linux();
 

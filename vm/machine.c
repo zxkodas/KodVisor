@@ -43,6 +43,24 @@ static void send_to_guest(void *context, const uint8_t *packet, size_t size)
     netcard_receive(&machine->card, packet, size);
 }
 
+// And the way from the gateway to the world.
+static void send_to_world(void *context, const Conversation *who, const uint8_t *data, size_t size)
+{
+    Machine *machine = context;
+    nat_send(&machine->nat, who, data, size);
+}
+
+static void world_answered(void *context, const Conversation *who, const uint8_t *data, size_t size)
+{
+    Machine *machine = context;
+    network_receive(&machine->network, who, data, size);
+}
+
+static void world_calls(void *context) // from another thread
+{
+    machine_wake(context);
+}
+
 bool machine_create(Machine *machine, size_t memory_size,
                     void *context, void (*write_char)(void *context, char c),
                     bool (*read_key)(void *context, char *key))
@@ -54,11 +72,15 @@ bool machine_create(Machine *machine, size_t memory_size,
     pic_init(&machine->pic);
     pit_init(&machine->pit);
     rtc_init(&machine->rtc);
-    network_init(&machine->network, machine, send_to_guest);
+    network_init(&machine->network, machine, send_to_guest, send_to_world);
     if (!hv_create(&machine->hv, memory_size, machine, use_address)) return false;
     netcard_init(&machine->card, machine->hv.memory, memory_size, machine, guest_sent);
     if (!alarm_create(&machine->alarm, machine, stop_guest)) {
         snprintf(machine->hv.error, sizeof(machine->hv.error), "starting the alarm failed");
+        return false;
+    }
+    if (!nat_create(&machine->nat, machine, world_calls, world_answered)) {
+        snprintf(machine->hv.error, sizeof(machine->hv.error), "starting the network failed");
         return false;
     }
     return true;
@@ -66,7 +88,9 @@ bool machine_create(Machine *machine, size_t memory_size,
 
 void machine_destroy(Machine *machine)
 {
-    alarm_destroy(&machine->alarm); // first, because its thread uses the hypervisor
+    // In this order, because the threads of each one use the next one.
+    nat_destroy(&machine->nat);
+    alarm_destroy(&machine->alarm);
     hv_destroy(&machine->hv);
 }
 
@@ -187,6 +211,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
     for (;;) {
         if (machine->close) return MACHINE_CLOSED;
         update_serial(machine);
+        nat_update(&machine->nat);
         if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);
         if (pic_has_interrupt(&machine->pic)) {
             if (last->can_interrupt) {

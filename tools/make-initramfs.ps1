@@ -56,11 +56,12 @@ Add-Text (Join-Path $Linux 'neofetch') 'usr/bin/neofetch' $program
 Add-Text (Join-Path $Files 'init') 'init' $program
 Add-Text (Join-Path $Files 'etc\inittab') 'etc/inittab' $text
 
-# The driver of the network card, and two that it needs. Linux calls them modules: pieces of
-# the kernel that are loaded later. initramfs/init loads them.
+# The driver of the network card, and two that it needs. The last one, af_packet, lets a
+# program send complete packets, which DHCP needs. Linux calls them modules: pieces of the
+# kernel that are loaded later. initramfs/init loads them.
 $modules = "$Out.modules"
 New-Item -ItemType Directory -Force $modules | Out-Null
-$names = 'failover', 'net_failover', 'virtio_net'
+$names = 'failover', 'net_failover', 'virtio_net', 'af_packet'
 & "$env:SystemRoot\System32\tar.exe" -xf (Join-Path $Linux 'initramfs-virt') -C $modules @($names | ForEach-Object { "*/$_.ko" })
 if ($LASTEXITCODE -ne 0) { throw "Can't find the driver of the network card" }
 Add-File 'modules' $folder

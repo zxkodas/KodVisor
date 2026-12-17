@@ -19,5 +19,6 @@ extern int checks, failures;
 
 void test_devices(void); // in tests_devices.c
 void test_network(void); // in tests_network.c
+void test_internet(void); // in tests_nat.c
 
 #endif

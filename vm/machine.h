@@ -5,6 +5,7 @@
 #include "alarm.h"
 #include "devices.h"
 #include "hypervisor.h"
+#include "nat.h"
 #include "netcard.h"
 #include "network.h"
 
@@ -16,6 +17,7 @@ typedef struct {
     Rtc rtc;
     NetCard card;
     Network network; // what the card is connected to
+    Nat nat;         // and what the network is connected to
     bool restart; // the guest asked for it
     volatile bool close; // the user asked for it. "volatile": another thread changes it
     Alarm alarm; // rings when the next tick is due

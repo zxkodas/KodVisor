@@ -4,9 +4,10 @@
 //     ARP                "who has this IP?"
 //     IP (20 bytes)      which computer it goes to, and what is inside
 //       ICMP             "are you there?", what ping sends
-//
-// Numbers in packets have their big end first, unlike in a PC: 0x0800 is the bytes 08 00.
+//       UDP (8 bytes)    which program it goes to, and its data
 #include "network.h"
+#include "dhcp.h"
+#include "packet.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -14,6 +15,7 @@
 static const uint8_t GATEWAY_MAC[6] = {0x02, 0, 0, 0, 0, 0x02};
 
 #define MAX_PACKET 1514
+#define EVERYONE 0xFFFFFFFF // the IP 255.255.255.255
 
 // Ethernet
 #define TO_MAC 0
@@ -45,6 +47,7 @@ static const uint8_t GATEWAY_MAC[6] = {0x02, 0, 0, 0, 0, 0x02};
 #define IP_TO 16
 #define IP_HEADER 20
 #define PROTOCOL_ICMP 1
+#define PROTOCOL_UDP 17
 
 // ICMP, counted from the end of the IP header
 #define ICMP_KIND 0
@@ -53,50 +56,86 @@ static const uint8_t GATEWAY_MAC[6] = {0x02, 0, 0, 0, 0, 0x02};
 #define ICMP_PING 8
 #define ICMP_PONG 0
 
+// UDP, also counted from the end of the IP header
+#define UDP_FROM 0 // ports
+#define UDP_TO 2
+#define UDP_SIZE 4
+#define UDP_CHECKSUM 6
+#define UDP_HEADER 8
+
 void network_init(Network *network, void *context,
-                  void (*to_guest)(void *context, const uint8_t *packet, size_t size))
+                  void (*to_guest)(void *context, const uint8_t *packet, size_t size),
+                  void (*to_world)(void *context, const Conversation *who,
+                                   const uint8_t *data, size_t size))
 {
-    *network = (Network){.context = context, .to_guest = to_guest};
+    *network = (Network){.context = context, .to_guest = to_guest, .to_world = to_world};
 }
 
-static uint16_t read16(const uint8_t *from)
+static uint16_t checksum_from(uint32_t sum, const uint8_t *bytes, size_t size)
 {
-    return (uint16_t)(from[0] << 8 | from[1]);
-}
-
-static uint32_t read32(const uint8_t *from)
-{
-    return (uint32_t)read16(from) << 16 | read16(from + 2);
-}
-
-static void write16(uint8_t *to, uint16_t value)
-{
-    to[0] = (uint8_t)(value >> 8);
-    to[1] = (uint8_t)value;
-}
-
-static void write32(uint8_t *to, uint32_t value)
-{
-    write16(to, (uint16_t)(value >> 16));
-    write16(to + 2, (uint16_t)value);
-}
-
-uint16_t network_checksum(const uint8_t *bytes, size_t size)
-{
-    uint32_t sum = 0;
     for (size_t i = 0; i + 1 < size; i += 2) sum += read16(bytes + i);
     if (size % 2) sum += bytes[size - 1] << 8; // as if a zero came after it
     while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
     return (uint16_t)~sum;
 }
 
-// Sends an answer. It only needs the content: the envelope is the same for all of them.
-static void answer(Network *network, const uint8_t *question, uint8_t *packet, size_t size)
+uint16_t network_checksum(const uint8_t *bytes, size_t size)
 {
-    memcpy(packet + TO_MAC, question + FROM_MAC, 6);
+    return checksum_from(0, bytes, size);
+}
+
+// UDP also counts some of the IP header: the two IPs, which are right before it, and the
+// protocol and the size.
+static uint16_t udp_checksum(const uint8_t *ip, size_t udp_size)
+{
+    return checksum_from((uint32_t)(PROTOCOL_UDP + udp_size), ip + IP_FROM, 8 + udp_size);
+}
+
+// Writes the outer envelope and sends the packet.
+static void send_packet(Network *network, uint8_t *packet, uint16_t kind, size_t content_size)
+{
+    memcpy(packet + TO_MAC, network->guest_mac, 6);
     memcpy(packet + FROM_MAC, GATEWAY_MAC, 6);
-    memcpy(packet + CONTENT_KIND, question + CONTENT_KIND, 2);
-    network->to_guest(network->context, packet, size);
+    write16(packet + CONTENT_KIND, kind);
+    network->to_guest(network->context, packet, CONTENT + content_size);
+}
+
+static void write_ip_header(uint8_t *ip, uint8_t protocol, uint32_t from, uint32_t to,
+                            size_t ip_size)
+{
+    memset(ip, 0, IP_HEADER);
+    ip[IP_VERSION] = 0x45; // version 4, and a header of 5 x 4 bytes
+    write16(ip + IP_SIZE, (uint16_t)ip_size);
+    ip[IP_TIME_LEFT] = 64;
+    ip[IP_PROTOCOL] = protocol;
+    write32(ip + IP_FROM, from);
+    write32(ip + IP_TO, to);
+    write16(ip + IP_CHECKSUM, network_checksum(ip, IP_HEADER));
+}
+
+static void send_udp(Network *network, uint32_t from, uint16_t from_port,
+                     uint32_t to, uint16_t to_port, const uint8_t *data, size_t size)
+{
+    uint8_t packet[MAX_PACKET];
+    size_t udp_size = UDP_HEADER + size;
+    if (CONTENT + IP_HEADER + udp_size > MAX_PACKET) return;
+
+    uint8_t *ip = packet + CONTENT;
+    uint8_t *udp = ip + IP_HEADER;
+    write_ip_header(ip, PROTOCOL_UDP, from, to, IP_HEADER + udp_size);
+    write16(udp + UDP_FROM, from_port);
+    write16(udp + UDP_TO, to_port);
+    write16(udp + UDP_SIZE, (uint16_t)udp_size);
+    write16(udp + UDP_CHECKSUM, 0); // it doesn't count itself
+    if (size) memcpy(udp + UDP_HEADER, data, size);
+    uint16_t sum = udp_checksum(ip, udp_size);
+    write16(udp + UDP_CHECKSUM, sum ? sum : 0xFFFF); // 0 would mean "I didn't calculate it"
+    send_packet(network, packet, KIND_IP, IP_HEADER + udp_size);
+}
+
+void network_receive(Network *network, const Conversation *who, const uint8_t *data, size_t size)
+{
+    send_udp(network, who->ip, who->port, GUEST_IP, who->guest_port, data, size);
 }
 
 // Before the guest can send anything to an IP, it has to know the MAC. So it asks everyone,
@@ -115,13 +154,12 @@ static void handle_arp(Network *network, const uint8_t *packet, size_t size)
     memcpy(to + ARP_FROM_MAC, GATEWAY_MAC, 6);
     write32(to + ARP_FROM_IP, GATEWAY_IP);
     memcpy(to + ARP_TO_MAC, arp + ARP_FROM_MAC, 10); // the MAC and the IP of who asked
-    answer(network, packet, reply, sizeof(reply));
+    send_packet(network, reply, KIND_ARP, ARP_SIZE);
 }
 
 // ping sends any bytes it likes, and expects the same ones back.
-static void handle_ping(Network *network, const uint8_t *packet, size_t ip_size)
+static void handle_ping(Network *network, const uint8_t *ip, size_t ip_size)
 {
-    const uint8_t *ip = packet + CONTENT;
     const uint8_t *icmp = ip + IP_HEADER;
     size_t icmp_size = ip_size - IP_HEADER;
     if (icmp_size < ICMP_HEADER || icmp[ICMP_KIND] != ICMP_PING) return;
@@ -129,18 +167,52 @@ static void handle_ping(Network *network, const uint8_t *packet, size_t ip_size)
 
     uint8_t reply[MAX_PACKET];
     uint8_t *to = reply + CONTENT;
-    memcpy(to, ip, ip_size);
-    to[IP_TIME_LEFT] = 64;
-    memcpy(to + IP_FROM, ip + IP_TO, 4);
-    memcpy(to + IP_TO, ip + IP_FROM, 4);
-    write16(to + IP_CHECKSUM, 0); // it doesn't count itself
-    write16(to + IP_CHECKSUM, network_checksum(to, IP_HEADER));
-
+    write_ip_header(to, PROTOCOL_ICMP, GATEWAY_IP, read32(ip + IP_FROM), ip_size);
     to += IP_HEADER;
+    memcpy(to, icmp, icmp_size);
     to[ICMP_KIND] = ICMP_PONG;
     write16(to + ICMP_CHECKSUM, 0);
     write16(to + ICMP_CHECKSUM, network_checksum(to, icmp_size));
-    answer(network, packet, reply, CONTENT + ip_size);
+    send_packet(network, reply, KIND_IP, ip_size);
+}
+
+// Is this the address of one computer outside? Some have a special meaning, and Windows
+// would understand them in its own way. 127.0.0.1 is the most important one: it means "this
+// same computer", and the guest must not reach what is private to Windows.
+static bool is_outside(uint32_t ip)
+{
+    uint8_t first = ip >> 24;
+    return first != 0 && first != 127 && first < 224 // from 224 on, they are for groups
+        && (ip & NETWORK_MASK) != (GATEWAY_IP & NETWORK_MASK);
+}
+
+static void handle_udp(Network *network, const uint8_t *ip, size_t ip_size)
+{
+    const uint8_t *udp = ip + IP_HEADER;
+    if (ip_size < IP_HEADER + UDP_HEADER) return;
+    size_t udp_size = read16(udp + UDP_SIZE);
+    if (udp_size < UDP_HEADER || udp_size > ip_size - IP_HEADER) return;
+    if (read16(udp + UDP_CHECKSUM) != 0 && udp_checksum(ip, udp_size) != 0) return; // damaged
+
+    const uint8_t *data = udp + UDP_HEADER;
+    size_t size = udp_size - UDP_HEADER;
+    uint32_t from = read32(ip + IP_FROM);
+    Conversation who = {.guest_port = read16(udp + UDP_FROM), .port = read16(udp + UDP_TO),
+                        .ip = read32(ip + IP_TO)};
+    bool for_gateway = who.ip == GATEWAY_IP;
+
+    if (who.port == DHCP_SERVER_PORT && (for_gateway || who.ip == EVERYONE)) {
+        uint8_t answer[DHCP_ANSWER_SIZE];
+        size_t answer_size = dhcp_answer(data, size, answer);
+        // A guest without an address can only hear what is for everyone.
+        uint32_t to = from == GUEST_IP ? GUEST_IP : EVERYONE;
+        if (answer_size) {
+            send_udp(network, GATEWAY_IP, DHCP_SERVER_PORT, to, DHCP_CLIENT_PORT,
+                     answer, answer_size);
+        }
+    } else if (from == GUEST_IP && (is_outside(who.ip) || (for_gateway && who.port == DNS_PORT))) {
+        network->to_world(network->context, &who, data, size);
+    }
 }
 
 static void handle_ip(Network *network, const uint8_t *packet, size_t size)
@@ -151,15 +223,18 @@ static void handle_ip(Network *network, const uint8_t *packet, size_t size)
     size_t ip_size = read16(ip + IP_SIZE);
     if (ip_size < IP_HEADER || ip_size > size - CONTENT) return;
     if (network_checksum(ip, IP_HEADER) != 0) return; // damaged
-    bool is_piece = (read16(ip + IP_PIECE) & 0x3FFF) != 0;
-    if (is_piece || read32(ip + IP_TO) != GATEWAY_IP) return;
+    if (read16(ip + IP_PIECE) & 0x3FFF) return;       // only a piece
 
-    if (ip[IP_PROTOCOL] == PROTOCOL_ICMP) handle_ping(network, packet, ip_size);
+    if (ip[IP_PROTOCOL] == PROTOCOL_UDP) handle_udp(network, ip, ip_size);
+    if (ip[IP_PROTOCOL] == PROTOCOL_ICMP && read32(ip + IP_TO) == GATEWAY_IP) {
+        handle_ping(network, ip, ip_size);
+    }
 }
 
 void network_handle(Network *network, const uint8_t *packet, size_t size)
 {
     if (size < CONTENT || size > MAX_PACKET) return;
+    memcpy(network->guest_mac, packet + FROM_MAC, 6);
     switch (read16(packet + CONTENT_KIND)) {
     case KIND_ARP: handle_arp(network, packet, size); break;
     case KIND_IP: handle_ip(network, packet, size); break;

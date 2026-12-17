@@ -9,14 +9,16 @@ mount -t devtmpfs devtmpfs /dev # one file per device, such as /dev/ttyS0
 hostname vm
 
 # The network card. Its driver has three parts, and each one needs the previous one.
-for part in failover net_failover virtio_net; do insmod /modules/$part.ko; done
-# The address of this computer. /24 means that all the addresses that start with 10.0.2 are in
-# this same network. The other computer there is 10.0.2.2, and our VM plays its part.
-ip addr add 10.0.2.15/24 dev eth0
+# af_packet is for udhcpc.
+for part in failover net_failover virtio_net af_packet; do insmod /modules/$part.ko; done
 ip link set eth0 up
+# Ask the network for an address, with DHCP. The answer also says who the gateway is, and who
+# knows the IP of each name. -q: stop when we have it. -n: stop too if nobody answers, after
+# 3 tries of 1 second.
+udhcpc -i eth0 -q -n -t 3 -T 1 > /dev/null 2>&1
 
-# apk installs programs from the internet. Our network doesn't reach it yet, and without this,
-# apk waits 10 seconds for it each time. neofetch uses apk to count the programs.
+# apk installs programs from the internet with TCP, which our network doesn't have yet.
+# Without this, apk waits 10 seconds for it each time. neofetch uses apk to count the programs.
 echo no-network > /etc/apk/config
 
 dmesg -n 1 # from now on, only show very serious messages from Linux

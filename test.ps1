@@ -232,6 +232,24 @@ if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
         $seconds = $guest.Clock.Elapsed.TotalSeconds - $start
         if ($seconds -gt 5) { throw "neofetch is too slow: $seconds seconds" }
 
+        # Windows asks for this name to check its own connection, so its address never changes.
+        # This needs internet. If Windows can't find it either, the problem isn't ours.
+        $name = 'dns.msftncsi.com'
+        try { $address = [string]([Net.Dns]::GetHostAddresses($name) | Where-Object AddressFamily -eq InterNetwork) }
+        catch { throw "Windows can't find $name. Is there internet?" }
+        Send-Text "ip addr show eth0; cat /etc/resolv.conf; ip route`r"
+        Wait-Text 'inet 10.0.2.15/24' # from DHCP. Nothing in our files says it
+        Wait-Text "`nnameserver 10.0.2.2`n"
+        Wait-Text 'default via 10.0.2.2 '
+        Wait-Text $prompt
+        Send-Text "nslookup $name`r"
+        Wait-Text "`nName:`t$name`nAddress: $address`n"
+        Wait-Text $prompt
+        # Names that don't exist also get an answer, at once.
+        Send-Text "nslookup this-does-not-exist.invalid`r"
+        Wait-Text 'NXDOMAIN'
+        Wait-Text $prompt
+
         # 10.0.2.2 is our program. The second line sends 1000 packets of almost the longest
         # size, as fast as it can. Nobody has the address 10.0.2.99.
         Send-Text "ping -c 2 10.0.2.2`r"
