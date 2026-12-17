@@ -20,12 +20,23 @@ if (-not $env:VSCMD_VER) {
 # /W4 /WX: many warnings, and every warning stops the build.
 $strict = '/nologo', '/std:c11', '/W4', '/WX', '/utf-8', '/D_CRT_SECURE_NO_WARNINGS'
 
-function Invoke-Compile($name, $sources, $options) {
+function Invoke-Compile($name, $sources, $options, $assembly, $linkOptions) {
     $objDir = Join-Path $build "obj-$name"
     New-Item -ItemType Directory -Force $objDir | Out-Null
-    $files = $sources | ForEach-Object { Join-Path $root $_ }
-    $out = & cl.exe $strict $options "/Fo$objDir\" "/Fd$objDir\" "/Fe$build\$name.exe" $files
-    $failed = $LASTEXITCODE -ne 0
+    $files = @($sources | ForEach-Object { Join-Path $root $_ })
+    $out = @()
+    $failed = $false
+    if ($assembly) { # the C compiler can't read assembly, so another tool goes first
+        $asmObj = Join-Path $objDir 'assembly.obj'
+        $out += & ml64.exe /nologo /c /W3 /WX "/Fo$asmObj" (Join-Path $root $assembly)
+        $failed = $LASTEXITCODE -ne 0
+        $files += $asmObj
+    }
+    if (-not $failed) {
+        if ($linkOptions) { $linkOptions = @('/link') + $linkOptions }
+        $out += & cl.exe $strict $options "/Fo$objDir\" "/Fd$objDir\" "/Fe$build\$name.exe" $files $linkOptions
+        $failed = $LASTEXITCODE -ne 0
+    }
     Add-Content $log "== $name", $out -Encoding utf8
     if ($failed) {
         Write-Host "FAILED  $name"
@@ -39,6 +50,16 @@ Invoke-Compile 'lc3' @('lc3\main.c', 'lc3\lc3.c') @('/O2')
 # The tests also use AddressSanitizer, which stops the program on memory mistakes.
 Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsanitize=address')
 Invoke-Compile 'check-hypervisor' @('tools\check-hypervisor.c') @('/O2')
+Invoke-Compile 'vm' @('vm\main.c', 'vm\machine.c', 'vm\hypervisor.c', 'vm\boot.c', 'vm\serial.c') @('/O2')
+Invoke-Compile 'vm-tests' @('vm\tests.c', 'vm\boot.c', 'vm\serial.c') @('/Od', '/Zi', '/fsanitize=address')
+
+# The mini OS runs without Windows. /GS- and /Zl leave out the parts of C that need
+# Windows or the C library. /BASE is the address where the VM loads it.
+Invoke-Compile 'minios' @('minios\kernel.c') @('/O2', '/GS-', '/Zl') 'minios\entry.asm' @(
+    '/WX', '/NODEFAULTLIB', '/SUBSYSTEM:NATIVE', '/ENTRY:start', '/FIXED', '/DYNAMICBASE:NO', '/BASE:0x100000',
+    '/IGNORE:4281') # a warning that such a low address is unusual for Windows
+& (Join-Path $root 'tools\exe2bin.ps1') (Join-Path $build 'minios.exe') (Join-Path $build 'minios.bin')
+Write-Host 'ok      minios.bin'
 
 & (Join-Path $root 'tools\hex2obj.ps1') (Join-Path $root 'lc3\programs\hello.hex') (Join-Path $build 'hello.obj')
 Write-Host 'ok      hello.obj'

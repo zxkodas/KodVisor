@@ -1,0 +1,29 @@
+// The whole virtual computer: a CPU with memory, plus its devices.
+#ifndef MACHINE_H
+#define MACHINE_H
+
+#include "devices.h"
+#include "hypervisor.h"
+
+typedef struct {
+    Hypervisor hv;
+    Serial serial;
+} Machine;
+
+typedef enum {
+    MACHINE_OFF,     // the guest turned itself off
+    MACHINE_CRASHED, // the guest did something wrong
+    MACHINE_FAILED   // Windows or our program did something wrong
+} MachineResult;
+
+// write_char receives everything the guest prints.
+// If this returns false, machine->hv.error says why.
+bool machine_create(Machine *machine, size_t memory_size,
+                    void *context, void (*write_char)(void *context, char c));
+void machine_destroy(Machine *machine);
+
+// Runs the guest that was loaded at BOOT_GUEST_ADDRESS until it ends.
+// "last" says where and why it stopped.
+MachineResult machine_run(Machine *machine, HvStop *last);
+
+#endif
