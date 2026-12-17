@@ -1,4 +1,4 @@
-# Roadmap
+# KodVisor roadmap
 
 ## Now
 
@@ -25,11 +25,11 @@
   - [x] **4.3 The keyboard.** `vm/keyboard_chip.c` is the PC's keyboard chip (ports 0x60 and 0x64, IRQ 1), and the window gives it the keys. Start the BIOS with its window and press Esc: the boot menu opens. It's empty until there is a disk. `vm/tests_keyboard.c` tests the chip alone, and `vm/tests_window.c` the window's keys and the menu. Finding the device for a port or an address moved from `vm/machine.c` to `vm/bus.c`.
   - [x] **4.4 A hard disk.** `vm/disk.c` is an IDE disk, and `vm/disk_file.c` keeps it in a file of this PC. FreeDOS starts, and `dir` works. Try it with `build\vm.exe --disk pc\FD14LITE.img --screen pc\vgabios.bin --bios pc\bios-256k.bin`. It opens the FreeDOS installer: choose English, and then "No - Return to DOS". `vm/tests_disk.c` tests the disk alone. `vm/tests_dos.c` writes files in FreeDOS, closes the VM, starts it again and uses them. `vm/tests_screen.c` has what the tests with a window share.
   - [x] **4.5 Your own FreeDOS.** `vm.exe --new-disk file.img 500` makes an empty disk, and `--disk` works twice. The guest can restart the PC, and with a BIOS the clock shows local time. FreeDOS was installed on an empty disk, and starts alone from it. The lesson shows how: `docs/lessons/08-disks.md`. `vm/tests_dos.c` prepares an empty disk, restarts twice from inside and closes the VM, and both disks keep their files. `test.ps1` restarts a tiny BIOS of our own.
-  - [ ] **4.6 Graphics.** High-resolution modes, and a floppy disk that the BIOS keeps in memory. KolibriOS shows its desktop. Test: the desktop's size and colors. Downloads: `kolibrios-0.7.7.0+8930-d50642c-img.7z`, 1,334,524 bytes, from <https://builds.kolibrios.org/en_US/>, and `7zr.exe` 26.06, 600,064 bytes, from <https://github.com/ip7z/7zip/releases/tag/26.06>. If that build of KolibriOS is gone, ask the user before using another.
+  - [x] **4.6 Graphics.** `vm/vga_modes.c` has the high-resolution modes, up to 1280 x 1024, and `--floppy` adds a floppy disk that the BIOS keeps in memory. KolibriOS shows its desktop, and the keyboard works there. Try it with `build\vm.exe --floppy pc\kolibri.img --screen pc\vgabios.bin --bios pc\bios-256k.bin`. The Windows key opens its menu. `vm/tests_vga_modes.c` tests the modes alone. `vm/tests_kolibri.c` checks the desktop's size and colors, restarts from inside and checks again.
   - [ ] **4.7 The mouse.** A PS/2 mouse, which is part of the keyboard chip. The user uses KolibriOS. Test: fake movements and clicks arrive, and a click opens the menu.
   - Lessons: after 4.1, 4.5 and 4.7. Left for stage 5: PCI, CD drives and the older graphics modes.
 
-**Next:** step 4.6. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** step 4.7. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -39,13 +39,14 @@
 | 1 | LC-3 virtual machine | Own programs, 2048, Rogue | The user can play 2048 | Done |
 | 2 | First real hypervisor | KodasOS, a small OS we write | It prints, reads the keyboard and keeps time | Done |
 | 3 | Hardware for Linux, network | Linux with BusyBox, Alpine's kernel | Commands and `ssh` work in a Linux shell | Built, the user has to try it |
-| 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | Started |
+| 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | Both work, the mouse is missing |
 | 5 | More complete PC hardware | ReactOS, Windows 2000 or XP | Windows installs and reaches the desktop | |
 | 6 | The app: VM list, settings, UEFI | Alpine, Debian, Debian with a desktop | Debian is installed using only the app | |
 | 7 | Modern Windows | Windows 10, Windows 11 as a bonus | Windows 10 installs and is usable | |
 
 ## Known problems
 
+- **FreeDOS sometimes freezes**, and it's rare. Once, it stopped getting typed keys at the prompt, after a restart. Another time it stopped in `fdapm warmboot`, at `Resetting DOS filesystem and BIOS disk handler...`: new keys did nothing, and the VM used about 56% of a CPU thread. That one came in 1 of 3 long runs, each with 8 starts and 25 commands per start. We don't know the reason. Both look as if the guest stops getting interrupts, but that's only a guess. If `vm-tests-dos.exe` fails once, run it again.
 - **`shutdown` crashes in the installed FreeDOS**, if it started with JEMMEX, its memory driver, which is the normal menu option. It stops with `JemmEx: exception 06`, after `Disks stopped`. Without JEMMEX (option 5, `fdapm poweroff`), the VM turns off. We don't know the reason. A guess: SeaBIOS has no ACPI port to turn the PC off, so it only halts the CPU, and JEMMEX doesn't let it. Closing the window is safe. Look at it again when the PC gets ACPI.
 
 ## Facts about this PC
@@ -67,10 +68,13 @@
 - The keyboard chip always gives the old scan codes ("set 1"), even if the guest turns the translation off. Windows gives us those, and guests normally use them.
 - A key waits until the guest has finished its interrupt for the previous one. Otherwise a DOS program that reads a key and then lets the BIOS read it again would lose the next one.
 - All the window's keys go to the guest, also Alt+F4. The X closes the VM. Windows keeps Ctrl+Alt+Del and Alt+Tab. When the user goes to another window, the guest is told that all keys came up.
-- The mouse (4.7) needs: an answer 0 to command 0xA9, the mark for mouse bytes (bit 5 of the status) also for command 0xD3, command 0xD4, and IRQ 12. Now the chip says that it has no mouse.
+- The mouse (4.7) needs: an answer 0 to command 0xA9, the mark for mouse bytes (bit 5 of the status) also for command 0xD3, command 0xD4, and IRQ 12. Now the chip says that it has no mouse, and answers 0xFE to command 0xD4. KolibriOS doesn't ask with 0xA9. It sends a reset (0xFF) with 0xD4, and without an answer it waits for more than a minute.
 - With a screen, the addresses 0xA0000 to 0xB7FFF aren't RAM, so the graphics card notices when the guest writes the font. The text, from 0xB8000, stays normal RAM. So nobody tells us when it changes, and the window compares it 30 times per second. That costs almost nothing.
-- `vgabios.bin` stops if nobody answers at the ports 0x1CE and 0x1CF, which are for high resolutions. For now they only say their version, and that the card has 256 KiB. Step 4.6 needs the rest.
-- The graphics card doesn't have these yet: graphics modes (the window is black), the black and white mode at 0xB0000, two fonts at once, and double size for 40 columns and 200 lines.
+- `vgabios.bin` stops if nobody answers at the ports 0x1CE and 0x1CF, which are for high resolutions. They're those of Bochs and QEMU. The card has 16 MiB for pixels, and the biggest mode is 1280 x 1024, because the window has no bigger picture. With its title, that one is a bit too high for a screen of 1920 x 1080.
+- In the high-resolution modes, the guest writes pixels without us noticing. So the window compares all of them, 30 times per second. With KolibriOS at 1024 x 768, the idle VM uses about 5% of a CPU thread. WHP can say which memory changed (`WHvQueryGpaRangeDirtyBitmap`), if that ever costs too much.
+- The graphics card doesn't have these yet: the older graphics modes, also those with 4 bits per pixel (the window is black), the black and white mode at 0xB0000, two fonts at once, and double size for 40 columns and 200 lines.
+- SeaBIOS copies the floppy disk to the guest's memory, so what the guest writes there is gone after a restart. The file never changes. There's no floppy drive, so a system that looks for one itself finds nothing. KolibriOS doesn't need it, because it reads its disk through the BIOS.
+- **Windows refuses an interrupt while the CPU waits for one more instruction**, as after `sti`. So `hv_interrupt` first ends that wait, and then gives the interrupt. The other order failed if the guest used a port right after `sti`.
 - SeaBIOS restarts the PC by making the CPU crash on purpose, if the keyboard chip doesn't do it. So with a BIOS, `HV_STOP_CRASH` means "restart".
 - The disk only moves data through its port (no DMA), and needs sector numbers, not cylinders and heads. Each of the two cables has room for one disk. It refuses the command to empty its buffers, because SeaBIOS never uses it. Linux and Windows will need it in stage 5.
 - The disk isn't the slow part: it moves about 4 MB per second, and starting FreeDOS reads 0.6 MB. FreeDOS needs about 13 seconds for its menu because it sleeps for 7, and its CD driver searches for 4.5. Now the second cable (0x170) answers that it's empty, and the menu comes after 11 seconds.
@@ -104,6 +108,7 @@
 - A restart without a BIOS closes the VM, because nobody in the PC could start the guest again.
 - WHP can't create a CPU again after deleting it (error 0x80070057). So a restart writes all its registers instead.
 - The FreeDOS installer can't prepare an empty second disk: its RAM disk takes the letter `D:`. `fdisk /auto 2` and `reboot` before it solve that.
+- KolibriOS comes as a `.7z`, which Windows 10 can't open. So `get-pc.ps1` also downloads `7zr.exe`. If that build of KolibriOS is gone one day, keep the copy in `pc/`, or ask the user before using another.
 - With `VM_TESTS_VISIBLE=1`, the tests with a window show it on the normal desktop. Windows of other VMs must be closed then.
 - The console is read as key events, not as text, so we don't change its input settings. Windows still catches Ctrl+C, and we pass it to the guest. We do turn on codes for the output, and restore the setting at the end.
 - If 65536 characters wait for a stuck guest, new keys are lost. Waiting for room would make Ctrl+Alt+C stop working.

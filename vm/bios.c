@@ -78,12 +78,33 @@ const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t siz
     if (size < 2 || program[0] != 0x55 || program[1] != 0xAA) {
         return "this isn't the program of a graphics card";
     }
-    if (!hv_remove_memory(&machine->hv, VGA_ADDRESS, VGA_SIZE)) return machine->hv.error;
+    if (!hv_remove_memory(&machine->hv, VGA_ADDRESS, VGA_SIZE)
+        || !hv_add_memory(&machine->hv, VGA_PIXELS_ADDRESS, VGA_PIXELS_SIZE)) {
+        return machine->hv.error;
+    }
+    machine->vga.pixels = machine->hv.extra;
     // SeaBIOS copies every file that starts with "vgaroms/" to low memory, and starts it.
     if (!settings_add(&machine->settings, "vgaroms/vgabios.bin", program, size)) {
         return "there's no room for its settings";
     }
     machine->has_screen = true;
+    return NULL;
+}
+
+const char *bios_add_floppy(Machine *machine, const uint8_t *bytes, size_t size)
+{
+    // The BIOS only knows the kinds of floppy disks that PCs have had, and it tells them apart by
+    // their size, in KiB. It would silently ignore another file.
+    static const size_t sizes[] = {160, 180, 320, 360, 720, 1200, 1440, 2880};
+    bool is_floppy = false;
+    for (int i = 0; i < sizeof(sizes) / sizeof(*sizes); i++) is_floppy |= size == sizes[i] * 1024;
+    if (!is_floppy) return "this isn't a floppy disk";
+    // SeaBIOS copies a file that starts with "floppyimg/" to the end of the RAM. When a system
+    // asks the BIOS for a piece of the floppy disk, it gets it from there. So we don't need a
+    // floppy drive, which was a slow and complicated device.
+    if (!settings_add(&machine->settings, "floppyimg/floppy.img", bytes, size)) {
+        return "there's no room for its settings";
+    }
     return NULL;
 }
 

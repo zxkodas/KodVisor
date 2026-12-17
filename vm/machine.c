@@ -70,7 +70,7 @@ static void init_devices(Machine *machine)
     pic_init(&machine->pic);
     pit_init(&machine->pit);
     keyboard_chip_init(&machine->keyboard);
-    vga_init(&machine->vga, memory + VGA_TEXT_ADDRESS);
+    vga_init(&machine->vga, memory + VGA_TEXT_ADDRESS, machine->hv.extra);
     netcard_init(&machine->card, memory, machine->hv.memory_size, machine, guest_sent);
 }
 
@@ -112,6 +112,7 @@ void machine_reset(Machine *machine)
 {
     bus_lock(machine); // the window may be drawing right now
     memset(machine->hv.memory, 0, machine->hv.memory_size);
+    if (machine->hv.extra) memset(machine->hv.extra, 0, machine->hv.extra_size);
     init_devices(machine);
     bus_unlock(machine);
     serial_init(&machine->serial, machine->serial.context, machine->serial.write_char);

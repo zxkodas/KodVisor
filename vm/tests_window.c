@@ -9,15 +9,6 @@
 
 #define GRAY 0xAAAAAA
 
-// The CPU time that a process used, in milliseconds.
-static ULONGLONG time_used(HANDLE process)
-{
-    FILETIME created, ended;
-    ULARGE_INTEGER kernel, user; // both have the same two halves as a FILETIME
-    GetProcessTimes(process, &created, &ended, (FILETIME *)&kernel, (FILETIME *)&user);
-    return (kernel.QuadPart + user.QuadPart) / 10000;
-}
-
 // --- Our window, without a VM ---
 
 static uint32_t keys[64]; // what the window gave us. The highest bit means "it came up"
@@ -119,9 +110,9 @@ static void test_screen(HWND window, HANDLE vm)
     CHECK(wrong, 0);
 
     // The BIOS waits forever now, so the VM should use almost no CPU, even with its window.
-    ULONGLONG before = time_used(vm);
+    ULONGLONG before = screen_time_used(vm);
     Sleep(2000);
-    ULONGLONG used = time_used(vm) - before;
+    ULONGLONG used = screen_time_used(vm) - before;
     if (used > 200) printf("It used %llu ms of CPU in 2 seconds\n", used);
     CHECK(used <= 200, true);
 }

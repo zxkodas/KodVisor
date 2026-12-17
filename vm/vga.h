@@ -4,6 +4,9 @@
 // In text mode, the guest doesn't draw. It writes letters in the card's memory, 2 bytes for
 // each: its number, and its color. The card looks up the shape of each letter in a table,
 // called font, and makes the picture. That was fast enough for the computers of 1987.
+//
+// The high-resolution modes are newer. In them, the guest draws every pixel itself, in a much
+// bigger memory. They're in vga_modes.c.
 #ifndef VGA_H
 #define VGA_H
 
@@ -15,10 +18,11 @@
 #define VGA_PORT 0x3C0
 #define VGA_PORT_COUNT 0x20
 
-// Two more ports, which only VMs have. They are for modes with a high resolution, which come
-// in step 4.6. They're here because our graphics card's program stops if nobody answers.
+// Two more ports, which only VMs have. Bochs, an old VM program, invented them to choose a mode
+// with a high resolution. The card's program uses them. Real cards all have their own way.
 #define VGA_MODE_PORT 0x1CE
 #define VGA_MODE_PORT_COUNT 2
+#define VGA_MODE_SETTINGS 11 // the settings behind these ports. See vga_modes.c
 
 // Where PCs have the card's memory. The text is in normal RAM, because the guest writes there
 // all the time, and stopping it for each letter would be slow. Before the text is where the
@@ -28,13 +32,19 @@
 #define VGA_TEXT_ADDRESS 0xB8000
 #define VGA_TEXT_SIZE 0x8000
 
+// Where the pixels of the high-resolution modes are. It's far after the end of the RAM. The
+// card's program expects exactly this address, because our PC has no PCI to ask for another one.
+#define VGA_PIXELS_ADDRESS 0xE0000000
+#define VGA_PIXELS_SIZE (16 * 1024 * 1024)
+
 #define VGA_MAX_WIDTH 1280
 #define VGA_MAX_HEIGHT 1024
 
 typedef struct {
     const uint8_t *text; // VGA_TEXT_SIZE bytes of the guest's memory
+    uint8_t *pixels;     // VGA_PIXELS_SIZE bytes, also memory that the guest can use directly
     uint8_t font[0x10000];
-    uint8_t colors[256 * 3]; // red, green and blue, each from 0 to 63
+    uint8_t colors[256 * 3]; // red, green and blue, each from 0 to 63, or to 255
     uint16_t color_to_write; // positions in "colors"
     uint16_t color_to_read;
 
@@ -49,7 +59,7 @@ typedef struct {
     uint8_t status;
 
     uint16_t mode_index; // for VGA_MODE_PORT
-    uint16_t mode_version;
+    uint16_t mode[VGA_MODE_SETTINGS];
     bool changed; // since the last picture
 } Vga;
 
@@ -61,7 +71,8 @@ typedef struct {
     uint64_t blinks; // how often the cursor had changed
 } VgaPicture;
 
-void vga_init(Vga *vga, const uint8_t *text);
+// "pixels" is NULL if the PC has no memory for high-resolution modes. It must be full of zeros.
+void vga_init(Vga *vga, const uint8_t *text, uint8_t *pixels);
 
 void vga_write(Vga *vga, uint16_t port, uint8_t value);
 uint8_t vga_read(Vga *vga, uint16_t port);
@@ -78,5 +89,17 @@ uint8_t vga_read_memory(const Vga *vga, uint32_t offset);
 // Returns false if it would be the same as the one that "picture" already has. That one must
 // start with zeros.
 bool vga_draw(Vga *vga, uint64_t now, VgaPicture *picture);
+
+// These two are for vga.c. Is the card in a high-resolution mode? And if it is, make its picture.
+// This one returns false if the picture is the same as before.
+bool vga_has_pixels(const Vga *vga);
+bool vga_draw_pixels(const Vga *vga, VgaPicture *picture);
+
+// With "8-bit colors", the guest writes colors from 0 to 255 instead of from 0 to 63.
+bool vga_has_8bit_colors(const Vga *vga);
+
+// Where the guest's addresses from VGA_ADDRESS lead in a high-resolution mode. See vga_modes.c.
+// Returns NULL if there's nothing.
+uint8_t *vga_find_pixel_byte(const Vga *vga, uint32_t offset);
 
 #endif

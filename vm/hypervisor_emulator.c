@@ -17,9 +17,16 @@ static HRESULT CALLBACK emulator_memory(void *context, WHV_EMULATOR_MEMORY_ACCES
     size_t size = access->AccessSize;
     bool is_write = access->Direction != 0;
     // Some instructions copy between a device and the RAM, so this can be RAM too.
+    uint8_t *ram = NULL;
     bool is_hole = address >= hv->hole_address && address - hv->hole_address < hv->hole_size;
     if (!is_hole && address < hv->memory_size && size <= hv->memory_size - address) {
-        uint8_t *ram = hv->memory + address;
+        ram = hv->memory + address;
+    }
+    if (hv->extra && address >= hv->extra_address
+        && address - hv->extra_address <= hv->extra_size - size) {
+        ram = hv->extra + (address - hv->extra_address);
+    }
+    if (ram) {
         if (is_write) memcpy(ram, access->Data, size);
         else memcpy(access->Data, ram, size);
         return S_OK;

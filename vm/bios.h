@@ -15,6 +15,11 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool u
 // "program" is the one for ours. Call this after bios_load. It returns the same as that.
 const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t size);
 
+// Adds a floppy disk, which the BIOS keeps in the guest's memory. The guest can write on it, but
+// the changes are gone when the PC restarts. If there is one, the BIOS starts the system on it,
+// and not the one on a hard disk. It returns the same as bios_load.
+const char *bios_add_floppy(Machine *machine, const uint8_t *bytes, size_t size);
+
 // Adds a hard disk. There's room for DISK_CABLES of them. The BIOS starts the system that is on
 // the first one.
 void bios_add_disk(Machine *machine, const DiskStorage *storage);

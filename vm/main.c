@@ -172,6 +172,13 @@ static bool add_disk(Machine *machine, DiskFile *file, const char *path)
     return !problem;
 }
 
+static bool add_floppy(Machine *machine, const char *path, const File *floppy)
+{
+    const char *problem = bios_add_floppy(machine, floppy->bytes, floppy->size);
+    if (problem) printf("Can't use %s: %s\n", path, problem);
+    return !problem;
+}
+
 static void explain_crash(const HvStop *stop)
 {
     unsigned long long address = stop->address;
@@ -250,6 +257,8 @@ static int show_help(void)
            "--disk disk.img    adds a hard disk, which is this file. The guest changes it. It\n"
            "                   needs --bios. Use it twice for two disks. The first one starts\n"
            "--new-disk         makes the file for an empty disk, of 500 MB here, and ends\n"
+           "--floppy disk.img  adds a floppy disk, and starts from it. The file never changes.\n"
+           "                   It needs --bios\n"
            "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
            "Ctrl+Alt+C in the terminal closes the VM.\n");
     return 2;
@@ -270,7 +279,8 @@ int main(int argc, char **argv)
     if (argc == 4 && strcmp(argv[1], "--new-disk") == 0) return make_disk(argv[2], argv[3]);
 
     int shared_port = 0;
-    const char *bios_path = NULL, *screen_path = NULL, *disk_paths[DISK_CABLES];
+    const char *bios_path = NULL, *screen_path = NULL, *floppy_path = NULL;
+    const char *disk_paths[DISK_CABLES];
     int disk_count = 0;
     int next = 1; // the next argument to look at
     for (; next + 1 < argc && strncmp(argv[next], "--", 2) == 0; next += 2) {
@@ -282,6 +292,8 @@ int main(int argc, char **argv)
             bios_path = value;
         } else if (strcmp(argv[next], "--screen") == 0) {
             screen_path = value;
+        } else if (strcmp(argv[next], "--floppy") == 0) {
+            floppy_path = value;
         } else if (strcmp(argv[next], "--disk") == 0) {
             if (disk_count == DISK_CABLES) return show_help();
             disk_paths[disk_count++] = value;
@@ -291,17 +303,18 @@ int main(int argc, char **argv)
     }
     int files = argc - next;
     if (bios_path ? files != 0 : files != 1 && files != 2) return show_help();
-    if ((screen_path || disk_count) && !bios_path) return show_help();
+    if ((screen_path || floppy_path || disk_count) && !bios_path) return show_help();
 
     // Normally C may keep text for a while before it shows it. A prompt would come
     // too late, so turn that off.
     setvbuf(stdout, NULL, _IONBF, 0);
 
     const char *guest_path = bios_path ? bios_path : argv[next];
-    File guest = {0}, initramfs = {0}, screen = {0};
+    File guest = {0}, initramfs = {0}, screen = {0}, floppy = {0};
     if (!read_file(guest_path, &guest)) return 2;
     if (files == 2 && !read_file(argv[next + 1], &initramfs)) return 2;
     if (screen_path && !read_file(screen_path, &screen)) return 2;
+    if (floppy_path && !read_file(floppy_path, &floppy)) return 2;
     bool is_linux = !bios_path && linux_is_kernel(guest.bytes, guest.size);
 
     Machine machine;
@@ -319,6 +332,8 @@ int main(int argc, char **argv)
         while (added < disk_count && add_disk(&machine, &disks[added], disk_paths[added])) added++;
         if (added < disk_count) {
             // add_disk said why
+        } else if (floppy_path && !add_floppy(&machine, floppy_path, &floppy)) {
+            // add_floppy said why
         } else if (screen_path && !add_screen(&machine, &window, screen_path, &screen)) {
             // add_screen said why
         } else if (keyboard_create(&keyboard, &machine, key_pressed, close_wanted)) {
@@ -335,5 +350,6 @@ int main(int argc, char **argv)
     free(guest.bytes);
     free(initramfs.bytes);
     free(screen.bytes);
+    free(floppy.bytes);
     return exit_code;
 }

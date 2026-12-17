@@ -90,10 +90,12 @@ void hv_destroy(Hypervisor *hv)
     if (hv->emulator) WHvEmulatorDestroyEmulator(hv->emulator);
     if (hv->vm) WHvDeletePartition(hv->vm); // also deletes its CPU
     if (hv->memory) VirtualFree(hv->memory, 0, MEM_RELEASE);
+    if (hv->extra) VirtualFree(hv->extra, 0, MEM_RELEASE);
     if (hv->rom) VirtualFree(hv->rom, 0, MEM_RELEASE);
     hv->emulator = NULL;
     hv->vm = NULL;
     hv->memory = NULL;
+    hv->extra = NULL;
     hv->rom = NULL;
 }
 
@@ -108,6 +110,18 @@ bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t s
     return ok(hv, "giving the ROM to the VM",
               WHvMapGpaRange(hv->vm, hv->rom, address, size,
                              WHvMapGpaRangeFlagRead | WHvMapGpaRangeFlagExecute));
+}
+
+bool hv_add_memory(Hypervisor *hv, uint64_t address, size_t size)
+{
+    hv->extra = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!hv->extra) return ok(hv, "getting memory", HRESULT_FROM_WIN32(GetLastError()));
+    hv->extra_address = address;
+    hv->extra_size = size;
+    return ok(hv, "giving more memory to the VM",
+              WHvMapGpaRange(hv->vm, hv->extra, address, size,
+                             WHvMapGpaRangeFlagRead | WHvMapGpaRangeFlagWrite |
+                             WHvMapGpaRangeFlagExecute));
 }
 
 bool hv_remove_memory(Hypervisor *hv, uint64_t address, size_t size)
@@ -324,16 +338,17 @@ bool hv_finish_io(Hypervisor *hv, const HvStop *stop, uint32_t answer)
 
 bool hv_interrupt(Hypervisor *hv, uint8_t vector)
 {
+    // The order matters. While the CPU waits for one more instruction, it refuses interrupts.
     const WHV_REGISTER_NAME names[] = {
-        WHvRegisterPendingInterruption, WHvRegisterInterruptState
+        WHvRegisterInterruptState, WHvRegisterPendingInterruption
     };
     const WHV_REGISTER_VALUE values[] = {
+        {.Reg64 = 0}, // the CPU isn't waiting for one more instruction. See hv_run
         {.PendingInterruption = {
             .InterruptionPending = 1,
             .InterruptionType = WHvX64PendingInterrupt,
             .InterruptionVector = vector
-        }},
-        {.Reg64 = 0} // the CPU isn't waiting for one more instruction. See hv_run
+        }}
     };
     return ok(hv, "interrupting the guest",
               WHvSetVirtualProcessorRegisters(hv->vm, CPU, names, ARRAYSIZE(names), values));

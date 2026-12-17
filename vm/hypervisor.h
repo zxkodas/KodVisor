@@ -27,6 +27,9 @@ typedef struct {
     size_t memory_size;
     uint64_t hole_address; // RAM that the guest can't use. See hv_remove_memory
     size_t hole_size;      // 0 if there is none
+    uint8_t *extra; // memory of a device, or NULL. See hv_add_memory
+    uint64_t extra_address;
+    size_t extra_size;
     uint8_t *rom; // memory that the guest can't change, or NULL. See hv_add_rom
     uint64_t rom_address;
     size_t rom_size;
@@ -90,6 +93,12 @@ void hv_destroy(Hypervisor *hv);
 // have a chip for that, called ROM. There can be only one. Both numbers must be multiples
 // of 4096.
 bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t size);
+
+// Gives the guest more memory at this address, full of zeros. The guest uses it as fast as its
+// RAM, without stopping. It's for a device that looks there by itself, such as a graphics card
+// with its pixels. They're in hv->extra. There can be only one. Both numbers must be multiples of
+// 4096.
+bool hv_add_memory(Hypervisor *hv, uint64_t address, size_t size);
 
 // Takes a piece of RAM away from the guest, so a device can have its addresses. There can be
 // only one. Both numbers must be multiples of 4096.

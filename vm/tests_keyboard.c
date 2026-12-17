@@ -84,6 +84,10 @@ static void test_commands(void)
     CHECK(next_byte(&chip), 0x00);
     command(&chip, 0xA9); // the mouse: there is none
     CHECK(next_byte(&chip) != 0, true);
+    command(&chip, 0xD4); // a command for it. The chip says that nobody understood
+    send(&chip, 0xFF);
+    CHECK(next_byte(&chip), 0xFE);
+    CHECK(next_byte(&chip), NOTHING);
     command(&chip, 0xD2);
     send(&chip, 0x77);
     CHECK(next_byte(&chip), 0x77);

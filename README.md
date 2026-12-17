@@ -18,6 +18,13 @@
 | **Alpine Linux** | A real kernel with a shell. `wget`, `apk add` and `ssh` reach the internet through our own TCP |
 | **SeaBIOS** | The PC starts in 16-bit mode, like a real one, and looks for a disk |
 | **FreeDOS** | Starts from a hard disk, installs itself on a second one, and restarts the PC |
+| **KolibriOS** | A desktop in high resolution, from a floppy disk of 1.44 MB |
+
+<p align="center">
+  <img src="docs/images/kolibrios.png" alt="The KolibriOS desktop, with icons, a drawing of a small planet and a bar at the bottom" width="720">
+</p>
+
+<p align="center"><em>KolibriOS at 1024 x 768. The whole system, with its games, fits on one floppy disk.</em></p>
 
 Linux, asked about the PC it's in:
 
@@ -40,7 +47,7 @@ The guest's code runs directly on the real CPU. When it touches a device, the CP
 
 ```mermaid
 flowchart LR
-    guest["Guest<br>FreeDOS, Linux, KodasOS"]
+    guest["Guest<br>FreeDOS, KolibriOS, Linux, KodasOS"]
     whp["Windows Hypervisor Platform<br>runs the guest on the real CPU"]
     machine["machine.c<br>the main loop"]
     bus["bus.c<br>whose port is this?"]
@@ -66,11 +73,17 @@ cd KodVisor
 
 That's KodasOS. Type `help`, and `exit` to leave.
 
-**FreeDOS**, in its own window. The first command downloads it, with SeaBIOS (about 18 MB):
+**FreeDOS**, in its own window. The first command downloads it, with SeaBIOS and KolibriOS (about 20 MB):
 
 ```powershell
 .\tools\get-pc.ps1
 .\build\vm.exe --disk pc\FD14LITE.img --screen pc\vgabios.bin --bios pc\bios-256k.bin
+```
+
+**KolibriOS**, with its desktop. There's no mouse yet, but the Windows key opens its menu, and the arrows and Enter work there:
+
+```powershell
+.\build\vm.exe --floppy pc\kolibri.img --screen pc\vgabios.bin --bios pc\bios-256k.bin
 ```
 
 **Linux**, in the terminal. Downloads about 30 MB:
@@ -103,7 +116,7 @@ The comments in the code say *why* something is done, in plain words.
 - [x] A first virtual machine: LC-3
 - [x] A real hypervisor, and an OS for it
 - [x] Linux, with internet
-- [ ] **Now:** BIOS, disks and a window. Text mode works. Graphics, a mouse and the KolibriOS desktop come next
+- [ ] **Now:** BIOS, disks and a window. FreeDOS and the KolibriOS desktop work. A mouse comes next
 - [ ] More PC hardware: ReactOS, Windows 2000 or XP
 - [ ] The app, with a list of VMs and their settings
 - [ ] Modern Windows

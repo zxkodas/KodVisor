@@ -18,8 +18,18 @@ static void fit(Window *window)
 {
     RECT size = {0, 0, window->picture.width, window->picture.height};
     AdjustWindowRect(&size, STYLE, FALSE);
-    SetWindowPos(window->handle, NULL, 0, 0, size.right - size.left, size.bottom - size.top,
-                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    int width = size.right - size.left, height = size.bottom - size.top;
+
+    // It stays where it is. But if it would now end outside the screen, or behind the taskbar,
+    // it moves. "free" is the part of the screen without the taskbar.
+    RECT place;
+    GetWindowRect(window->handle, &place);
+    MONITORINFO screen = {.cbSize = sizeof(screen)};
+    GetMonitorInfoW(MonitorFromWindow(window->handle, MONITOR_DEFAULTTONEAREST), &screen);
+    RECT free = screen.rcWork;
+    int left = min(place.left, free.right - width), top = min(place.top, free.bottom - height);
+    SetWindowPos(window->handle, NULL, max(left, free.left), max(top, free.top), width, height,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 // Asks for a new picture. If it's different, Windows will ask us to paint it.
@@ -148,7 +158,7 @@ static void open_window(Window *window)
         .hCursor = LoadCursorA(NULL, IDC_ARROW), .hIcon = icon
     };
     RegisterClassW(&kind);
-    HWND handle = CreateWindowExW(0, WINDOW_CLASS, L"VM", STYLE, CW_USEDEFAULT, CW_USEDEFAULT,
+    HWND handle = CreateWindowExW(0, WINDOW_CLASS, L"KodVisor", STYLE, CW_USEDEFAULT, CW_USEDEFAULT,
                                   CW_USEDEFAULT, CW_USEDEFAULT, NULL, NULL, program, NULL);
     if (!handle) return;
     if (!SetTimer(handle, TIMER, TIME_BETWEEN_PICTURES, NULL)) {

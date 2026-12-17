@@ -39,15 +39,31 @@ static bool find_font(const char *path)
     return false;
 }
 
-static bool make_canvas(void)
+bool screen_use_size(int width, int height)
 {
     const BITMAPINFO format = {.bmiHeader = {
         .biSize = sizeof(BITMAPINFOHEADER), .biPlanes = 1, .biBitCount = 32,
-        .biWidth = SCREEN_WIDTH, .biHeight = -SCREEN_HEIGHT // negative: the first row is at the top
+        .biWidth = width, .biHeight = -height // negative: the first row is at the top
     }};
-    canvas = CreateCompatibleDC(NULL);
+    if (!canvas) canvas = CreateCompatibleDC(NULL);
     HBITMAP bitmap = CreateDIBSection(canvas, &format, DIB_RGB_COLORS, (void **)&screen_pixels, NULL, 0);
-    return bitmap && SelectObject(canvas, bitmap);
+    HGDIOBJ old = bitmap ? SelectObject(canvas, bitmap) : NULL;
+    if (old) DeleteObject(old);
+    return old != NULL;
+}
+
+void screen_read(HWND window)
+{
+    PrintWindow(window, canvas, PW_CLIENTONLY); // asks the window to paint here too
+    GdiFlush();
+}
+
+uint64_t screen_time_used(HANDLE process)
+{
+    FILETIME created, ended;
+    ULARGE_INTEGER kernel, user; // both have the same two halves as a FILETIME
+    GetProcessTimes(process, &created, &ended, (FILETIME *)&kernel, (FILETIME *)&user);
+    return (kernel.QuadPart + user.QuadPart) / 10000;
 }
 
 static char read_letter(int row, int column)
@@ -68,8 +84,7 @@ static char read_letter(int row, int column)
 // Reads the window's text. Each row ends with a line end.
 static void read_window(HWND window, char *text)
 {
-    PrintWindow(window, canvas, PW_CLIENTONLY); // asks the window to paint here too
-    GdiFlush();
+    screen_read(window);
     for (int row = 0; row < ROWS; row++) {
         for (int column = 0; column < COLUMNS; column++) *text++ = read_letter(row, column);
         *text++ = '\n';
@@ -109,7 +124,7 @@ bool screen_prepare(const char *font_path)
     is_visible = getenv("VM_TESTS_VISIBLE") != NULL;
     HDESK desktop = is_visible ? NULL : CreateDesktopA(DESKTOP, NULL, NULL, 0, GENERIC_ALL, NULL);
     if ((is_visible || (desktop && SetThreadDesktop(desktop))) && find_font(font_path)
-        && make_canvas()) return true;
+        && screen_use_size(SCREEN_WIDTH, SCREEN_HEIGHT)) return true;
     printf("FAILED  the window test can't start\n");
     return false;
 }

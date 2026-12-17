@@ -178,7 +178,10 @@ static void write_data(KeyboardChip *chip, uint8_t value)
     case SAY_AS_MOUSE: // without a mark that says "mouse", so guests know that we have none
         answer(chip, value);
         break;
-    case SEND_TO_MOUSE: break; // nobody is there to answer
+    case SEND_TO_MOUSE:
+        // Nobody is there to answer, so the chip does it. KolibriOS waits for it.
+        answer(chip, NOT_UNDERSTOOD);
+        break;
     default: write_to_keyboard(chip, value); break;
     }
 }

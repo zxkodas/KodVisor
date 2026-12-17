@@ -222,6 +222,32 @@ Test-Guest 'a PC restarts' @('--bios', "$build\tiny-restart.bin") (@('10', '[the
     '[the guest crashed near address 0xFFFFFF30, so the PC restarts]', '30',
     '[the guest turned itself off]') -join "`n") 0
 
+# A BIOS that lets the timer interrupt it 200 times. It always uses a port right after "sti", the
+# instruction that turns interrupts on. At that place, the CPU takes none until the next
+# instruction is over, and Windows refuses an interrupt that comes too early.
+$tiny = New-Object byte[] 256KB
+Set-Tiny 0xFFF0 (0xE9, 0x0D, 0xFF)
+Set-Tiny 0xFF00 (
+    0x31, 0xC0, 0x8E, 0xD0, 0xBC, 0x00, 0x70, # xor ax, ax; mov ss, ax; mov sp, 0x7000
+    0xC7, 0x06, 0x20, 0, 0xA0, 0xFF,    # mov word [0x20], 0xFFA0: our function for the timer
+    0xC7, 0x06, 0x22, 0, 0, 0xF0,       # mov word [0x22], 0xF000
+    0xB0, 0x11, 0xE6, 0x20,             # mov al, 0x11; out 0x20, al: prepare the PIC
+    0xB0, 0x08, 0xE6, 0x21, 0xB0, 0x04, 0xE6, 0x21, 0xB0, 0x01, 0xE6, 0x21,
+    0xB0, 0xFE, 0xE6, 0x21,             # listen only to the timer
+    0xB0, 0x34, 0xE6, 0x43,             # mov al, 0x34; out 0x43, al: prepare the PIT
+    0xB0, 0xA9, 0xE6, 0x40, 0xB0, 0x04, 0xE6, 0x40, # 1000 times per second
+    0xFA, 0xE4, 0x21,                   # again: cli; in al, 0x21
+    0xFB, 0xE6, 0x80,                   # sti; out 0x80, al
+    0x80, 0x3E, 0x00, 0x50, 200,        # cmp byte [0x5000], 200
+    0x72, 0xF3,                         # jb again
+    0xFA, 0xB0, 0x4B, 0xBA, 0xF8, 0x03, 0xEE, # cli; mov al, 'K'; mov dx, 0x3F8; out dx, al
+    0xF4)                               # hlt
+Set-Tiny 0xFFA0 (
+    0x50, 0xFE, 0x06, 0x00, 0x50,       # push ax; inc byte [0x5000]
+    0xB0, 0x20, 0xE6, 0x20, 0x58, 0xCF) # mov al, 0x20; out 0x20, al; pop ax; iret
+[IO.File]::WriteAllBytes("$build\tiny-timer.bin", $tiny)
+Test-Guest 'interrupts right after sti' @('--bios', "$build\tiny-timer.bin") "K`n[the guest turned itself off]" 0
+
 $bios = Join-Path $PSScriptRoot 'pc\bios-256k.bin'
 if (Test-Path $bios) {
     Test-Steps 'SeaBIOS starts, and rests' @('--bios', $bios) {
@@ -246,6 +272,8 @@ if (Test-Path $bios) {
         "Can't use $build\missing.img: can't open it" 2
     Test-Guest 'a file that is not a disk' @('--disk', "$build\crash.bin", '--bios', $bios) `
         "Can't use $build\crash.bin: this isn't a disk" 2
+    Test-Guest 'a file that is not a floppy disk' @('--floppy', "$build\crash.bin", '--bios', $bios) `
+        "Can't use $build\crash.bin: this isn't a floppy disk" 2
 } else {
     Write-Host 'FAILED  SeaBIOS is missing. Run tools\get-pc.ps1 to download it.'
     $failed = $true
@@ -269,6 +297,15 @@ if ((Test-Path $bios) -and (Test-Path $dosZip)) {
     Remove-Item $disk, $empty
 } else {
     Write-Host 'FAILED  FreeDOS is missing. Run tools\get-pc.ps1 to download it.'
+    $failed = $true
+}
+
+$floppy = Join-Path $PSScriptRoot 'pc\kolibri.img'
+if ((Test-Path $bios) -and (Test-Path $floppy)) {
+    & "$build\vm-tests-kolibri.exe" "$build\vm.exe" $bios (Join-Path $PSScriptRoot 'pc\vgabios.bin') $floppy
+    if ($LASTEXITCODE -ne 0) { $failed = $true }
+} else {
+    Write-Host 'FAILED  KolibriOS is missing. Run tools\get-pc.ps1 to download it.'
     $failed = $true
 }
 

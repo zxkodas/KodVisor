@@ -8,10 +8,10 @@
 #include <windows.h>
 
 #define PATIENCE 20000 // milliseconds
-#define SCREEN_WIDTH 720
+#define SCREEN_WIDTH 720 // in text mode
 #define SCREEN_HEIGHT 400
 
-extern uint32_t *screen_pixels; // the last picture that was read
+extern uint32_t *screen_pixels; // the last picture that was read. See screen_use_size
 
 // Goes to another desktop, where nobody sees the windows. If the environment variable
 // VM_TESTS_VISIBLE is set, it stays in the normal one, so you can watch. Then close your own VMs
@@ -28,6 +28,16 @@ void screen_end_vm(HWND window, PROCESS_INFORMATION *process);
 
 // Returns NULL if no window comes.
 HWND screen_wait_for_window(void);
+
+// The size of the pictures that we read. At first it's the one of the text mode, which
+// screen_expect needs. This makes a new "screen_pixels".
+bool screen_use_size(int width, int height);
+
+// Reads the window's picture into "screen_pixels".
+void screen_read(HWND window);
+
+// The CPU time that a process used, in milliseconds.
+uint64_t screen_time_used(HANDLE process);
 
 // Waits until this text is on the screen. Returns false if it doesn't come.
 bool screen_expect(HWND window, const char *expected);

@@ -45,17 +45,9 @@ enum {
 #define LETTER_COUNT (VGA_TEXT_SIZE / 2)
 #define BLINK_TIME 250000000ull // nanoseconds
 
-// The registers behind VGA_MODE_PORT.
-enum {
-    MODE_VERSION = 0,
-    MODE_MEMORY = 10 // how much memory the card has, in pieces of 64 KiB
-};
-#define OLDEST_VERSION 0xB0C0
-#define NEWEST_VERSION 0xB0C5
-
-void vga_init(Vga *vga, const uint8_t *text)
+void vga_init(Vga *vga, const uint8_t *text, uint8_t *pixels)
 {
-    *vga = (Vga){.text = text, .mode_version = OLDEST_VERSION, .changed = true};
+    *vga = (Vga){.text = text, .pixels = pixels, .changed = true};
 }
 
 void vga_write(Vga *vga, uint16_t port, uint8_t value)
@@ -97,7 +89,7 @@ void vga_write(Vga *vga, uint16_t port, uint8_t value)
         vga->color_to_write = value * 3;
         break;
     case COLOR: // three times for each color: red, green and blue. Then comes the next color
-        vga->colors[vga->color_to_write] = value & 63;
+        vga->colors[vga->color_to_write] = vga_has_8bit_colors(vga) ? value : value & 63;
         vga->color_to_write = (vga->color_to_write + 1) % sizeof(vga->colors);
         break;
     }
@@ -131,29 +123,15 @@ uint8_t vga_read(Vga *vga, uint16_t port)
     }
 }
 
-void vga_write_mode(Vga *vga, uint16_t offset, uint16_t value)
-{
-    if (offset == 0) {
-        vga->mode_index = value;
-    } else if (vga->mode_index == MODE_VERSION && value >= OLDEST_VERSION && value <= NEWEST_VERSION) {
-        vga->mode_version = value; // the guest tries versions, and reads which one stays
-    }
-}
-
-uint16_t vga_read_mode(const Vga *vga, uint16_t offset)
-{
-    if (offset == 0) return vga->mode_index;
-    switch (vga->mode_index) {
-    case MODE_VERSION: return vga->mode_version;
-    case MODE_MEMORY: return 4; // 256 KiB, as a normal VGA. Too little for a high resolution
-    default: return 0;
-    }
-}
-
 // A VGA has 4 pieces of memory at the same address, and two settings choose which ones the
 // guest uses. The text is in two of them, and the font in another. We only need the font.
 void vga_write_memory(Vga *vga, uint32_t offset, uint8_t value)
 {
+    if (vga_has_pixels(vga)) {
+        uint8_t *byte = vga_find_pixel_byte(vga, offset);
+        if (byte) *byte = value;
+        return;
+    }
     if (!(vga->sequencer[SEQUENCER_WRITE] & 1 << FONT_PIECE) || offset >= sizeof(vga->font)) return;
     vga->font[offset] = value;
     vga->changed = true;
@@ -161,6 +139,10 @@ void vga_write_memory(Vga *vga, uint32_t offset, uint8_t value)
 
 uint8_t vga_read_memory(const Vga *vga, uint32_t offset)
 {
+    if (vga_has_pixels(vga)) {
+        const uint8_t *byte = vga_find_pixel_byte(vga, offset);
+        return byte ? *byte : 0xFF;
+    }
     if ((vga->graphics[GRAPHICS_READ] & 3) != FONT_PIECE || offset >= sizeof(vga->font)) return 0xFF;
     return vga->font[offset];
 }
@@ -236,6 +218,10 @@ static void draw_text(const Vga *vga, VgaPicture *picture)
 
 bool vga_draw(Vga *vga, uint64_t now, VgaPicture *picture)
 {
+    if (vga_has_pixels(vga)) {
+        vga->changed = true; // so the first picture after this mode is always made
+        return vga_draw_pixels(vga, picture);
+    }
     uint64_t blinks = now / BLINK_TIME;
     // The guest can write text without us noticing, so we have to compare it.
     if (!vga->changed && blinks == picture->blinks && picture->width
@@ -247,7 +233,7 @@ bool vga_draw(Vga *vga, uint64_t now, VgaPicture *picture)
     memcpy(picture->text, vga->text, VGA_TEXT_SIZE);
 
     // While the guest changes the mode, it turns the screen off, because the settings don't
-    // fit together then. We also show black for graphics, which we can't draw yet.
+    // fit together then. We also show black for the old graphics modes, which we don't have yet.
     if (vga->attribute_index & SCREEN_ON && !(vga->graphics[GRAPHICS_MODE] & 1)) {
         draw_text(vga, picture);
         return true;

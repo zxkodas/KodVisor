@@ -1,5 +1,6 @@
 // Tests the graphics card alone: a known text must give the right letters, colors and pixels.
-// The test plays the part of the guest. tests_window.c tests the window with a real BIOS.
+// The test plays the part of the guest. tests_window.c tests the window with a real BIOS, and
+// tests_vga_modes.c tests the high-resolution modes.
 #include "tests.h"
 #include "vga.h"
 
@@ -51,7 +52,7 @@ static void put(int position, uint8_t letter, uint8_t color)
 // Prepares the card as a BIOS does: 80 columns and 25 rows, with letters of 9 x 16 pixels.
 static void start_text_mode(void)
 {
-    vga_init(&vga, text);
+    vga_init(&vga, text, NULL);
     set(0x3D4, 1, 79);
     set(0x3D4, 7, 0x1F);
     set(0x3D4, 9, 0x4F);
@@ -111,12 +112,6 @@ static void test_settings(void)
 
     // Whoever waits for the ray of the screen must see it come and go.
     CHECK((vga_read(&vga, 0x3DA) ^ vga_read(&vga, 0x3DA)) & 8, 8);
-
-    vga_write_mode(&vga, 0, 0);
-    vga_write_mode(&vga, 1, 0xB0C5);
-    CHECK(vga_read_mode(&vga, 1), 0xB0C5);
-    vga_write_mode(&vga, 1, 0x1234); // no such version
-    CHECK(vga_read_mode(&vga, 1), 0xB0C5);
 }
 
 static void test_picture(void)
@@ -205,7 +200,7 @@ void test_vga(void)
     test_modes();
 
     // Before the BIOS sets a mode, the window needs a size too.
-    vga_init(&vga, text);
+    vga_init(&vga, text, NULL);
     memset(&picture, 0, sizeof(picture)); // "= {0}" needs a copy on the stack, and it is too big
     CHECK(vga_draw(&vga, 0, &picture), true);
     CHECK(picture.width, 720);
