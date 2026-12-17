@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Proyecto VM: a PC inside your PC, built piece by piece to learn how computers work" width="100%">
+  <img src="docs/images/banner.png" alt="KodVisor: a PC inside your PC, built piece by piece to learn how computers work" width="100%">
 </p>
 
-A virtual machine for Windows, in plain C. It has its own graphics card, keyboard, disks, clock and network card, all written here. The goal is an app like VirtualBox, built in small stages that a beginner can read and follow.
+**KodVisor** is a virtual machine for Windows, in plain C. The name is Kod + hypervisor, the part that lets a guest run on the real CPU. It has its own graphics card, keyboard, disks, clock and network card, all written here. The goal is an app like VirtualBox, built in small stages that a beginner can read and follow.
 
 <p align="center">
   <img src="docs/images/freedos-installer.png" alt="The FreeDOS 1.4 installer, running in the VM's window" width="720">
@@ -58,8 +58,8 @@ Two parts come from others. Windows provides the hypervisor, and [SeaBIOS](https
 It's made and tested on 64-bit Windows 10. You need **Windows Hypervisor Platform** turned on (in "Turn Windows features on or off"), and the Visual Studio 2022 Build Tools with C++. If Windows doesn't let you run scripts, type `Set-ExecutionPolicy -Scope Process Bypass` first. It only affects that PowerShell window.
 
 ```powershell
-git clone https://github.com/zxkodas/Proyecto-VM.git
-cd Proyecto-VM
+git clone https://github.com/zxkodas/KodVisor.git
+cd KodVisor
 .\build.ps1
 .\build\vm.exe build\kodasos.bin
 ```

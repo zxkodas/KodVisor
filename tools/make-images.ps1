@@ -130,8 +130,8 @@ function Draw-Text($graphics, $text, $color, $scale, $left, $top) {
     $g.FillRectangle($brushes.gray, 0, 0, 1280, 32)
     Draw-Text $g 'Press ESC for boot menu.' 'black' 2 16 0
     Draw-Icon $g $drawing32 9 56 80
-    Draw-Text $g 'Proyecto VM' 'black' 8 404 116
-    Draw-Text $g 'Proyecto VM' 'white' 8 396 108
+    Draw-Text $g 'KodVisor' 'black' 10 406 98
+    Draw-Text $g 'KodVisor' 'white' 10 396 88
     Draw-Text $g 'A PC inside your PC, built piece' 'white' 2 404 260
     Draw-Text $g 'by piece to learn how computers work.' 'white' 2 404 296
     Draw-Text $g 'C:\>' 'gray' 2 404 350
