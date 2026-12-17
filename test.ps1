@@ -29,20 +29,30 @@ if ($LASTEXITCODE -eq 0) {
 if ($LASTEXITCODE -ne 0) { $failed = $true }
 
 # Runs a guest and compares everything it printed. A guest that gets stuck would
-# never end by itself, so it has 10 seconds.
+# never end by itself, so it has 10 seconds. Also remembers when each line came.
 function Test-Guest($name, $file, $expectedText, $expectedCode) {
     $info = New-Object Diagnostics.ProcessStartInfo "$build\vm.exe", "`"$file`""
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
     $process = [Diagnostics.Process]::Start($info)
-    $output = $process.StandardOutput.ReadToEndAsync()
-    if (-not $process.WaitForExit(10000)) {
-        $process.Kill()
-        Write-Host "FAILED  $name. It was still running after 10 seconds."
-        $script:failed = $true
-        return
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $script:lineTimes = @{}
+    $lines = @()
+    while ($true) {
+        $next = $process.StandardOutput.ReadLineAsync()
+        if (-not $next.Wait([Math]::Max(0, 10000 - $clock.ElapsedMilliseconds))) {
+            $process.Kill()
+            Write-Host "FAILED  $name. It was still running after 10 seconds. It printed: $($lines -join "`n")"
+            $script:failed = $true
+            return
+        }
+        if ($null -eq $next.Result) { break } # it ended
+        $lines += $next.Result
+        $script:lineTimes[$next.Result] = $clock.Elapsed.TotalSeconds
     }
-    $text = $output.Result.Replace("`r", '').Trim()
+    $process.WaitForExit()
+    $script:processorTime = $process.TotalProcessorTime.TotalSeconds
+    $text = ($lines -join "`n").Trim()
     if ($text -eq $expectedText -and $process.ExitCode -eq $expectedCode) {
         Write-Host "ok      $name"
     } else {
@@ -51,8 +61,33 @@ function Test-Guest($name, $file, $expectedText, $expectedCode) {
     }
 }
 
-Test-Guest 'mini OS prints' "$build\minios.bin" `
-    "Hello from the mini OS!`nI run in 64-bit mode.`n`n[the guest turned itself off]" 0
+# Checks how much real time passed between two lines of the last guest.
+function Test-OneSecond($name, $from, $to) {
+    $seconds = $lineTimes[$to] - $lineTimes[$from]
+    if ($seconds -gt 0.9 -and $seconds -lt 1.1) {
+        Write-Host ('ok      {0}: {1:N3} seconds' -f $name, $seconds)
+    } else {
+        Write-Host ('FAILED  {0}. 1 second in the guest took {1:N3} real seconds.' -f $name, $seconds)
+        $script:failed = $true
+    }
+}
+
+$sleeping = 'Sleeping for 1 second...'
+$working  = 'Working for 1 second...'
+$ignoring = 'Ignoring the timer for half a second...'
+Test-Guest 'mini OS runs' "$build\minios.bin" (@(
+    'Hello from the mini OS!', 'I run in 64-bit mode.', $sleeping, $working, $ignoring,
+    'No tick was lost.', '', '[the guest turned itself off]') -join "`n") 0
+Test-OneSecond 'time while asleep' $sleeping $working
+Test-OneSecond 'time while busy' $working $ignoring
+# The guest works for 1.5 seconds in total. If our program didn't rest while the
+# guest sleeps, it would be more than 2.
+if ($processorTime -lt 1.8) {
+    Write-Host 'ok      a sleeping guest rests'
+} else {
+    Write-Host "FAILED  a sleeping guest doesn't rest. The VM used $processorTime seconds of CPU time."
+    $failed = $true
+}
 
 # ud2 is an instruction that always fails. This guest can't handle that, so it crashes.
 [IO.File]::WriteAllBytes("$build\crash.bin", [byte[]](0x90, 0x0F, 0x0B)) # nop, ud2

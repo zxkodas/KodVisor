@@ -8,6 +8,7 @@
 #pragma comment(lib, "WinHvPlatform.lib") // tells the linker where the WHP functions are
 
 #define CPU 0 // our VMs have one CPU, number 0
+#define INTERRUPTS_ENABLED 0x200 // a bit of RFLAGS, the register with the state of the CPU
 
 // Each WHP function returns an HRESULT: a number that is negative on failure.
 // This remembers the first failure, so callers can write "return ok(...)".
@@ -126,6 +127,12 @@ bool hv_run(Hypervisor *hv, HvStop *stop)
     case WHvRunVpExitReasonX64Halt:
         stop->reason = HV_STOP_HALT;
         break;
+    case WHvRunVpExitReasonX64InterruptWindow:
+        stop->reason = HV_STOP_READY;
+        break;
+    case WHvRunVpExitReasonCanceled:
+        stop->reason = HV_STOP_ASKED;
+        break;
     case WHvRunVpExitReasonUnrecoverableException:
         stop->reason = HV_STOP_CRASH;
         break;
@@ -136,6 +143,15 @@ bool hv_run(Hypervisor *hv, HvStop *stop)
     default:
         break;
     }
+
+    // sti enables interrupts, but the CPU still waits for one more instruction. That
+    // makes "sti, hlt" safe: an interrupt can't slip in between and leave the CPU
+    // halted. If it stopped at hlt or at I/O, that one instruction is over.
+    const WHV_X64_VP_EXECUTION_STATE state = context.VpContext.ExecutionState;
+    bool one_more = state.InterruptShadow
+                 && stop->reason != HV_STOP_HALT && stop->reason != HV_STOP_IO;
+    stop->can_interrupt = (context.VpContext.Rflags & INTERRUPTS_ENABLED) && !one_more
+                       && !state.InterruptionPending; // the previous one hasn't started yet
     return true;
 }
 
@@ -157,4 +173,34 @@ bool hv_finish_io(Hypervisor *hv, const HvStop *stop, uint32_t answer)
     };
     return ok(hv, "moving to the next instruction",
               WHvSetVirtualProcessorRegisters(hv->vm, CPU, names, ARRAYSIZE(names), values));
+}
+
+bool hv_interrupt(Hypervisor *hv, uint8_t vector)
+{
+    const WHV_REGISTER_NAME names[] = {
+        WHvRegisterPendingInterruption, WHvRegisterInterruptState
+    };
+    const WHV_REGISTER_VALUE values[] = {
+        {.PendingInterruption = {
+            .InterruptionPending = 1,
+            .InterruptionType = WHvX64PendingInterrupt,
+            .InterruptionVector = vector
+        }},
+        {.Reg64 = 0} // the CPU isn't waiting for one more instruction. See hv_run
+    };
+    return ok(hv, "interrupting the guest",
+              WHvSetVirtualProcessorRegisters(hv->vm, CPU, names, ARRAYSIZE(names), values));
+}
+
+bool hv_stop_when_ready(Hypervisor *hv)
+{
+    const WHV_REGISTER_NAME name = WHvX64RegisterDeliverabilityNotifications;
+    const WHV_REGISTER_VALUE value = {.DeliverabilityNotifications = {.InterruptNotification = 1}};
+    return ok(hv, "waiting until the guest can be interrupted",
+              WHvSetVirtualProcessorRegisters(hv->vm, CPU, &name, 1, &value));
+}
+
+void hv_stop(Hypervisor *hv)
+{
+    WHvCancelRunVirtualProcessor(hv->vm, CPU, 0);
 }

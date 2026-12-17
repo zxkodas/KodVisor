@@ -2,12 +2,16 @@
 #ifndef MACHINE_H
 #define MACHINE_H
 
+#include "alarm.h"
 #include "devices.h"
 #include "hypervisor.h"
 
 typedef struct {
     Hypervisor hv;
     Serial serial;
+    Pic pic;
+    Pit pit;
+    Alarm alarm; // rings when the next tick is due
 } Machine;
 
 typedef enum {
@@ -17,7 +21,8 @@ typedef enum {
 } MachineResult;
 
 // write_char receives everything the guest prints.
-// If this returns false, machine->hv.error says why.
+// If this returns false, machine->hv.error says why. The machine must stay where it is
+// in memory, because the alarm thread uses it.
 bool machine_create(Machine *machine, size_t memory_size,
                     void *context, void (*write_char)(void *context, char c));
 void machine_destroy(Machine *machine);

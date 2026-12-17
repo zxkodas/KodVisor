@@ -10,6 +10,9 @@ static void write_char(void *context, char c)
 {
     (void)context;
     putchar(c);
+    // When the output goes to another program, Windows keeps the text until there is a
+    // lot of it. Send each line when it ends, so the other program sees it in time.
+    if (c == '\n') fflush(stdout);
 }
 
 static bool load_file(Machine *machine, const char *path)

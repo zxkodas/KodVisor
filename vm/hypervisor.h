@@ -34,6 +34,8 @@ typedef enum {
     HV_STOP_HALT,       // it ran hlt: "I have nothing to do"
     HV_STOP_CRASH,      // it made a mistake it couldn't handle
     HV_STOP_BAD_MEMORY, // it used an address where there is no RAM
+    HV_STOP_READY,      // it can take an interrupt now. See hv_stop_when_ready
+    HV_STOP_ASKED,      // we asked for it with hv_stop
     HV_STOP_UNKNOWN     // something we don't support yet
 } HvStopReason;
 
@@ -41,6 +43,9 @@ typedef struct {
     HvStopReason reason;
     uint64_t rip;             // address of the instruction where it stopped
     uint32_t code;            // the hypervisor's own number for the reason
+    // Would the CPU take an interrupt here? The guest can disable them, for example
+    // while it changes something that its interrupt code also uses.
+    bool can_interrupt;
     uint64_t bad_address;     // only for HV_STOP_BAD_MEMORY
     // Only for HV_STOP_IO. A port is the number that picks a device.
     uint16_t port;
@@ -64,5 +69,16 @@ bool hv_run(Hypervisor *hv, HvStop *stop);
 // Must follow every HV_STOP_IO, so the guest can go on.
 // "answer" is what the device replies. It's ignored if the guest was writing.
 bool hv_finish_io(Hypervisor *hv, const HvStop *stop, uint32_t answer);
+
+// Makes the guest run its function for this vector as soon as hv_run is called.
+// Only allowed once after each stop, and only if the stop said can_interrupt.
+bool hv_interrupt(Hypervisor *hv, uint8_t vector);
+
+// Asks for an HV_STOP_READY as soon as the guest can take an interrupt.
+bool hv_stop_when_ready(Hypervisor *hv);
+
+// Stops the guest from another thread. If it isn't running, the next hv_run stops
+// immediately, so the request is never lost.
+void hv_stop(Hypervisor *hv);
 
 #endif
