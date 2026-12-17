@@ -25,6 +25,8 @@ typedef struct {
     void *vm;        // the handle Windows gave us for this VM
     uint8_t *memory; // the guest's RAM: guest address 0 is memory[0]
     size_t memory_size;
+    uint64_t hole_address; // RAM that the guest can't use. See hv_remove_memory
+    size_t hole_size;      // 0 if there is none
     uint8_t *rom; // memory that the guest can't change, or NULL. See hv_add_rom
     uint64_t rom_address;
     size_t rom_size;
@@ -88,6 +90,10 @@ void hv_destroy(Hypervisor *hv);
 // have a chip for that, called ROM. There can be only one. Both numbers must be multiples
 // of 4096.
 bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t size);
+
+// Takes a piece of RAM away from the guest, so a device can have its addresses. There can be
+// only one. Both numbers must be multiples of 4096.
+bool hv_remove_memory(Hypervisor *hv, uint64_t address, size_t size);
 
 // Puts the CPU in the state that it has when you turn on a PC. It starts in the ROM, which
 // must end at 4 GiB.

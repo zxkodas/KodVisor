@@ -50,11 +50,13 @@ Invoke-Compile 'lc3' @('lc3\main.c', 'lc3\lc3.c') @('/O2')
 # The tests also use AddressSanitizer, which stops the program on memory mistakes.
 Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsanitize=address')
 Invoke-Compile 'check-hypervisor' @('tools\check-hypervisor.c') @('/O2')
-Invoke-Compile 'vm' @('vm\main.c', 'vm\machine.c', 'vm\hypervisor.c', 'vm\hypervisor_emulator.c', 'vm\settings.c', 'vm\bios.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\dhcp.c', 'vm\tcp.c', 'vm\nat.c', 'vm\nat_tcp.c', 'vm\alarm.c', 'vm\keyboard.c') @('/O2')
-Invoke-Compile 'vm-tests' @('vm\tests.c', 'vm\tests_devices.c', 'vm\tests_bios.c', 'vm\settings.c', 'vm\tests_network.c', 'vm\tests_nat.c', 'vm\tests_guest.c', 'vm\tests_tcp.c', 'vm\tests_nat_tcp.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\dhcp.c', 'vm\tcp.c', 'vm\nat.c', 'vm\nat_tcp.c') @('/Od', '/Zi', '/fsanitize=address')
+Invoke-Compile 'vm' @('vm\main.c', 'vm\machine.c', 'vm\hypervisor.c', 'vm\hypervisor_emulator.c', 'vm\vga.c', 'vm\window.c', 'vm\settings.c', 'vm\bios.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\dhcp.c', 'vm\tcp.c', 'vm\nat.c', 'vm\nat_tcp.c', 'vm\alarm.c', 'vm\keyboard.c') @('/O2')
+Invoke-Compile 'vm-tests' @('vm\tests.c', 'vm\tests_devices.c', 'vm\tests_bios.c', 'vm\settings.c', 'vm\tests_vga.c', 'vm\vga.c', 'vm\tests_network.c', 'vm\tests_nat.c', 'vm\tests_guest.c', 'vm\tests_tcp.c', 'vm\tests_nat_tcp.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\dhcp.c', 'vm\tcp.c', 'vm\nat.c', 'vm\nat_tcp.c') @('/Od', '/Zi', '/fsanitize=address')
 
 # A separate program, because it needs a console of its own.
 Invoke-Compile 'vm-tests-console' @('vm\tests_console.c') @('/Od', '/Zi')
+# And this one gets a desktop of its own.
+Invoke-Compile 'vm-tests-window' @('vm\tests_window.c') @('/Od', '/Zi')
 
 # KodasOS runs without Windows. /GS- and /Zl leave out the parts of C that need
 # Windows or the C library. /BASE is the address where the VM loads it.

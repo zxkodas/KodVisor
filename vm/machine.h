@@ -9,6 +9,7 @@
 #include "netcard.h"
 #include "network.h"
 #include "settings.h"
+#include "vga.h"
 
 typedef struct {
     Hypervisor hv;
@@ -17,10 +18,13 @@ typedef struct {
     Pit pit;
     Rtc rtc;
     Settings settings; // empty if there is no BIOS
+    Vga vga;
+    void *vga_lock; // an SRWLOCK of Windows, because another thread calls machine_draw
     NetCard card;
     Network network; // what the card is connected to
     Nat nat;         // and what the network is connected to
     bool has_bios; // see bios.h
+    bool has_screen;
     bool restart; // the guest asked for it
     volatile bool close; // the user asked for it. "volatile": another thread changes it
     Alarm alarm; // rings when the next tick is due
@@ -46,6 +50,9 @@ bool machine_create(Machine *machine, size_t memory_size,
                     bool (*read_key)(void *context, char *key));
 void machine_destroy(Machine *machine);
 void machine_wake(Machine *machine);
+
+// Makes a picture of the guest's screen. Any thread can call it. See vga_draw.
+bool machine_draw(Machine *machine, VgaPicture *picture);
 
 // Ends machine_run, even if the guest is stuck. Any thread can call it.
 void machine_close(Machine *machine);

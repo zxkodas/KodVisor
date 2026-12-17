@@ -5,6 +5,7 @@
 #include "keyboard.h"
 #include "linux.h"
 #include "machine.h"
+#include "window.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +51,11 @@ static void key_pressed(void *context)
 static void close_wanted(void *context)
 {
     machine_close(context);
+}
+
+static bool draw(void *context, VgaPicture *picture)
+{
+    return machine_draw(context, picture);
 }
 
 // Linux changes colors and moves the cursor with codes between the text. The console only
@@ -132,6 +138,20 @@ static bool load_bios(Machine *machine, const char *path, const File *bios)
     return !problem;
 }
 
+static bool add_screen(Machine *machine, Window *window, const char *path, const File *program)
+{
+    const char *problem = bios_add_screen(machine, program->bytes, program->size);
+    if (problem) {
+        printf("Can't use %s: %s\n", path, problem);
+        return false;
+    }
+    if (!window_create(window, machine, draw, close_wanted)) {
+        printf("Can't open a window\n");
+        return false;
+    }
+    return true;
+}
+
 static void explain_crash(const HvStop *stop)
 {
     unsigned long long address = stop->address;
@@ -182,6 +202,8 @@ static int show_help(void)
            "       vm [options] linux-kernel [initramfs]\n"
            "       vm [options] --bios bios.bin\n"
            "--bios bios.bin    starts like a real PC, with this BIOS\n"
+           "--screen vga.bin   adds a screen, in a window, with this program for its graphics\n"
+           "                   card. It needs --bios\n"
            "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
            "Ctrl+Alt+C closes the VM.\n");
     return 2;
@@ -190,7 +212,7 @@ static int show_help(void)
 int main(int argc, char **argv)
 {
     int shared_port = 0;
-    const char *bios_path = NULL;
+    const char *bios_path = NULL, *screen_path = NULL;
     int next = 1; // the next argument to look at
     for (; next + 1 < argc && strncmp(argv[next], "--", 2) == 0; next += 2) {
         const char *value = argv[next + 1];
@@ -199,25 +221,30 @@ int main(int argc, char **argv)
             if (shared_port < 1 || shared_port > 65535) return show_help();
         } else if (strcmp(argv[next], "--bios") == 0) {
             bios_path = value;
+        } else if (strcmp(argv[next], "--screen") == 0) {
+            screen_path = value;
         } else {
             return show_help();
         }
     }
     int files = argc - next;
     if (bios_path ? files != 0 : files != 1 && files != 2) return show_help();
+    if (screen_path && !bios_path) return show_help();
 
     // Normally C may keep text for a while before it shows it. A prompt would come
     // too late, so turn that off.
     setvbuf(stdout, NULL, _IONBF, 0);
 
     const char *guest_path = bios_path ? bios_path : argv[next];
-    File guest = {0}, initramfs = {0};
+    File guest = {0}, initramfs = {0}, screen = {0};
     if (!read_file(guest_path, &guest)) return 2;
     if (files == 2 && !read_file(argv[next + 1], &initramfs)) return 2;
+    if (screen_path && !read_file(screen_path, &screen)) return 2;
     bool is_linux = !bios_path && linux_is_kernel(guest.bytes, guest.size);
 
     Machine machine;
-    static Keyboard keyboard; // "static" because it's big. It starts with zeros
+    static Keyboard keyboard; // "static" because they're big. They start with zeros
+    static Window window;
     HvStart start;
     int exit_code = 2;
     if (!machine_create(&machine, is_linux ? LINUX_MEMORY : SMALL_MEMORY, &keyboard,
@@ -225,16 +252,20 @@ int main(int argc, char **argv)
         printf("Can't create the VM: %s\n", machine.hv.error);
     } else if (bios_path ? load_bios(&machine, guest_path, &guest)
                          : load_guest(&machine, guest_path, &guest, &initramfs, &start)) {
-        if (keyboard_create(&keyboard, &machine, key_pressed, close_wanted)) {
+        if (screen_path && !add_screen(&machine, &window, screen_path, &screen)) {
+            // add_screen said why
+        } else if (keyboard_create(&keyboard, &machine, key_pressed, close_wanted)) {
             machine.network.shared_port = (uint16_t)shared_port;
             exit_code = run(&machine, bios_path ? NULL : &start);
         } else {
             printf("Can't use the keyboard\n");
         }
     }
-    keyboard_destroy(&keyboard); // first, because its thread uses the machine
+    window_destroy(&window); // first these two, because their threads use the machine
+    keyboard_destroy(&keyboard);
     machine_destroy(&machine);
     free(guest.bytes);
     free(initramfs.bytes);
+    free(screen.bytes);
     return exit_code;
 }

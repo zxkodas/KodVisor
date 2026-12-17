@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <time.h>
+#include <windows.h>
 
 // The keyboard chip of old PCs was also wired to the CPU's reset. We don't have the
 // chip yet, but this is how guests restart a PC.
@@ -18,11 +19,70 @@ static void stop_guest(void *context)
     hv_stop(&machine->hv);
 }
 
+// The graphics card is the only device that two threads use: this one, and the window's. The
+// lock makes one wait while the other is inside.
+static void lock_screen(Machine *machine)
+{
+    AcquireSRWLockExclusive((SRWLOCK *)&machine->vga_lock);
+}
+
+static void unlock_screen(Machine *machine)
+{
+    ReleaseSRWLockExclusive((SRWLOCK *)&machine->vga_lock);
+}
+
+bool machine_draw(Machine *machine, VgaPicture *picture)
+{
+    lock_screen(machine);
+    bool is_new = vga_draw(&machine->vga, alarm_now(), picture);
+    unlock_screen(machine);
+    return is_new;
+}
+
+static void use_screen_memory(Machine *machine, uint64_t address, uint8_t size, bool is_write,
+                              uint64_t *value)
+{
+    uint32_t offset = (uint32_t)(address - VGA_ADDRESS);
+    uint64_t answer = 0;
+    lock_screen(machine);
+    for (int i = 0; i < size; i++) { // the card uses one byte at a time
+        if (is_write) vga_write_memory(&machine->vga, offset + i, (uint8_t)(*value >> 8 * i));
+        else answer |= (uint64_t)vga_read_memory(&machine->vga, offset + i) << 8 * i;
+    }
+    unlock_screen(machine);
+    if (!is_write) *value = answer;
+}
+
+static uint32_t use_screen_port(Machine *machine, uint16_t port, uint8_t size, bool is_write,
+                                uint32_t written)
+{
+    uint32_t answer = 0;
+    lock_screen(machine);
+    if (port < VGA_PORT) {
+        uint16_t offset = port - VGA_MODE_PORT;
+        if (is_write) vga_write_mode(&machine->vga, offset, (uint16_t)written);
+        else answer = vga_read_mode(&machine->vga, offset);
+    } else {
+        // Guests often write 2 bytes at once: the number of a setting for this port, and its
+        // value for the next one.
+        for (int i = 0; i < size; i++, port++) {
+            if (is_write) vga_write(&machine->vga, port, (uint8_t)(written >> 8 * i));
+            else answer |= (uint32_t)vga_read(&machine->vga, port) << 8 * i;
+        }
+    }
+    unlock_screen(machine);
+    return answer;
+}
+
 // Finds the device that owns a memory address. Returns false if there is none.
 static bool use_address(void *context, uint64_t address, uint8_t size, bool is_write,
                         uint64_t *value)
 {
     Machine *machine = context;
+    if (machine->has_screen && address >= VGA_ADDRESS && address < VGA_ADDRESS + VGA_SIZE) {
+        use_screen_memory(machine, address, size, is_write, value);
+        return true;
+    }
     if (address < NETCARD_ADDRESS || address >= NETCARD_ADDRESS + NETCARD_SIZE) {
         // Nothing is here. A BIOS tries such addresses on purpose, to find devices, and
         // real PCs answer with all bits on. KodasOS and Linux don't, so for them it's a bug.
@@ -83,7 +143,6 @@ static uint64_t date_now(void)
 static uint32_t use_port(void *context, uint16_t port, uint8_t size, bool is_write,
                          uint32_t written)
 {
-    (void)size;
     Machine *machine = context;
     uint8_t value = (uint8_t)written;
 
@@ -128,6 +187,10 @@ static uint32_t use_port(void *context, uint16_t port, uint8_t size, bool is_wri
         settings_write(&machine->settings, offset, written);
         return 0;
     }
+    if (machine->has_screen && (owns(port, VGA_PORT, VGA_PORT_COUNT)
+                                || owns(port, VGA_MODE_PORT, VGA_MODE_PORT_COUNT))) {
+        return use_screen_port(machine, port, size, is_write, written);
+    }
     if (port == KEYBOARD_COMMAND_PORT && is_write && value == RESTART) {
         machine->restart = true;
         return 0;
@@ -150,6 +213,7 @@ bool machine_create(Machine *machine, size_t memory_size,
     settings_init(&machine->settings);
     network_init(&machine->network, machine, send_to_guest, send_to_world);
     if (!hv_create(&machine->hv, memory_size, machine, use_address, use_port)) return false;
+    vga_init(&machine->vga, machine->hv.memory + VGA_TEXT_ADDRESS);
     netcard_init(&machine->card, machine->hv.memory, memory_size, machine, guest_sent);
     if (!alarm_create(&machine->alarm, machine, stop_guest)) {
         snprintf(machine->hv.error, sizeof(machine->hv.error), "starting the alarm failed");

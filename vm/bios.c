@@ -24,7 +24,7 @@ static bool add_settings(Machine *machine)
     memcpy(map + 16, &type, sizeof(type));
 
     // SeaBIOS writes its text to the serial port, and takes keys from there, until our PC
-    // has a screen and a keyboard.
+    // has a keyboard. If there's a screen, the text appears in both.
     uint16_t text_port = SERIAL_PORT;
 
     // Without a disk, wait forever instead of trying again every minute.
@@ -49,5 +49,20 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size)
            LOW_COPY_SIZE);
     if (!add_settings(machine)) return "there's no room for its settings";
     machine->has_bios = true;
+    return NULL;
+}
+
+const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t size)
+{
+    // The BIOS recognizes the programs of cards by these two bytes, too.
+    if (size < 2 || program[0] != 0x55 || program[1] != 0xAA) {
+        return "this isn't the program of a graphics card";
+    }
+    if (!hv_remove_memory(&machine->hv, VGA_ADDRESS, VGA_SIZE)) return machine->hv.error;
+    // SeaBIOS copies every file that starts with "vgaroms/" to low memory, and starts it.
+    if (!settings_add(&machine->settings, "vgaroms/vgabios.bin", program, size)) {
+        return "there's no room for its settings";
+    }
+    machine->has_screen = true;
     return NULL;
 }

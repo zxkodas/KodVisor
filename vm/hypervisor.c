@@ -110,6 +110,13 @@ bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t s
                              WHvMapGpaRangeFlagRead | WHvMapGpaRangeFlagExecute));
 }
 
+bool hv_remove_memory(Hypervisor *hv, uint64_t address, size_t size)
+{
+    hv->hole_address = address;
+    hv->hole_size = size;
+    return ok(hv, "taking memory from the VM", WHvUnmapGpaRange(hv->vm, address, size));
+}
+
 bool hv_start_64bit(Hypervisor *hv, const HvStart *start)
 {
     // The CPU keeps its own copy of the GDT entries it's using. Normally it reads

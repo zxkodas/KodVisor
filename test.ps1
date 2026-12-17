@@ -215,6 +215,11 @@ if (Test-Path $bios) {
         $guest.Process.Kill() # it waits for a disk forever
         $guest.Process.WaitForExit()
     }
+    Test-Guest 'a file that is not a graphics card' @('--screen', "$build\crash.bin", '--bios', $bios) `
+        "Can't use $build\crash.bin: this isn't the program of a graphics card" 2
+    # The same with a screen. This test reads the text from the window.
+    & "$build\vm-tests-window.exe" "$build\vm.exe" $bios (Join-Path $PSScriptRoot 'pc\vgabios.bin')
+    if ($LASTEXITCODE -ne 0) { $failed = $true }
 } else {
     Write-Host 'FAILED  SeaBIOS is missing. Run tools\get-pc.ps1 to download it.'
     $failed = $true
