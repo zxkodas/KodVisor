@@ -3,9 +3,12 @@
 #include "hypervisor.h"
 
 #include <stdio.h>
+#include <string.h>
 #include <windows.h>
 #include <WinHvPlatform.h>
+#include <WinHvEmulation.h>
 #pragma comment(lib, "WinHvPlatform.lib") // tells the linker where the WHP functions are
+#pragma comment(lib, "WinHvEmulation.lib")
 
 #define CPU 0 // our VMs have one CPU, number 0
 #define INTERRUPTS_ENABLED 0x200 // a bit of RFLAGS, the register with the state of the CPU
@@ -32,9 +35,100 @@ static bool ok(Hypervisor *hv, const char *step, HRESULT result)
     return false;
 }
 
-bool hv_create(Hypervisor *hv, size_t memory_size)
+// --- Devices at memory addresses ---
+// When the guest uses an address without RAM, WHP only says which address. It doesn't say
+// what the instruction wanted to do: there are many that use memory, and each one can use
+// any register. Microsoft's "emulator" reads the instruction and does its work for the CPU.
+// It asks us for what it needs with the functions below. "context" is our Hypervisor.
+
+static HRESULT CALLBACK emulator_memory(void *context, WHV_EMULATOR_MEMORY_ACCESS_INFO *access)
 {
-    *hv = (Hypervisor){.memory_size = memory_size};
+    Hypervisor *hv = context;
+    uint64_t address = access->GpaAddress;
+    size_t size = access->AccessSize;
+    bool is_write = access->Direction != 0;
+    // Some instructions copy between a device and the RAM, so this can be RAM too.
+    if (address < hv->memory_size && size <= hv->memory_size - address) {
+        uint8_t *ram = hv->memory + address;
+        if (is_write) memcpy(ram, access->Data, size);
+        else memcpy(access->Data, ram, size);
+        return S_OK;
+    }
+
+    uint64_t value = 0;
+    if (is_write) memcpy(&value, access->Data, size);
+    if (!hv->use_device(hv->context, address, (uint8_t)size, is_write, &value)) return E_FAIL;
+    if (!is_write) memcpy(access->Data, &value, size);
+    return S_OK;
+}
+
+static HRESULT CALLBACK emulator_port(void *context, WHV_EMULATOR_IO_ACCESS_INFO *access)
+{
+    (void)context;
+    (void)access;
+    return E_NOTIMPL; // ports don't need the emulator. See hv_finish_io
+}
+
+static HRESULT CALLBACK emulator_get(void *context, const WHV_REGISTER_NAME *names,
+                                     UINT32 count, WHV_REGISTER_VALUE *values)
+{
+    return WHvGetVirtualProcessorRegisters(((Hypervisor *)context)->vm, CPU, names, count, values);
+}
+
+static HRESULT CALLBACK emulator_set(void *context, const WHV_REGISTER_NAME *names,
+                                     UINT32 count, const WHV_REGISTER_VALUE *values)
+{
+    return WHvSetVirtualProcessorRegisters(((Hypervisor *)context)->vm, CPU, names, count, values);
+}
+
+// Finds where an address of the guest's program is in memory, with the guest's page tables.
+static HRESULT CALLBACK emulator_translate(void *context, WHV_GUEST_VIRTUAL_ADDRESS address,
+                                           WHV_TRANSLATE_GVA_FLAGS flags,
+                                           WHV_TRANSLATE_GVA_RESULT_CODE *code,
+                                           WHV_GUEST_PHYSICAL_ADDRESS *translated)
+{
+    WHV_TRANSLATE_GVA_RESULT result = {0};
+    HRESULT error = WHvTranslateGva(((Hypervisor *)context)->vm, CPU, address, flags,
+                                    &result, translated);
+    *code = result.ResultCode;
+    return error;
+}
+
+static bool create_emulator(Hypervisor *hv)
+{
+    const WHV_EMULATOR_CALLBACKS callbacks = {
+        .Size = sizeof(callbacks),
+        .WHvEmulatorIoPortCallback = emulator_port,
+        .WHvEmulatorMemoryCallback = emulator_memory,
+        .WHvEmulatorGetVirtualProcessorRegisters = emulator_get,
+        .WHvEmulatorSetVirtualProcessorRegisters = emulator_set,
+        .WHvEmulatorTranslateGvaPage = emulator_translate,
+    };
+    return ok(hv, "creating the emulator", WHvEmulatorCreateEmulator(&callbacks, &hv->emulator));
+}
+
+// Does the work of an instruction that used an address without RAM.
+static bool use_memory(Hypervisor *hv, const WHV_RUN_VP_EXIT_CONTEXT *context, HvStop *stop)
+{
+    stop->reason = HV_STOP_BAD_MEMORY;
+    stop->bad_address = context->MemoryAccess.Gpa;
+    // A device can't hold code. If the guest tries to run it, it's lost.
+    if (context->MemoryAccess.AccessInfo.AccessType == WHvMemoryAccessExecute) return true;
+
+    WHV_EMULATOR_STATUS status = {0};
+    HRESULT result = WHvEmulatorTryMmioEmulation(hv->emulator, hv, &context->VpContext,
+                                                 &context->MemoryAccess, &status);
+    if (!ok(hv, "emulating an instruction", result)) return false;
+    if (status.EmulationSuccessful) stop->reason = HV_STOP_DEVICE;
+    else if (!status.MemoryCallbackFailed) stop->reason = HV_STOP_UNKNOWN; // a rare instruction
+    return true;
+}
+
+bool hv_create(Hypervisor *hv, size_t memory_size, void *context, HvUseDevice use_device)
+{
+    *hv = (Hypervisor){
+        .memory_size = memory_size, .context = context, .use_device = use_device
+    };
 
     WHV_CAPABILITY capability = {0};
     HRESULT result = WHvGetCapability(WHvCapabilityCodeHypervisorPresent,
@@ -80,13 +174,16 @@ bool hv_create(Hypervisor *hv, size_t memory_size)
                             WHvMapGpaRangeFlagExecute);
     if (!ok(hv, "giving memory to the VM", result)) return false;
 
+    if (!create_emulator(hv)) return false;
     return ok(hv, "creating a virtual CPU", WHvCreateVirtualProcessor(hv->vm, CPU, 0));
 }
 
 void hv_destroy(Hypervisor *hv)
 {
+    if (hv->emulator) WHvEmulatorDestroyEmulator(hv->emulator);
     if (hv->vm) WHvDeletePartition(hv->vm); // also deletes its CPU
     if (hv->memory) VirtualFree(hv->memory, 0, MEM_RELEASE);
+    hv->emulator = NULL;
     hv->vm = NULL;
     hv->memory = NULL;
 }
@@ -198,8 +295,7 @@ bool hv_run(Hypervisor *hv, HvStop *stop)
         stop->reason = HV_STOP_CRASH;
         break;
     case WHvRunVpExitReasonMemoryAccess:
-        stop->reason = HV_STOP_BAD_MEMORY;
-        stop->bad_address = context.MemoryAccess.Gpa;
+        if (!use_memory(hv, &context, stop)) return false;
         break;
     default:
         break;
@@ -207,10 +303,12 @@ bool hv_run(Hypervisor *hv, HvStop *stop)
 
     // sti enables interrupts, but the CPU still waits for one more instruction. That
     // makes "sti, hlt" safe: an interrupt can't slip in between and leave the CPU
-    // halted. If it stopped at hlt or at I/O, that one instruction is over.
+    // halted. If it stopped at hlt or to use a device, that one instruction
+    // is over.
     const WHV_X64_VP_EXECUTION_STATE state = context.VpContext.ExecutionState;
     bool one_more = state.InterruptShadow
-                 && stop->reason != HV_STOP_HALT && stop->reason != HV_STOP_IO;
+                 && stop->reason != HV_STOP_HALT && stop->reason != HV_STOP_IO
+                 && stop->reason != HV_STOP_DEVICE;
     stop->can_interrupt = (context.VpContext.Rflags & INTERRUPTS_ENABLED) && !one_more
                        && !state.InterruptionPending; // the previous one hasn't started yet
     return true;

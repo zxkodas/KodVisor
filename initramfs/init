@@ -8,7 +8,14 @@ mount -t devtmpfs devtmpfs /dev # one file per device, such as /dev/ttyS0
 
 hostname vm
 
-# apk installs programs from the internet. The VM has no network yet, and without this,
+# The network card. Its driver has three parts, and each one needs the previous one.
+for part in failover net_failover virtio_net; do insmod /modules/$part.ko; done
+# The address of this computer. /24 means that all the addresses that start with 10.0.2 are in
+# this same network. The other computer there is 10.0.2.2, and our VM plays its part.
+ip addr add 10.0.2.15/24 dev eth0
+ip link set eth0 up
+
+# apk installs programs from the internet. Our network doesn't reach it yet, and without this,
 # apk waits 10 seconds for it each time. neofetch uses apk to count the programs.
 echo no-network > /etc/apk/config
 

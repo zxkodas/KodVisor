@@ -20,7 +20,10 @@
 //                precise clock, and we have none. Without this, it wakes up 1000 times per
 //                second even if it has nothing to do
 // panic=-1       restart right after a fatal error, instead of stopping forever
-#define LINUX_OPTIONS "console=ttyS0 earlycon=uart8250,io,0x3f8 tsc=reliable panic=-1"
+// virtio_mmio... where the network card is: its size, its address and its IRQ. Linux can't
+//                find it alone. Real cards are on a bus that can be searched, called PCI
+#define LINUX_OPTIONS "console=ttyS0 earlycon=uart8250,io,0x3f8 tsc=reliable panic=-1" \
+                      " virtio_mmio.device=%u@0x%X:%u"
 
 typedef struct {
     uint8_t *bytes;
@@ -100,9 +103,12 @@ static bool load_guest(Machine *machine, const char *path, const File *guest,
     *start = boot_prepare(memory, memory_size);
 
     if (linux_is_kernel(guest->bytes, guest->size)) {
+        char options[256];
+        snprintf(options, sizeof(options), LINUX_OPTIONS,
+                 NETCARD_SIZE, NETCARD_ADDRESS, IRQ_NETWORK);
         const char *problem = linux_load(memory, memory_size, guest->bytes, guest->size,
                                          initramfs->bytes, initramfs->size,
-                                         LINUX_OPTIONS, start);
+                                         options, start);
         if (problem) printf("Can't start %s: %s\n", path, problem);
         return !problem;
     }

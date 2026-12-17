@@ -1,4 +1,4 @@
-# Downloads the Linux files that stage 3 uses into the linux folder, about 18 MB.
+# Downloads the Linux files that stage 3 uses into the linux folder, about 28 MB.
 # They come from Alpine, a small Linux. Files that are already there are kept.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # the progress bar makes downloads much slower
@@ -13,6 +13,11 @@ $files = @(
     @{ Name = 'vmlinuz-virt' # the kernel, version 7.3.9
        From = "$alpine/releases/x86_64/netboot-3.25.1/vmlinuz-virt"
        Hash = 'E0D2B6564C86A6979191387635E362B980AE948046DC0E4C85112064245ADEA2' }
+    # Alpine's own initramfs. We only take the driver of the network card from it: the part of
+    # Linux that knows how to use the card. It only works with exactly this kernel.
+    @{ Name = 'initramfs-virt'
+       From = "$alpine/releases/x86_64/netboot-3.25.1/initramfs-virt"
+       Hash = '229A8C43670FB2BEBCFA8D8970CD91DB64475B96AC00E7B949F6B681FF61C878' }
     @{ Name = 'alpine-minirootfs-3.25.1-x86_64.tar.gz' # a small but complete system
        From = "$alpine/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz"
        Hash = 'B1382140C8E6C1B83D2AA7A1E2F1EA96D049110E9E75F79EA64AF63EC0FA5A53' }

@@ -50,8 +50,8 @@ Invoke-Compile 'lc3' @('lc3\main.c', 'lc3\lc3.c') @('/O2')
 # The tests also use AddressSanitizer, which stops the program on memory mistakes.
 Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsanitize=address')
 Invoke-Compile 'check-hypervisor' @('tools\check-hypervisor.c') @('/O2')
-Invoke-Compile 'vm' @('vm\main.c', 'vm\machine.c', 'vm\hypervisor.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\alarm.c', 'vm\keyboard.c') @('/O2')
-Invoke-Compile 'vm-tests' @('vm\tests.c', 'vm\tests_devices.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c') @('/Od', '/Zi', '/fsanitize=address')
+Invoke-Compile 'vm' @('vm\main.c', 'vm\machine.c', 'vm\hypervisor.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\alarm.c', 'vm\keyboard.c') @('/O2')
+Invoke-Compile 'vm-tests' @('vm\tests.c', 'vm\tests_devices.c', 'vm\tests_network.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c') @('/Od', '/Zi', '/fsanitize=address')
 
 # A separate program, because it needs a console of its own.
 Invoke-Compile 'vm-tests-console' @('vm\tests_console.c') @('/Od', '/Zi')
@@ -68,7 +68,7 @@ Write-Host 'ok      kodasos.bin'
 Write-Host 'ok      hello.obj'
 
 $linux = Join-Path $root 'linux'
-if (Test-Path (Join-Path $linux 'neofetch')) { # tools\get-linux.ps1 downloads it
+if ((Test-Path (Join-Path $linux 'neofetch')) -and (Test-Path (Join-Path $linux 'initramfs-virt'))) { # tools\get-linux.ps1 downloads it
     & (Join-Path $root 'tools\make-initramfs.ps1') $linux (Join-Path $root 'initramfs') (Join-Path $build 'initramfs.cpio')
     Write-Host 'ok      initramfs.cpio'
 }

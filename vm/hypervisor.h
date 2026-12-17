@@ -9,11 +9,20 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Called when the guest uses an address without RAM: a device may be there. Devices can have
+// a port, a memory address or both. Returns false if there is none. "value" is what the
+// guest wrote, or where the answer goes if it's reading.
+typedef bool (*HvUseDevice)(void *context, uint64_t address, uint8_t size, bool is_write,
+                            uint64_t *value);
+
 typedef struct {
     void *vm;        // the handle Windows gave us for this VM
     uint8_t *memory; // the guest's RAM: guest address 0 is memory[0]
     size_t memory_size;
     uint64_t clock_speed; // of the CPU, in cycles per second
+    void *emulator;       // the part of Windows that does the work of one instruction
+    void *context;        // passed to use_device
+    HvUseDevice use_device;
     char error[128]; // what went wrong, after a function returned false
 } Hypervisor;
 
@@ -32,10 +41,11 @@ typedef struct {
 
 // The guest runs by itself until it needs something from us. Then it stops.
 typedef enum {
-    HV_STOP_IO,         // it talked to a device
+    HV_STOP_IO,         // it talked to a device through a port
+    HV_STOP_DEVICE,     // it talked to a device at a memory address. That's already done
     HV_STOP_HALT,       // it ran hlt: "I have nothing to do"
     HV_STOP_CRASH,      // it made a mistake it couldn't handle
-    HV_STOP_BAD_MEMORY, // it used an address where there is no RAM
+    HV_STOP_BAD_MEMORY, // it used an address where there is no RAM and no device
     HV_STOP_READY,      // it can take an interrupt now. See hv_stop_when_ready
     HV_STOP_ASKED,      // we asked for it with hv_stop
     HV_STOP_UNKNOWN     // something we don't support yet
@@ -59,7 +69,7 @@ typedef struct {
 } HvStop;
 
 // Creates a VM with one CPU. memory_size must be a multiple of 4096.
-bool hv_create(Hypervisor *hv, size_t memory_size);
+bool hv_create(Hypervisor *hv, size_t memory_size, void *context, HvUseDevice use_device);
 void hv_destroy(Hypervisor *hv);
 
 // Puts the CPU in 64-bit mode, ready to run the first instruction.

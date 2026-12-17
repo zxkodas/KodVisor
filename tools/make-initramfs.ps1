@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 # Linux keeps both in one number, usually written in octal.
 $program = [Convert]::ToInt32('100755', 8)
 $text    = [Convert]::ToInt32('100644', 8)
+$folder  = [Convert]::ToInt32('40755', 8)
 
 # The format is called cpio. Each file is a header, its name and its content, and then
 # comes the next file. The header is text: 13 numbers of 8 hexadecimal digits.
@@ -54,5 +55,20 @@ Remove-Item $alpine
 Add-Text (Join-Path $Linux 'neofetch') 'usr/bin/neofetch' $program
 Add-Text (Join-Path $Files 'init') 'init' $program
 Add-Text (Join-Path $Files 'etc\inittab') 'etc/inittab' $text
+
+# The driver of the network card, and two that it needs. Linux calls them modules: pieces of
+# the kernel that are loaded later. initramfs/init loads them.
+$modules = "$Out.modules"
+New-Item -ItemType Directory -Force $modules | Out-Null
+$names = 'failover', 'net_failover', 'virtio_net'
+& "$env:SystemRoot\System32\tar.exe" -xf (Join-Path $Linux 'initramfs-virt') -C $modules @($names | ForEach-Object { "*/$_.ko" })
+if ($LASTEXITCODE -ne 0) { throw "Can't find the driver of the network card" }
+Add-File 'modules' $folder
+foreach ($name in $names) {
+    $file = Get-ChildItem $modules -Recurse -Filter "$name.ko"
+    Add-File "modules/$name.ko" $text ([IO.File]::ReadAllBytes($file.FullName))
+}
+Remove-Item -Recurse $modules
+
 Add-File 'TRAILER!!!' 0 # this name marks the end
 [IO.File]::WriteAllBytes($Out, $archive.ToArray())

@@ -18,6 +18,31 @@ static void stop_guest(void *context)
     hv_stop(&machine->hv);
 }
 
+// Finds the device that owns a memory address. Returns false if there is none.
+static bool use_address(void *context, uint64_t address, uint8_t size, bool is_write,
+                        uint64_t *value)
+{
+    Machine *machine = context;
+    if (address < NETCARD_ADDRESS || address >= NETCARD_ADDRESS + NETCARD_SIZE) return false;
+    uint64_t offset = address - NETCARD_ADDRESS;
+    if (is_write) netcard_write(&machine->card, offset, size, (uint32_t)*value);
+    else *value = netcard_read(&machine->card, offset, size);
+    return true;
+}
+
+// The two ends of the network cable.
+static void guest_sent(void *context, const uint8_t *packet, size_t size)
+{
+    Machine *machine = context;
+    network_handle(&machine->network, packet, size);
+}
+
+static void send_to_guest(void *context, const uint8_t *packet, size_t size)
+{
+    Machine *machine = context;
+    netcard_receive(&machine->card, packet, size);
+}
+
 bool machine_create(Machine *machine, size_t memory_size,
                     void *context, void (*write_char)(void *context, char c),
                     bool (*read_key)(void *context, char *key))
@@ -29,7 +54,9 @@ bool machine_create(Machine *machine, size_t memory_size,
     pic_init(&machine->pic);
     pit_init(&machine->pit);
     rtc_init(&machine->rtc);
-    if (!hv_create(&machine->hv, memory_size)) return false;
+    network_init(&machine->network, machine, send_to_guest);
+    if (!hv_create(&machine->hv, memory_size, machine, use_address)) return false;
+    netcard_init(&machine->card, machine->hv.memory, memory_size, machine, guest_sent);
     if (!alarm_create(&machine->alarm, machine, stop_guest)) {
         snprintf(machine->hv.error, sizeof(machine->hv.error), "starting the alarm failed");
         return false;
@@ -160,6 +187,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
     for (;;) {
         if (machine->close) return MACHINE_CLOSED;
         update_serial(machine);
+        if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);
         if (pic_has_interrupt(&machine->pic)) {
             if (last->can_interrupt) {
                 if (!hv_interrupt(hv, pic_take_interrupt(&machine->pic))) return MACHINE_FAILED;
@@ -191,6 +219,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
             if (!last->can_interrupt) return MACHINE_OFF;
             halted = true;
             break;
+        case HV_STOP_DEVICE: // use_address did it already
         case HV_STOP_READY:
         case HV_STOP_ASKED:
             break; // the work is at the top of the loop

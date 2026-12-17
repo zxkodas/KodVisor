@@ -161,6 +161,14 @@ if ($processorTime -lt 1.8) {
 [IO.File]::WriteAllBytes("$build\crash.bin", [byte[]](0x90, 0x0F, 0x0B)) # nop, ud2
 Test-Guest 'crash is explained' "$build\crash.bin" '[the guest crashed near address 0x100001]' 1
 
+# This guest adds a page to its tables, and writes there. The page leads to 0xE0000000, where
+# there is no RAM and no device.
+[IO.File]::WriteAllBytes("$build\nowhere.bin", [byte[]](
+    0x48, 0xB8, 0x83, 0, 0, 0xE0, 0, 0, 0, 0,    # mov rax, 0xE0000083
+    0x48, 0x89, 0x04, 0x25, 0x00, 0x41, 0, 0,    # mov [0x4100], rax
+    0x89, 0x04, 0x25, 0, 0, 0, 0x04))            # mov [0x4000000], eax
+Test-Guest 'address with nothing is explained' "$build\nowhere.bin" '[the guest used address 0xE0000000, where there is no memory. It was at 0x100012]' 1
+
 Test-Guest 'missing file' "$build\missing.bin" "Can't open $build\missing.bin" 2
 
 # 1 byte more than fits: 64 MiB of memory, minus the first 1 MiB.
@@ -223,6 +231,18 @@ if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
         Wait-Text $prompt
         $seconds = $guest.Clock.Elapsed.TotalSeconds - $start
         if ($seconds -gt 5) { throw "neofetch is too slow: $seconds seconds" }
+
+        # 10.0.2.2 is our program. The second line sends 1000 packets of almost the longest
+        # size, as fast as it can. Nobody has the address 10.0.2.99.
+        Send-Text "ping -c 2 10.0.2.2`r"
+        Wait-Text '2 packets received, 0% packet loss'
+        Wait-Text $prompt
+        Send-Text "ping -q -A -c 1000 -s 1400 10.0.2.2`r"
+        Wait-Text '1000 packets received, 0% packet loss'
+        Wait-Text $prompt
+        Send-Text "ping -c 1 -W 1 10.0.2.99`r"
+        Wait-Text '100% packet loss'
+        Wait-Text $prompt
 
         # Nobody types for 2 seconds, so the VM should use almost no CPU.
         $before = $guest.Process.TotalProcessorTime.TotalSeconds
