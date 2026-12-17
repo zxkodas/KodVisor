@@ -9,6 +9,10 @@
 #define TIME_BETWEEN_PICTURES 33 // milliseconds. That's 30 pictures per second
 #define MESSAGE_END WM_APP       // our own message, from window_destroy
 
+// About a key, in the "lparam" of its message.
+#define EXTENDED (1u << 24)
+#define RELEASED (1u << 31)
+
 // Makes the window as big as the picture, plus its border and title.
 static void fit(Window *window)
 {
@@ -43,6 +47,60 @@ static void paint(Window *window)
     EndPaint(window->handle, &paint);
 }
 
+// AltGr is the right Alt key of many languages. Windows reports a Ctrl key before it, which
+// nobody pressed. The guest must not see that one, or it would think that both are down.
+static bool is_from_alt_gr(Window *window, WPARAM key, LPARAM details)
+{
+    MSG next;
+    return key == VK_CONTROL && !(details & EXTENDED)
+        && PeekMessageW(&next, window->handle, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE)
+        && (next.message == WM_KEYDOWN || next.message == WM_SYSKEYDOWN)
+        && next.wParam == VK_MENU && (next.lParam & EXTENDED)
+        && next.time == (DWORD)GetMessageTime();
+}
+
+static void press(Window *window, bool is_extended, int number, bool is_down)
+{
+    uint16_t key = (uint16_t)(number | (is_extended ? KEY_EXTENDED : 0));
+    if (window->press(window->context, key, is_down)) window->held[is_extended][number] = is_down;
+}
+
+// A key went down or came up. While the user holds a key, Windows says that it goes down again
+// and again. Real keyboards do that too, so the guest gets them all.
+static void use_key(Window *window, WPARAM key, LPARAM details)
+{
+    // "key" is what the key means in Windows. The guest needs to know where it is, so it gets
+    // the scan code, which is in "details".
+    int number = details >> 16 & 0x7F;
+    bool is_extended = (details & EXTENDED) != 0;
+    bool is_down = !(details & RELEASED);
+    if (key == VK_PAUSE) { // it never comes up, so it can't be held
+        if (is_down) window->press(window->context, KEY_PAUSE, true);
+        return;
+    }
+    if (key == VK_NUMLOCK || key == VK_SHIFT) is_extended = false; // Windows sometimes says yes
+    if (number == 0) return; // not from a keyboard
+    if (is_down) {
+        if (!is_from_alt_gr(window, key, details)) press(window, is_extended, number, true);
+        return;
+    }
+    // Windows only tells us when Print Screen comes up.
+    if (key == VK_SNAPSHOT && !window->held[is_extended][number]) {
+        press(window, is_extended, number, true);
+    }
+    // A key that went down in another window isn't for the guest.
+    if (window->held[is_extended][number]) press(window, is_extended, number, false);
+}
+
+// The user goes to another window, for example with Alt+Tab. We won't see the keys come up, so
+// without this, the guest would think that Alt is still down.
+static void release_keys(Window *window)
+{
+    for (int i = 0; i < 2 * 128; i++) {
+        if (window->held[i / 128][i % 128]) press(window, i / 128, i % 128, false);
+    }
+}
+
 // Windows calls this for everything that happens to the window.
 static LRESULT CALLBACK handle_message(HWND handle, UINT message, WPARAM wparam, LPARAM lparam)
 {
@@ -55,6 +113,14 @@ static LRESULT CALLBACK handle_message(HWND handle, UINT message, WPARAM wparam,
         return 0;
     case WM_PAINT:
         paint(window);
+        return 0;
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: // "SYS" is for keys together with Alt
+    case WM_KEYUP: case WM_SYSKEYUP:
+        // All of them are for the guest. Even Alt+F4, which would normally close the window.
+        use_key(window, wparam, lparam);
+        return 0;
+    case WM_KILLFOCUS:
+        release_keys(window);
         return 0;
     case WM_CLOSE: // the user wants to close it. The VM ends first, and then calls us
         window->close(window->context);
@@ -106,10 +172,12 @@ static DWORD WINAPI run_thread(void *parameter)
 }
 
 bool window_create(Window *window, void *context, bool (*draw)(void *context, VgaPicture *picture),
+                   bool (*press)(void *context, uint16_t key, bool is_down),
                    void (*close)(void *context))
 {
     window->context = context;
     window->draw = draw;
+    window->press = press;
     window->close = close;
     window->ready = CreateEventW(NULL, FALSE, FALSE, NULL);
     if (!window->ready) return false;

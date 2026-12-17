@@ -1,4 +1,5 @@
-// Starts a real BIOS with a screen, and reads its text from the pixels of the window. It looks
+// Checks which keys our window gives. Then it starts a real BIOS with a screen, opens its menu
+// with a key, and reads its text from the pixels of the window. It looks
 // for each letter in the font, as the graphics card does, but in the other direction.
 //
 // Windows can have several desktops, and only one is visible. This test makes another one, so
@@ -115,6 +116,88 @@ static ULONGLONG time_used(HANDLE process)
     return (kernel.QuadPart + user.QuadPart) / 10000;
 }
 
+// --- Our window, without a VM ---
+
+static uint32_t keys[64]; // what the window gave us. The highest bit means "it came up"
+static volatile LONG key_count;
+static HANDLE all_sent; // the window waits for this at its first key
+
+static bool draw(void *context, VgaPicture *picture)
+{
+    (void)context;
+    if (picture->width) return false;
+    picture->width = WIDTH;
+    picture->height = HEIGHT;
+    return true;
+}
+
+static bool press(void *context, uint16_t key, bool is_down)
+{
+    (void)context;
+    WaitForSingleObject(all_sent, PATIENCE);
+    if (key_count < ARRAYSIZE(keys)) keys[key_count++] = key | (is_down ? 0 : 0x80000000);
+    return true;
+}
+
+static void do_nothing(void *context)
+{
+    (void)context;
+}
+
+#define UP 0x80000000
+
+// What Windows does when a key goes down or comes up. "number" is its scan code.
+static void fake_key(HWND window, WPARAM key, uint32_t number, bool is_extended, bool is_down)
+{
+    LPARAM details = 1 | number << 16 | (is_extended ? 1 << 24 : 0) | (is_down ? 0 : 0xC0000000);
+    PostMessageW(window, is_down ? WM_KEYDOWN : WM_KEYUP, key, details);
+}
+
+static void test_keys(void)
+{
+    static Window window;
+    all_sent = CreateEventW(NULL, TRUE, FALSE, NULL); // TRUE: stays on once it's set
+    bool opened = window_create(&window, NULL, draw, press, do_nothing);
+    CHECK(opened, true);
+    if (!opened) return;
+    HWND handle = window.handle;
+    fake_key(handle, 'A', 0x1E, false, true);
+    fake_key(handle, 'A', 0x1E, false, true); // it repeats
+    fake_key(handle, 'A', 0x1E, false, false);
+    fake_key(handle, VK_UP, 0x48, true, true);
+    fake_key(handle, VK_UP, 0x48, true, false);
+    fake_key(handle, VK_PAUSE, 0x45, false, true);
+    fake_key(handle, VK_PAUSE, 0x45, false, false);
+    fake_key(handle, VK_NUMLOCK, 0x45, true, true);
+    fake_key(handle, VK_NUMLOCK, 0x45, true, false);
+    fake_key(handle, VK_SNAPSHOT, 0x37, true, false); // Print Screen
+    fake_key(handle, VK_TAB, 0x0F, false, false); // it went down in another window
+    // AltGr. Windows sends a Ctrl with it, at the same time.
+    fake_key(handle, VK_CONTROL, 0x1D, false, true);
+    fake_key(handle, VK_MENU, 0x38, true, true);
+    fake_key(handle, VK_CONTROL, 0x1D, false, false);
+    fake_key(handle, VK_MENU, 0x38, true, false);
+    fake_key(handle, VK_CONTROL, 0x1D, false, true); // a real Ctrl
+    fake_key(handle, 'C', 0x2E, false, true);
+    PostMessageW(handle, WM_KILLFOCUS, 0, 0); // the user goes to another window
+    SetEvent(all_sent);
+    const uint32_t expected[] = {
+        0x1E, 0x1E, 0x1E | UP, 0xE048, 0xE048 | UP, KEY_PAUSE, 0x45, 0x45 | UP,
+        0xE037, 0xE037 | UP, 0xE038, 0xE038 | UP,
+        0x1D, 0x2E, 0x1D | UP, 0x2E | UP
+    };
+    ULONGLONG start = GetTickCount64();
+    while (key_count < ARRAYSIZE(expected) && GetTickCount64() - start < PATIENCE) Sleep(10);
+    Sleep(50); // in case there are too many
+    CHECK(key_count, ARRAYSIZE(expected));
+    for (int i = 0; i < ARRAYSIZE(expected); i++) CHECK(keys[i], expected[i]);
+
+    window_destroy(&window);
+    CloseHandle(all_sent);
+}
+
+// --- The BIOS ---
+
 static void test_screen(HANDLE vm)
 {
     HWND window = wait_for_window();
@@ -126,6 +209,15 @@ static void test_screen(HANDLE vm)
     CHECK(size.bottom, HEIGHT);
 
     expect(window, "SeaBIOS (version rel-1.17.0");
+    expect(window, "Press ESC for boot menu.");
+    fake_key(window, VK_ESCAPE, 0x01, false, true);
+    fake_key(window, VK_ESCAPE, 0x01, false, false);
+    expect(window, "Select boot device:");
+    // The same key leaves the menu, but only after 1.5 seconds. Impatient people press it many
+    // times.
+    Sleep(2000);
+    fake_key(window, VK_ESCAPE, 0x01, false, true);
+    fake_key(window, VK_ESCAPE, 0x01, false, false);
     expect(window, "No bootable device.");
     int wrong = 0;
     for (int i = 0; i < WIDTH * HEIGHT; i++) {
@@ -158,6 +250,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    test_keys();
     char command[1024];
     snprintf(command, sizeof(command), "\"%s\" --screen \"%s\" --bios \"%s\"",
              argv[1], argv[3], argv[2]);

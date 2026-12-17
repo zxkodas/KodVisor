@@ -51,6 +51,12 @@ void pic_raise(Pic *pic, int irq)
     else pic->second.waiting |= 1 << (irq - 8);
 }
 
+void pic_cancel(Pic *pic, int irq)
+{
+    if (irq < 8) pic->main.waiting &= ~(1 << irq);
+    else pic->second.waiting &= ~(1 << (irq - 8));
+}
+
 bool pic_is_waiting(const Pic *pic, int irq)
 {
     return ((pic->second.waiting << 8 | pic->main.waiting) >> irq & 1) != 0;
@@ -59,6 +65,11 @@ bool pic_is_waiting(const Pic *pic, int irq)
 bool pic_is_masked(const Pic *pic, int irq)
 {
     return ((pic->second.mask << 8 | pic->main.mask) >> irq & 1) != 0;
+}
+
+bool pic_is_in_service(const Pic *pic, int irq)
+{
+    return ((pic->second.in_service << 8 | pic->main.in_service) >> irq & 1) != 0;
 }
 
 bool pic_has_interrupt(const Pic *pic)

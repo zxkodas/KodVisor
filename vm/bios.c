@@ -11,7 +11,7 @@
 #define MAP_IS_RAM 1
 
 // Tells SeaBIOS what it can't find out alone. The names are SeaBIOS's.
-static bool add_settings(Machine *machine)
+static bool add_settings(Machine *machine, bool uses_terminal)
 {
     Settings *settings = &machine->settings;
 
@@ -23,19 +23,25 @@ static bool add_settings(Machine *machine)
     memcpy(map + 8, &size, sizeof(size));
     memcpy(map + 16, &type, sizeof(type));
 
-    // SeaBIOS writes its text to the serial port, and takes keys from there, until our PC
-    // has a keyboard. If there's a screen, the text appears in both.
+    // Without a screen, SeaBIOS can use the serial port for its text and keys. With one, it
+    // doesn't, as on a real PC. Then the port is free for the programs of the guest.
     uint16_t text_port = SERIAL_PORT;
+    if (uses_terminal && !settings_add(settings, "etc/sercon-port", &text_port, sizeof(text_port))) {
+        return false;
+    }
+
+    // Offer the menu that asks which disk to start. It waits 2.5 seconds for the Esc key.
+    uint8_t yes = 1;
 
     // Without a disk, wait forever instead of trying again every minute.
     uint32_t never = UINT32_MAX;
 
     return settings_add(settings, "etc/e820", map, sizeof(map))
-        && settings_add(settings, "etc/sercon-port", &text_port, sizeof(text_port))
+        && settings_add(settings, "etc/show-boot-menu", &yes, sizeof(yes))
         && settings_add(settings, "etc/boot-fail-wait", &never, sizeof(never));
 }
 
-const char *bios_load(Machine *machine, const uint8_t *bios, size_t size)
+const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool uses_terminal)
 {
     if (size < LOW_COPY_SIZE || size > MAX_SIZE || size % PAGE_SIZE != 0) {
         return "this isn't a BIOS";
@@ -47,7 +53,7 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size)
     if (!hv_add_rom(&machine->hv, END_OF_4_GIB - size, bios, size)) return machine->hv.error;
     memcpy(machine->hv.memory + END_OF_1_MIB - LOW_COPY_SIZE, bios + size - LOW_COPY_SIZE,
            LOW_COPY_SIZE);
-    if (!add_settings(machine)) return "there's no room for its settings";
+    if (!add_settings(machine, uses_terminal)) return "there's no room for its settings";
     machine->has_bios = true;
     return NULL;
 }

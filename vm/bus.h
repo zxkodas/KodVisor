@@ -1,0 +1,17 @@
+// The bus: the wires between the CPU and the devices. When the guest uses a port or an address
+// that isn't memory, this finds the device that it belongs to.
+#ifndef BUS_H
+#define BUS_H
+
+#include "machine.h"
+
+// The hypervisor calls these two. "context" is the Machine.
+uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write, uint32_t written);
+bool bus_use_address(void *context, uint64_t address, uint8_t size, bool is_write, uint64_t *value);
+
+// Two threads use the graphics card and the keyboard chip: the main one, and the window's.
+// Whoever uses them takes the lock first. Then the other one waits until it's free again.
+void bus_lock(Machine *machine);
+void bus_unlock(Machine *machine);
+
+#endif

@@ -22,14 +22,14 @@
 - [ ] **Stage 4:** BIOS, disks, and a window with a screen. The user approved this plan, with its downloads, on 2026-12-17. Each download waits for its step: add it to `tools/get-pc.ps1` with its hash.
   - [x] **4.1 The BIOS starts.** `tools/get-pc.ps1` downloads SeaBIOS into `pc/`, and `vm/bios.c` prepares the PC for it. The CPU starts in 16-bit mode. SeaBIOS prints to the terminal that it has no disk. Try it with `build\vm.exe --bios pc\bios-256k.bin`. `vm/tests_bios.c` tests the settings device. The lesson is `docs/lessons/07-bios.md`.
   - [x] **4.2 A window.** `vm/vga.c` is the graphics card (VGA), in text mode, and `vm/window.c` shows its picture. Try it with `build\vm.exe --screen pc\vgabios.bin --bios pc\bios-256k.bin`. `vm/tests_vga.c` checks the pixels of a known text. `vm/tests_window.c` starts SeaBIOS on a hidden desktop and reads its text from the window.
-  - [ ] **4.3 The keyboard.** The PC's keyboard chip (ports 0x60 and 0x64, IRQ 1). The window's keys go to the guest. The BIOS boot menu opens with a key. Test: fake keys give the right codes, and the menu opens.
+  - [x] **4.3 The keyboard.** `vm/keyboard_chip.c` is the PC's keyboard chip (ports 0x60 and 0x64, IRQ 1), and the window gives it the keys. Start the BIOS with its window and press Esc: the boot menu opens. It's empty until there is a disk. `vm/tests_keyboard.c` tests the chip alone, and `vm/tests_window.c` the window's keys and the menu. Finding the device for a port or an address moved from `vm/machine.c` to `vm/bus.c`.
   - [ ] **4.4 A hard disk.** An IDE disk, which is a file on the PC. FreeDOS starts, and `dir` works. Test: a file written in the VM is still there after closing it. Download: `FD14-LiteUSB.zip`, 17,671,175 bytes, from <https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/>. SHA-256: `857dcd2ebf9d3d094320154db5fb5b830acba6fb98f981a95a0ca7ab3350338b`.
   - [ ] **4.5 Your own FreeDOS.** Empty disks, two disks at once, real restarts, and local time. The user installs FreeDOS on an empty disk. Test: the VM restarts by itself, and both disks keep their data.
   - [ ] **4.6 Graphics.** High-resolution modes, and a floppy disk that the BIOS keeps in memory. KolibriOS shows its desktop. Test: the desktop's size and colors. Downloads: `kolibrios-0.7.7.0+8930-d50642c-img.7z`, 1,334,524 bytes, from <https://builds.kolibrios.org/en_US/>, and `7zr.exe` 26.06, 600,064 bytes, from <https://github.com/ip7z/7zip/releases/tag/26.06>. If that build of KolibriOS is gone, ask the user before using another.
   - [ ] **4.7 The mouse.** A PS/2 mouse, which is part of the keyboard chip. The user uses KolibriOS. Test: fake movements and clicks arrive, and a click opens the menu.
   - Lessons: after 4.1, 4.5 and 4.7. Left for stage 5: PCI, CD drives and the older graphics modes.
 
-**Next:** step 4.3. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** step 4.4. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -61,9 +61,13 @@ None.
 - WHP stops on an I/O instruction, not after it. Our code must move RIP (the address of the next instruction) forward itself.
 - WHP does move RIP past `hlt` by itself. We measured it.
 - **SeaBIOS works without PCI.** It then looks for IDE disks at the old ports (0x1F0, IRQ 14, and 0x170, IRQ 15), and the graphics memory of `vgabios.bin` is at 0xE0000000.
-- SeaBIOS learns about the PC from files in the settings device (`vm/settings.c`, QEMU's "fw_cfg"). More names that it knows: `vgaroms/...` for the graphics card's program, `floppyimg/...` for a floppy disk in memory, and `bootorder`. Number 0x0E, a 2-byte number, turns the boot menu on.
+- SeaBIOS learns about the PC from files in the settings device (`vm/settings.c`, QEMU's "fw_cfg"). More names that it knows: `vgaroms/...` for the graphics card's program, `floppyimg/...` for a floppy disk in memory, and `bootorder`. `etc/show-boot-menu` turns the boot menu on. It waits 2.5 seconds for Esc (`etc/boot-menu-wait`, in milliseconds).
 - All of SeaBIOS has to be in low memory (0xC0000 to 0xFFFFF), not only the last 128 KiB. Normally it copies the rest itself, with a PCI chip.
-- With `etc/sercon-port`, SeaBIOS also shows its text on the serial port, and takes keys from there. We keep that with a screen too, because tests can read it easily. Look at it again in 4.3, when the window has a keyboard. It only shows text that goes through the BIOS: programs that write directly to the screen's memory don't appear.
+- **With a screen, SeaBIOS doesn't use the serial port** (`etc/sercon-port`) for its text and keys. The window has both now, the tests read its pixels and send it keys, and the guest's programs may want the port for themselves. Without a screen, SeaBIOS still uses the terminal.
+- The keyboard chip always gives the old scan codes ("set 1"), even if the guest turns the translation off. Windows gives us those, and guests normally use them.
+- A key waits until the guest has finished its interrupt for the previous one. Otherwise a DOS program that reads a key and then lets the BIOS read it again would lose the next one.
+- All the window's keys go to the guest, also Alt+F4. The X closes the VM. Windows keeps Ctrl+Alt+Del and Alt+Tab. When the user goes to another window, the guest is told that all keys came up.
+- The mouse (4.7) needs: an answer 0 to command 0xA9, the mark for mouse bytes (bit 5 of the status) also for command 0xD3, command 0xD4, and IRQ 12. Now the chip says that it has no mouse.
 - With a screen, the addresses 0xA0000 to 0xB7FFF aren't RAM, so the graphics card notices when the guest writes the font. The text, from 0xB8000, stays normal RAM. So nobody tells us when it changes, and the window compares it 30 times per second. That costs almost nothing.
 - `vgabios.bin` stops if nobody answers at the ports 0x1CE and 0x1CF, which are for high resolutions. For now they only say their version, and that the card has 256 KiB. Step 4.6 needs the rest.
 - The graphics card doesn't have these yet: graphics modes (the window is black), the black and white mode at 0xB0000, two fonts at once, and double size for 40 columns and 200 lines.

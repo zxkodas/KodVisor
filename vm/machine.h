@@ -5,6 +5,7 @@
 #include "alarm.h"
 #include "devices.h"
 #include "hypervisor.h"
+#include "keyboard_chip.h"
 #include "nat.h"
 #include "netcard.h"
 #include "network.h"
@@ -19,13 +20,13 @@ typedef struct {
     Rtc rtc;
     Settings settings; // empty if there is no BIOS
     Vga vga;
-    void *vga_lock; // an SRWLOCK of Windows, because another thread calls machine_draw
+    KeyboardChip keyboard;
+    void *lock; // an SRWLOCK of Windows. See bus_lock
     NetCard card;
     Network network; // what the card is connected to
     Nat nat;         // and what the network is connected to
     bool has_bios; // see bios.h
     bool has_screen;
-    bool restart; // the guest asked for it
     volatile bool close; // the user asked for it. "volatile": another thread changes it
     Alarm alarm; // rings when the next tick is due
     void *context; // passed to read_key
@@ -53,6 +54,10 @@ void machine_wake(Machine *machine);
 
 // Makes a picture of the guest's screen. Any thread can call it. See vga_draw.
 bool machine_draw(Machine *machine, VgaPicture *picture);
+
+// A key of the screen's window goes down or comes up. Any thread can call it. See
+// keyboard_chip_press.
+bool machine_press(Machine *machine, uint16_t key, bool is_down);
 
 // Ends machine_run, even if the guest is stuck. Any thread can call it.
 void machine_close(Machine *machine);

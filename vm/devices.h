@@ -55,6 +55,7 @@ bool serial_take_call(Serial *serial);
 #define PIC_PORT_COUNT 2 // for each chip
 
 #define IRQ_TIMER 0
+#define IRQ_KEYBOARD 1
 #define IRQ_SERIAL 4
 #define IRQ_NETWORK 5
 
@@ -78,8 +79,13 @@ void pic_init(Pic *pic);
 
 // A device calls the CPU. Calling again before the CPU takes it changes nothing.
 void pic_raise(Pic *pic, int irq);
+
+// The device doesn't need the CPU anymore. Does nothing if the CPU took the call already.
+void pic_cancel(Pic *pic, int irq);
+
 bool pic_is_waiting(const Pic *pic, int irq);
 bool pic_is_masked(const Pic *pic, int irq);
+bool pic_is_in_service(const Pic *pic, int irq);
 
 // Is there something to interrupt the CPU with? If so, pic_take_interrupt returns
 // its vector. Don't call it otherwise.

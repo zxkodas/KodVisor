@@ -7,8 +7,9 @@
 #include "machine.h"
 
 // Puts the BIOS in the machine. Afterwards, machine_run starts it if "start" is NULL.
+// "uses_terminal" says whether it shows its text on the serial port, and takes keys from there.
 // Returns NULL, or what went wrong.
-const char *bios_load(Machine *machine, const uint8_t *bios, size_t size);
+const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool uses_terminal);
 
 // Adds a screen. Each graphics card has its own program, and the BIOS uses it to show text.
 // "program" is the one for ours. Call this after bios_load. It returns the same as that.

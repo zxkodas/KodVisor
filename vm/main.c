@@ -58,6 +58,11 @@ static bool draw(void *context, VgaPicture *picture)
     return machine_draw(context, picture);
 }
 
+static bool press(void *context, uint16_t key, bool is_down)
+{
+    return machine_press(context, key, is_down);
+}
+
 // Linux changes colors and moves the cursor with codes between the text. The console only
 // obeys them if we ask. Returns the old setting, or 0 if there is no console or it can't.
 static DWORD console_use_codes(void)
@@ -131,9 +136,10 @@ static bool load_guest(Machine *machine, const char *path, const File *guest,
     return true;
 }
 
-static bool load_bios(Machine *machine, const char *path, const File *bios)
+static bool load_bios(Machine *machine, const char *path, const File *bios,
+                      bool has_screen)
 {
-    const char *problem = bios_load(machine, bios->bytes, bios->size);
+    const char *problem = bios_load(machine, bios->bytes, bios->size, !has_screen);
     if (problem) printf("Can't start %s: %s\n", path, problem);
     return !problem;
 }
@@ -145,10 +151,11 @@ static bool add_screen(Machine *machine, Window *window, const char *path, const
         printf("Can't use %s: %s\n", path, problem);
         return false;
     }
-    if (!window_create(window, machine, draw, close_wanted)) {
+    if (!window_create(window, machine, draw, press, close_wanted)) {
         printf("Can't open a window\n");
         return false;
     }
+    printf("The VM has its own window. It takes the keys there. Close it to close the VM.\n");
     return true;
 }
 
@@ -205,7 +212,7 @@ static int show_help(void)
            "--screen vga.bin   adds a screen, in a window, with this program for its graphics\n"
            "                   card. It needs --bios\n"
            "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
-           "Ctrl+Alt+C closes the VM.\n");
+           "Ctrl+Alt+C in the terminal closes the VM.\n");
     return 2;
 }
 
@@ -250,7 +257,7 @@ int main(int argc, char **argv)
     if (!machine_create(&machine, is_linux ? LINUX_MEMORY : SMALL_MEMORY, &keyboard,
                         write_char, read_key)) {
         printf("Can't create the VM: %s\n", machine.hv.error);
-    } else if (bios_path ? load_bios(&machine, guest_path, &guest)
+    } else if (bios_path ? load_bios(&machine, guest_path, &guest, screen_path != NULL)
                          : load_guest(&machine, guest_path, &guest, &initramfs, &start)) {
         if (screen_path && !add_screen(&machine, &window, screen_path, &screen)) {
             // add_screen said why

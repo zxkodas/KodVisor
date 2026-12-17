@@ -22,7 +22,7 @@ On a real PC, the BIOS is made for that exact model. SeaBIOS isn't, so it has to
 1. The guest writes a number to port `0x510`: "I want file 0x20."
 2. It reads port `0x511` again and again, and gets one byte each time.
 
-We put three files there: how much memory there is, "print your text to the serial port", and "if there's no disk, wait forever".
+We put four files there: how much memory there is, "print your text to the serial port", "offer the boot menu", and "if there's no disk, wait forever".
 
 ## One instruction, many stops
 
