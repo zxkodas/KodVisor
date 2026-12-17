@@ -15,4 +15,7 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool u
 // "program" is the one for ours. Call this after bios_load. It returns the same as that.
 const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t size);
 
+// Adds a hard disk. The BIOS starts the system that is on it.
+void bios_add_disk(Machine *machine, const DiskStorage *storage);
+
 #endif

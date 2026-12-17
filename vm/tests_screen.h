@@ -1,0 +1,39 @@
+// Helps the tests that use a VM with its window: start it, press its keys, and read the text
+// on its screen.
+#ifndef TESTS_SCREEN_H
+#define TESTS_SCREEN_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <windows.h>
+
+#define PATIENCE 20000 // milliseconds
+#define SCREEN_WIDTH 720
+#define SCREEN_HEIGHT 400
+
+extern uint32_t *screen_pixels; // the last picture that was read
+
+// Goes to another desktop, where nobody sees the windows. Call this first. "font_path" is the
+// file with the program of the graphics card. Prints what went wrong and returns false.
+bool screen_prepare(const char *font_path);
+
+// Starts a VM in that desktop. "options" is the rest of its command line.
+// Use screen_end_vm afterwards.
+bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATION *process);
+
+// Closes its window, as the user does, and checks that the VM ends well.
+void screen_end_vm(HWND window, PROCESS_INFORMATION *process);
+
+// Returns NULL if no window comes.
+HWND screen_wait_for_window(void);
+
+// Waits until this text is on the screen. Returns false if it doesn't come.
+bool screen_expect(HWND window, const char *expected);
+
+// What Windows does when a key goes down or comes up. "number" is its scan code.
+void fake_key(HWND window, WPARAM key, uint32_t number, bool is_extended, bool is_down);
+
+// Presses the keys for this text, on an American keyboard.
+void fake_text(HWND window, const char *text);
+
+#endif

@@ -1,0 +1,162 @@
+// To read the screen, this looks for each letter in the font, as the graphics card does, but in
+// the other direction.
+#include "tests_screen.h"
+#include "tests.h"
+#include "window.h"
+
+#include <string.h>
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")
+
+#define DESKTOP "vm-tests"
+#define COLUMNS 80
+#define ROWS 25
+
+int checks, failures;
+uint32_t *screen_pixels;
+
+static uint8_t program[0x10000]; // the one of the graphics card, which has the font
+static const uint8_t *font;      // 16 bytes for each letter
+static HDC canvas; // what we draw there ends up in "screen_pixels"
+
+// Finds the font by the shape of the letter A.
+static bool find_font(const char *path)
+{
+    static const uint8_t letter_a[16] = {0, 0, 0x10, 0x38, 0x6C, 0xC6, 0xC6, 0xFE,
+                                         0xC6, 0xC6, 0xC6, 0xC6};
+    FILE *file = fopen(path, "rb");
+    if (!file) return false;
+    size_t size = fread(program, 1, sizeof(program), file);
+    fclose(file);
+    for (size_t i = 'A' * 16; i + 16 * 256 <= size + 'A' * 16; i++) {
+        if (memcmp(program + i, letter_a, 16) == 0) {
+            font = program + i - 'A' * 16;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool make_canvas(void)
+{
+    const BITMAPINFO format = {.bmiHeader = {
+        .biSize = sizeof(BITMAPINFOHEADER), .biPlanes = 1, .biBitCount = 32,
+        .biWidth = SCREEN_WIDTH, .biHeight = -SCREEN_HEIGHT // negative: the first row is at the top
+    }};
+    canvas = CreateCompatibleDC(NULL);
+    HBITMAP bitmap = CreateDIBSection(canvas, &format, DIB_RGB_COLORS, (void **)&screen_pixels, NULL, 0);
+    return bitmap && SelectObject(canvas, bitmap);
+}
+
+static char read_letter(int row, int column)
+{
+    uint8_t shape[16] = {0};
+    // The letters never touch their top left corner, so that's the color behind them.
+    uint32_t background = screen_pixels[row * 16 * SCREEN_WIDTH + column * 9];
+    for (int line = 0; line < 16; line++) {
+        const uint32_t *pixel = screen_pixels + (row * 16 + line) * SCREEN_WIDTH + column * 9;
+        for (int i = 0; i < 8; i++) shape[line] |= (pixel[i] != background ? 0x80 : 0) >> i;
+    }
+    for (int letter = ' '; letter < 127; letter++) {
+        if (memcmp(font + letter * 16, shape, 16) == 0) return (char)letter;
+    }
+    return '?';
+}
+
+// Reads the window's text. Each row ends with a line end.
+static void read_window(HWND window, char *text)
+{
+    PrintWindow(window, canvas, PW_CLIENTONLY); // asks the window to paint here too
+    GdiFlush();
+    for (int row = 0; row < ROWS; row++) {
+        for (int column = 0; column < COLUMNS; column++) *text++ = read_letter(row, column);
+        *text++ = '\n';
+    }
+    *text = 0;
+}
+
+bool screen_expect(HWND window, const char *expected)
+{
+    char text[ROWS * (COLUMNS + 1) + 1];
+    ULONGLONG start = GetTickCount64();
+    checks++;
+    do {
+        read_window(window, text);
+        if (strstr(text, expected)) return true;
+        Sleep(50);
+    } while (GetTickCount64() - start < PATIENCE);
+    failures++;
+    printf("FAILED  the window doesn't show \"%s\". It shows:\n%s", expected, text);
+    return false;
+}
+
+HWND screen_wait_for_window(void)
+{
+    ULONGLONG start = GetTickCount64();
+    while (GetTickCount64() - start < PATIENCE) {
+        HWND window = FindWindowW(WINDOW_CLASS, NULL); // only looks in our desktop
+        if (window && IsWindowVisible(window)) return window;
+        Sleep(20);
+    }
+    return NULL;
+}
+
+bool screen_prepare(const char *font_path)
+{
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE); // or sizes are wrong
+    HDESK desktop = CreateDesktopA(DESKTOP, NULL, NULL, 0, GENERIC_ALL, NULL);
+    if (desktop && SetThreadDesktop(desktop) && find_font(font_path) && make_canvas()) return true;
+    printf("FAILED  the window test can't start\n");
+    return false;
+}
+
+bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATION *process)
+{
+    char command[2048];
+    snprintf(command, sizeof(command), "\"%s\" %s", vm_path, options);
+    STARTUPINFOA startup = {.cb = sizeof(startup), .lpDesktop = DESKTOP};
+    // It gets a console that nobody sees, so its text doesn't mix with ours.
+    BOOL started = CreateProcessA(NULL, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL,
+                                  &startup, process);
+    CHECK(started, true);
+    return started;
+}
+
+void screen_end_vm(HWND window, PROCESS_INFORMATION *process)
+{
+    if (window) {
+        PostMessageW(window, WM_CLOSE, 0, 0); // as when the user clicks on the X
+        CHECK(WaitForSingleObject(process->hProcess, PATIENCE), WAIT_OBJECT_0);
+        DWORD code = 99;
+        GetExitCodeProcess(process->hProcess, &code);
+        CHECK(code, 0);
+    }
+    TerminateProcess(process->hProcess, 1); // does nothing if it ended
+    WaitForSingleObject(process->hProcess, PATIENCE);
+    CloseHandle(process->hThread);
+    CloseHandle(process->hProcess);
+}
+
+void fake_key(HWND window, WPARAM key, uint32_t number, bool is_extended, bool is_down)
+{
+    LPARAM details = 1 | number << 16 | (is_extended ? 1 << 24 : 0) | (is_down ? 0 : 0xC0000000);
+    PostMessageW(window, is_down ? WM_KEYDOWN : WM_KEYUP, key, details);
+}
+
+void fake_text(HWND window, const char *text)
+{
+    // The letters in the order of their scan codes. A space means that the key isn't here.
+    static const char normal[] = "  1234567890-=\b\tqwertyuiop[]\r asdfghjkl;'` \\zxcvbnm,./";
+    static const char shifted[] = "  !@#$%^&*()_+  QWERTYUIOP{}  ASDFGHJKL:\"~ |ZXCVBNM<>?";
+    for (; *text; text++) {
+        const char *found = *text == ' ' ? NULL : strchr(normal, *text);
+        const char *found_shifted = *text == ' ' || found ? NULL : strchr(shifted, *text);
+        uint32_t number = found ? (uint32_t)(found - normal)
+                        : found_shifted ? (uint32_t)(found_shifted - shifted) : 0x39; // space
+        if (found_shifted) fake_key(window, VK_SHIFT, 0x2A, false, true);
+        fake_key(window, 'A', number, false, true); // the window only looks at the scan code
+        fake_key(window, 'A', number, false, false);
+        if (found_shifted) fake_key(window, VK_SHIFT, 0x2A, false, false);
+        Sleep(20); // a BIOS only remembers 15 keys that nobody has read yet
+    }
+}

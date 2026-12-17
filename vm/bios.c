@@ -10,6 +10,11 @@
 
 #define MAP_IS_RAM 1
 
+// Where SeaBIOS looks, in the memory of the RTC, for how to number the cylinders and heads of
+// a disk. 1 is the way that all newer PCs use, so disks from other PCs and VMs work here.
+#define RTC_DISK_NUMBERS 0x39
+#define MODERN_NUMBERS 1
+
 // Tells SeaBIOS what it can't find out alone. The names are SeaBIOS's.
 static bool add_settings(Machine *machine, bool uses_terminal)
 {
@@ -71,4 +76,11 @@ const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t siz
     }
     machine->has_screen = true;
     return NULL;
+}
+
+void bios_add_disk(Machine *machine, const DiskStorage *storage)
+{
+    disk_init(&machine->disk, storage);
+    rtc_write(&machine->rtc, 0, RTC_DISK_NUMBERS); // choose the position
+    rtc_write(&machine->rtc, 1, MODERN_NUMBERS);
 }

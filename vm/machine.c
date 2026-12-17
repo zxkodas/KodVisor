@@ -134,6 +134,12 @@ static void update_keyboard(Machine *machine)
     else if (!has_output) pic_cancel(&machine->pic, IRQ_KEYBOARD); // it found the byte alone
 }
 
+static void update_disk(Machine *machine)
+{
+    if (disk_take_call(&machine->disk)) pic_raise(&machine->pic, IRQ_DISK);
+    else if (!machine->disk.line) pic_cancel(&machine->pic, IRQ_DISK); // the guest saw it alone
+}
+
 // The PIC can only remember one call from the timer. If the guest hasn't taken it
 // yet, the next tick stays in the PIT until it does. So late ticks aren't lost.
 static void update_timer(Machine *machine)
@@ -173,6 +179,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
         if (machine->close) return MACHINE_CLOSED;
         update_serial(machine);
         update_keyboard(machine);
+        update_disk(machine);
         nat_update(&machine->nat);
         tcp_update(&machine->network.tcp, alarm_now()); // after the NAT, which gives it data
         if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);

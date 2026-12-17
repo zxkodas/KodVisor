@@ -23,13 +23,13 @@
   - [x] **4.1 The BIOS starts.** `tools/get-pc.ps1` downloads SeaBIOS into `pc/`, and `vm/bios.c` prepares the PC for it. The CPU starts in 16-bit mode. SeaBIOS prints to the terminal that it has no disk. Try it with `build\vm.exe --bios pc\bios-256k.bin`. `vm/tests_bios.c` tests the settings device. The lesson is `docs/lessons/07-bios.md`.
   - [x] **4.2 A window.** `vm/vga.c` is the graphics card (VGA), in text mode, and `vm/window.c` shows its picture. Try it with `build\vm.exe --screen pc\vgabios.bin --bios pc\bios-256k.bin`. `vm/tests_vga.c` checks the pixels of a known text. `vm/tests_window.c` starts SeaBIOS on a hidden desktop and reads its text from the window.
   - [x] **4.3 The keyboard.** `vm/keyboard_chip.c` is the PC's keyboard chip (ports 0x60 and 0x64, IRQ 1), and the window gives it the keys. Start the BIOS with its window and press Esc: the boot menu opens. It's empty until there is a disk. `vm/tests_keyboard.c` tests the chip alone, and `vm/tests_window.c` the window's keys and the menu. Finding the device for a port or an address moved from `vm/machine.c` to `vm/bus.c`.
-  - [ ] **4.4 A hard disk.** An IDE disk, which is a file on the PC. FreeDOS starts, and `dir` works. Test: a file written in the VM is still there after closing it. Download: `FD14-LiteUSB.zip`, 17,671,175 bytes, from <https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/>. SHA-256: `857dcd2ebf9d3d094320154db5fb5b830acba6fb98f981a95a0ca7ab3350338b`.
+  - [x] **4.4 A hard disk.** `vm/disk.c` is an IDE disk, and `vm/disk_file.c` keeps it in a file of this PC. FreeDOS starts, and `dir` works. Try it with `build\vm.exe --disk pc\FD14LITE.img --screen pc\vgabios.bin --bios pc\bios-256k.bin`. It opens the FreeDOS installer: choose English, and then "No - Return to DOS". `vm/tests_disk.c` tests the disk alone. `vm/tests_dos.c` writes files in FreeDOS, closes the VM, starts it again and uses them. `vm/tests_screen.c` has what the tests with a window share.
   - [ ] **4.5 Your own FreeDOS.** Empty disks, two disks at once, real restarts, and local time. The user installs FreeDOS on an empty disk. Test: the VM restarts by itself, and both disks keep their data.
   - [ ] **4.6 Graphics.** High-resolution modes, and a floppy disk that the BIOS keeps in memory. KolibriOS shows its desktop. Test: the desktop's size and colors. Downloads: `kolibrios-0.7.7.0+8930-d50642c-img.7z`, 1,334,524 bytes, from <https://builds.kolibrios.org/en_US/>, and `7zr.exe` 26.06, 600,064 bytes, from <https://github.com/ip7z/7zip/releases/tag/26.06>. If that build of KolibriOS is gone, ask the user before using another.
   - [ ] **4.7 The mouse.** A PS/2 mouse, which is part of the keyboard chip. The user uses KolibriOS. Test: fake movements and clicks arrive, and a click opens the menu.
   - Lessons: after 4.1, 4.5 and 4.7. Left for stage 5: PCI, CD drives and the older graphics modes.
 
-**Next:** step 4.4. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** step 4.5. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -72,6 +72,11 @@ None.
 - `vgabios.bin` stops if nobody answers at the ports 0x1CE and 0x1CF, which are for high resolutions. For now they only say their version, and that the card has 256 KiB. Step 4.6 needs the rest.
 - The graphics card doesn't have these yet: graphics modes (the window is black), the black and white mode at 0xB0000, two fonts at once, and double size for 40 columns and 200 lines.
 - SeaBIOS restarts the PC by making the CPU crash on purpose, if the keyboard chip doesn't do it. So with a BIOS, `HV_STOP_CRASH` has to mean "restart" in step 4.5. For now it's shown as a crash.
+- The disk only moves data through its port (no DMA), and needs sector numbers, not cylinders and heads. There's one disk, the first on the first cable. It refuses the command to empty its buffers, because SeaBIOS never uses it. Linux and Windows will need it in stage 5.
+- The disk isn't the slow part: it moves about 4 MB per second, and starting FreeDOS reads 0.6 MB. FreeDOS needs about 13 seconds for its menu because it sleeps for 7, and its CD driver searches for 4.5. That driver may be faster if the second cable (0x170) exists but is empty. Try it in step 4.5.
+- A DOS prompt uses a whole CPU thread, because DOS asks for a key again and again. FreeDOS can rest with `IDLEHALT=1` in `FDCONFIG.SYS`, or with its program FDAPM. Neither is tried yet.
+- A BIOS remembers only 15 keys that nobody has read. A test that types has to wait a bit after each one (`fake_text`).
+- The tests always use a clean copy of the FreeDOS disk. The one in `pc/` is the user's. To get a clean one, delete it and run `tools\get-pc.ps1`.
 - With a BIOS, an address without a device answers with all bits on. Without one, it still stops the VM and is explained.
 - **Linux uses our PIC and PIT, without a LAPIC, ACPI or PCI.** It accepts that. The LAPIC and IOAPIC wait until a guest needs them (stage 5 or 7).
 - WHP tells the guest that it has a LAPIC, and doesn't tell it that it's in a VM. `hypervisor.c` corrects both by stopping at `cpuid`. The simpler way, `CpuidResultList2`, doesn't exist in this Windows.

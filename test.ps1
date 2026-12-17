@@ -220,8 +220,29 @@ if (Test-Path $bios) {
     # The same with a screen. This test reads the text from the window.
     & "$build\vm-tests-window.exe" "$build\vm.exe" $bios (Join-Path $PSScriptRoot 'pc\vgabios.bin')
     if ($LASTEXITCODE -ne 0) { $failed = $true }
+
+    Test-Guest 'a disk that is missing' @('--disk', "$build\missing.img", '--bios', $bios) `
+        "Can't use $build\missing.img: can't open it" 2
+    Test-Guest 'a file that is not a disk' @('--disk', "$build\crash.bin", '--bios', $bios) `
+        "Can't use $build\crash.bin: this isn't a disk" 2
 } else {
     Write-Host 'FAILED  SeaBIOS is missing. Run tools\get-pc.ps1 to download it.'
+    $failed = $true
+}
+
+$dosZip = Join-Path $PSScriptRoot 'pc\FD14-LiteUSB.zip'
+if ((Test-Path $bios) -and (Test-Path $dosZip)) {
+    # Always a clean disk, because the test writes on it. The one in the pc folder is the user's.
+    $disk = "$build\tests-dos.img"
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($dosZip)
+    try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('FD14LITE.img'), $disk, $true) }
+    finally { $zip.Dispose() }
+    & "$build\vm-tests-dos.exe" "$build\vm.exe" $bios (Join-Path $PSScriptRoot 'pc\vgabios.bin') $disk
+    if ($LASTEXITCODE -ne 0) { $failed = $true }
+    Remove-Item $disk
+} else {
+    Write-Host 'FAILED  FreeDOS is missing. Run tools\get-pc.ps1 to download it.'
     $failed = $true
 }
 

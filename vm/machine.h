@@ -4,6 +4,7 @@
 
 #include "alarm.h"
 #include "devices.h"
+#include "disk.h"
 #include "hypervisor.h"
 #include "keyboard_chip.h"
 #include "nat.h"
@@ -18,6 +19,7 @@ typedef struct {
     Pic pic;
     Pit pit;
     Rtc rtc;
+    Disk disk; // see bios_add_disk
     Settings settings; // empty if there is no BIOS
     Vga vga;
     KeyboardChip keyboard;

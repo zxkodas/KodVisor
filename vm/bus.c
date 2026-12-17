@@ -135,6 +135,19 @@ uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write,
     if (port == KEYBOARD_DATA_PORT || port == KEYBOARD_COMMAND_PORT) {
         return use_keyboard(machine, port, is_write, value);
     }
+    if (machine->disk.storage.sector_count) {
+        if (owns(port, DISK_PORT, DISK_PORT_COUNT)) {
+            uint16_t offset = port - DISK_PORT;
+            if (!is_write) return disk_read(&machine->disk, offset, size);
+            disk_write(&machine->disk, offset, size, written);
+            return 0;
+        }
+        if (port == DISK_CONTROL_PORT) {
+            if (!is_write) return disk_read_control(&machine->disk);
+            disk_write_control(&machine->disk, value);
+            return 0;
+        }
+    }
     if (machine->has_bios && owns(port, SETTINGS_PORT, SETTINGS_PORT_COUNT)) {
         uint16_t offset = port - SETTINGS_PORT;
         if (!is_write) return settings_read(&machine->settings, offset);

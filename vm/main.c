@@ -2,6 +2,7 @@
 // it what you type.
 #include "bios.h"
 #include "boot.h"
+#include "disk_file.h"
 #include "keyboard.h"
 #include "linux.h"
 #include "machine.h"
@@ -159,6 +160,15 @@ static bool add_screen(Machine *machine, Window *window, const char *path, const
     return true;
 }
 
+static bool add_disk(Machine *machine, DiskFile *file, const char *path)
+{
+    DiskStorage storage;
+    const char *problem = disk_file_open(file, path, &storage);
+    if (problem) printf("Can't use %s: %s\n", path, problem);
+    else bios_add_disk(machine, &storage);
+    return !problem;
+}
+
 static void explain_crash(const HvStop *stop)
 {
     unsigned long long address = stop->address;
@@ -211,6 +221,8 @@ static int show_help(void)
            "--bios bios.bin    starts like a real PC, with this BIOS\n"
            "--screen vga.bin   adds a screen, in a window, with this program for its graphics\n"
            "                   card. It needs --bios\n"
+           "--disk disk.img    adds a hard disk, which is this file. The guest changes it. It\n"
+           "                   needs --bios\n"
            "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
            "Ctrl+Alt+C in the terminal closes the VM.\n");
     return 2;
@@ -219,7 +231,7 @@ static int show_help(void)
 int main(int argc, char **argv)
 {
     int shared_port = 0;
-    const char *bios_path = NULL, *screen_path = NULL;
+    const char *bios_path = NULL, *screen_path = NULL, *disk_path = NULL;
     int next = 1; // the next argument to look at
     for (; next + 1 < argc && strncmp(argv[next], "--", 2) == 0; next += 2) {
         const char *value = argv[next + 1];
@@ -230,13 +242,15 @@ int main(int argc, char **argv)
             bios_path = value;
         } else if (strcmp(argv[next], "--screen") == 0) {
             screen_path = value;
+        } else if (strcmp(argv[next], "--disk") == 0) {
+            disk_path = value;
         } else {
             return show_help();
         }
     }
     int files = argc - next;
     if (bios_path ? files != 0 : files != 1 && files != 2) return show_help();
-    if (screen_path && !bios_path) return show_help();
+    if ((screen_path || disk_path) && !bios_path) return show_help();
 
     // Normally C may keep text for a while before it shows it. A prompt would come
     // too late, so turn that off.
@@ -252,6 +266,7 @@ int main(int argc, char **argv)
     Machine machine;
     static Keyboard keyboard; // "static" because they're big. They start with zeros
     static Window window;
+    DiskFile disk = {0};
     HvStart start;
     int exit_code = 2;
     if (!machine_create(&machine, is_linux ? LINUX_MEMORY : SMALL_MEMORY, &keyboard,
@@ -259,7 +274,9 @@ int main(int argc, char **argv)
         printf("Can't create the VM: %s\n", machine.hv.error);
     } else if (bios_path ? load_bios(&machine, guest_path, &guest, screen_path != NULL)
                          : load_guest(&machine, guest_path, &guest, &initramfs, &start)) {
-        if (screen_path && !add_screen(&machine, &window, screen_path, &screen)) {
+        if (disk_path && !add_disk(&machine, &disk, disk_path)) {
+            // add_disk said why
+        } else if (screen_path && !add_screen(&machine, &window, screen_path, &screen)) {
             // add_screen said why
         } else if (keyboard_create(&keyboard, &machine, key_pressed, close_wanted)) {
             machine.network.shared_port = (uint16_t)shared_port;
@@ -271,6 +288,7 @@ int main(int argc, char **argv)
     window_destroy(&window); // first these two, because their threads use the machine
     keyboard_destroy(&keyboard);
     machine_destroy(&machine);
+    disk_file_close(&disk);
     free(guest.bytes);
     free(initramfs.bytes);
     free(screen.bytes);

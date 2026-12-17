@@ -58,6 +58,7 @@ bool serial_take_call(Serial *serial);
 #define IRQ_KEYBOARD 1
 #define IRQ_SERIAL 4
 #define IRQ_NETWORK 5
+#define IRQ_DISK 14
 
 // In waiting, in_service and mask, each bit is one line.
 typedef struct {
