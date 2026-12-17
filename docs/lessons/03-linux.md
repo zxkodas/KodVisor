@@ -6,10 +6,12 @@ Linux is a real system that billions of devices use, and it was never written fo
 
 1. **Load.** [linux.c](../../vm/linux.c) puts the kernel and the initramfs in the guest's memory. It also leaves a page of facts, such as how much memory there is. On a real PC, a program called a boot loader does this.
 2. **Start.** The **kernel** is the core of Linux: it shares the CPU, the memory and the devices between programs. It looks for hardware, and each answer comes from our C code.
-3. **Unpack.** The kernel has no commands of its own. It finds them in the **initramfs**, a few files that it unpacks into memory. So we don't need a disk yet.
+3. **Unpack.** The kernel has no commands of its own. It finds them in the **initramfs**, a set of files that it unpacks into memory. So we don't need a disk yet.
 4. **Run `/init`.** That's process number 1, and it's our own script: [initramfs/init](../../initramfs/init). It prepares some folders and starts the shell.
 
-The **shell** is the program that shows `~ #` and runs what you type. Here the shell and all its commands are one program: BusyBox.
+The **shell** is the program that shows `vm:~#` and runs what you type. Here the shell and most commands are one program: BusyBox. It comes with **Alpine**, a small Linux **distribution**: a kernel plus the programs that make it useful.
+
+The initramfs is two archives, one after the other: Alpine's files and ours. [make-initramfs.ps1](../../tools/make-initramfs.ps1) packs them.
 
 ## Keys that aren't letters
 
@@ -35,6 +37,7 @@ No message said that anything was wrong. We only found it because a test measure
 
 | Type this | To see |
 |---|---|
+| `neofetch` | Facts about your VM, next to Alpine's logo. `neofetch --ascii_distro debian` borrows another logo |
 | `ls -l /` | The files of this Linux |
 | `ps` | What is running. Find number 1 |
 | `top` | The same, live. `q` closes it |

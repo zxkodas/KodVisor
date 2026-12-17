@@ -67,9 +67,9 @@ Write-Host 'ok      kodasos.bin'
 & (Join-Path $root 'tools\hex2obj.ps1') (Join-Path $root 'lc3\programs\hello.hex') (Join-Path $build 'hello.obj')
 Write-Host 'ok      hello.obj'
 
-$busybox = Join-Path $root 'linux\busybox-static-1.38.0-r10.apk'
-if (Test-Path $busybox) { # tools\get-linux.ps1 downloads it
-    & (Join-Path $root 'tools\make-initramfs.ps1') $busybox (Join-Path $root 'initramfs') (Join-Path $build 'initramfs.cpio')
+$linux = Join-Path $root 'linux'
+if (Test-Path (Join-Path $linux 'neofetch')) { # tools\get-linux.ps1 downloads it
+    & (Join-Path $root 'tools\make-initramfs.ps1') $linux (Join-Path $root 'initramfs') (Join-Path $build 'initramfs.cpio')
     Write-Host 'ok      initramfs.cpio'
 }
 exit 0

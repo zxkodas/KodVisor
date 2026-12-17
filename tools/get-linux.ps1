@@ -1,4 +1,4 @@
-# Downloads the Linux files that stage 3 uses into the linux folder, about 14 MB.
+# Downloads the Linux files that stage 3 uses into the linux folder, about 18 MB.
 # They come from Alpine, a small Linux. Files that are already there are kept.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # the progress bar makes downloads much slower
@@ -13,9 +13,26 @@ $files = @(
     @{ Name = 'vmlinuz-virt' # the kernel, version 7.3.9
        From = "$alpine/releases/x86_64/netboot-3.25.1/vmlinuz-virt"
        Hash = 'E0D2B6564C86A6979191387635E362B980AE948046DC0E4C85112064245ADEA2' }
-    @{ Name = 'busybox-static-1.38.0-r10.apk' # the shell and its commands
-       From = "$alpine/main/x86_64/busybox-static-1.38.0-r10.apk"
-       Hash = 'E030143299787ED823D5DA8A8B975BDCB9FB80F49D42A9C9CCF5095DFBEA3242' }
+    @{ Name = 'alpine-minirootfs-3.25.1-x86_64.tar.gz' # a small but complete system
+       From = "$alpine/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz"
+       Hash = 'B1382140C8E6C1B83D2AA7A1E2F1EA96D049110E9E75F79EA64AF63EC0FA5A53' }
+    # neofetch shows facts about the computer, with a drawing. Alpine doesn't have it
+    # anymore, so it comes from its author. It needs bash, and bash needs the other three.
+    @{ Name = 'neofetch'
+       From = 'https://raw.githubusercontent.com/dylanaraps/neofetch/7.1.0/neofetch'
+       Hash = '3DC33493E54029FB1528251552093A9F9A2894FCF94F9C3A6F809136A42348C7' }
+    @{ Name = 'bash-5.3.9-r2.apk'
+       From = "$alpine/main/x86_64/bash-5.3.9-r2.apk"
+       Hash = '8C82FC6267127E862A54A3217599E00071CAE762035565A425771BDA80BC6E53' }
+    @{ Name = 'readline-8.3.3-r1.apk'
+       From = "$alpine/main/x86_64/readline-8.3.3-r1.apk"
+       Hash = '066658219A8E18F88ABEFFF0DD71D44FABF30B65ACB5ED28DE03D56EDC1D117A' }
+    @{ Name = 'libncursesw-6.6_p20261114-r0.apk'
+       From = "$alpine/main/x86_64/libncursesw-6.6_p20261114-r0.apk"
+       Hash = '8B587A65D09ECBD5D83AD02BEC88EAACF7C7420539BF4A8597B42C541216DCEB' }
+    @{ Name = 'ncurses-terminfo-base-6.6_p20261114-r0.apk'
+       From = "$alpine/main/x86_64/ncurses-terminfo-base-6.6_p20261114-r0.apk"
+       Hash = '6649525D0AB6E6E0654B7A91B06295E72B97E79CD9B875280680F6FC6A687F4B' }
 )
 
 New-Item -ItemType Directory -Force $folder | Out-Null

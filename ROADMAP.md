@@ -12,14 +12,14 @@
 - [ ] **Stage 3:** Linux in our VM. The shell works, and the network comes next.
   - [x] **3.1 Linux says its first words.** `tools/get-linux.ps1` downloads the kernel, and `vm/linux.c` loads it. Try it with `build\vm.exe linux\vmlinuz-virt`. It already starts completely and stops because it has no disk.
   - [x] **3.2 Linux starts without complaints.** It knows the date (`vm/rtc.c`) and the CPU's speed, finds a 16550A serial port, and restarts after `Unable to mount root fs`. `vm/tests_devices.c` tests each device alone.
-  - [x] **3.3 A shell you can use.** `tools/make-initramfs.ps1` packs BusyBox and our `initramfs/` folder. Arrows, Ctrl+C, colors, `vi` and `poweroff` work. Ctrl+Alt+C closes the VM, even if the guest is stuck. `vm/tests_console.c` tests the keys in a real console. The lesson is `docs/lessons/03-linux.md`.
+  - [x] **3.3 A shell you can use.** `tools/make-initramfs.ps1` packs the files. Arrows, Ctrl+C, colors, `vi` and `poweroff` work. Ctrl+Alt+C closes the VM, even if the guest is stuck. `vm/tests_console.c` tests the keys in a real console. The lesson is `docs/lessons/03-linux.md`.
   - The user asked for the network now, instead of in stage 6, to use `ssh`, and for neofetch in the VM.
-  - [ ] **3.4 Alpine with neofetch.** Replace the BusyBox-only initramfs with Alpine's small system ("minirootfs"), plus bash and the original neofetch script. Alpine 3.25 doesn't have neofetch, because its author stopped in 2024. `get-linux.ps1` gets the new files, after the user agrees to the download. `make-initramfs.ps1` must unpack several packages and keep their links. Test: `neofetch` runs and names Alpine.
+  - [x] **3.4 Alpine with neofetch.** The initramfs is now Alpine's small system ("minirootfs"), bash, the original neofetch script and our `initramfs/` folder. `neofetch` takes less than a second.
   - [ ] **3.5 A network card.** A virtio card through virtio-mmio, which the kernel has built in. So we don't need PCI. The guest must be able to use a device by its memory address, which `hypervisor.c` now treats as a crash. The card's driver (`virtio_net`) is only in the package `linux-virt`, 42 MB. Test: Linux can `ping` our program.
   - [ ] **3.6 Addresses and names.** DHCP, UDP and DNS, translated to normal Windows connections (NAT), without third-party libraries. Test: the guest finds the address of a name.
-  - [ ] **3.7 Real connections.** TCP through the same NAT. It's the hardest one. Add an `ssh` client. Tests: `wget` from a small server in `test.ps1`. The user tries `ssh` and `apk add`.
+  - [ ] **3.7 Real connections.** TCP through the same NAT. It's the hardest one. Add an `ssh` client. Tests: `wget` from a small server in `test.ps1`. The user tries `ssh` and `apk add`. First remove the `no-network` line from `initramfs/init`.
 
-**Next:** step 3.4. The user hasn't said yet how Linux, `top` and `vi` worked on the real keyboard (step 3.3), so ask.
+**Next:** step 3.5. The user hasn't said yet how Linux, `top` and `vi` worked on the real keyboard (step 3.3), so ask.
 
 
 ## Stages
@@ -55,6 +55,8 @@ None.
 - WHP tells the guest that it has a LAPIC, and doesn't tell it that it's in a VM. `hypervisor.c` corrects both by stopping at `cpuid`. The simpler way, `CpuidResultList2`, doesn't exist in this Windows.
 - WHP doesn't tell the guest the CPU's speed either (`cpuid` 0x15 and 0x16 are 0). WHP's `ProcessorClockFrequency` knows it: 2592007152 Hz. Linux can't measure it with the PIT, probably because each question stops the VM and takes too long. So `hypervisor.c` answers `cpuid` 0x15 with that number.
 - Alpine's kernel has no `earlyprintk`. Use `earlycon` to see early messages.
+- Without a network, `apk` waits 10 seconds for it each time, and neofetch calls `apk`. So `initramfs/init` turns its network off.
+- neofetch comes from its author's GitHub, version 7.1.0. Alpine 3.25 only has `fastfetch`, which is similar.
 - The Linux files aren't in Git. `get-linux.ps1` checks their hashes. If Alpine deletes one, keep the copy in `linux/` or change the version.
 - The guest's clock stops while the PC is suspended, so it doesn't have to catch up with hours of ticks.
 - The PIT doesn't have the "read back" command. The RTC doesn't interrupt, and ignores a guest that changes the date. The serial port says it has buffers, but holds one character. No guest needs more yet.

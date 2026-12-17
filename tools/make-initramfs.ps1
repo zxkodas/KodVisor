@@ -1,15 +1,13 @@
-# Packs BusyBox and our own files into an initramfs: a small set of files that Linux
+# Packs Alpine, neofetch and our own files into an initramfs: a small set of files that Linux
 # unpacks into memory when it starts. With it, Linux doesn't need a disk.
-param([Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$Files,
+param([Parameter(Mandatory)][string]$Linux, [Parameter(Mandatory)][string]$Files,
       [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = 'Stop'
 
 # The kind of each file and what its owner, its group and the others can do with it.
 # Linux keeps both in one number, usually written in octal.
-$folder  = [Convert]::ToInt32('040755', 8)
 $program = [Convert]::ToInt32('100755', 8)
 $text    = [Convert]::ToInt32('100644', 8)
-$link    = [Convert]::ToInt32('120777', 8) # its content is the path of another file
 
 # The format is called cpio. Each file is a header, its name and its content, and then
 # comes the next file. The header is text: 13 numbers of 8 hexadecimal digits.
@@ -33,26 +31,28 @@ function Add-File($name, $mode, [byte[]]$content = @()) {
     Write-Padded $content
 }
 
-function Add-Text($name, $mode) {
+function Add-Text($path, $name, $mode) {
     # Git on Windows may end lines with \r\n. Linux would take the \r as part of the line.
-    $content = [IO.File]::ReadAllText((Join-Path $Files $name)).Replace("`r`n", "`n")
+    $content = [IO.File]::ReadAllText($path).Replace("`r`n", "`n")
     Add-File $name $mode ([Text.Encoding]::UTF8.GetBytes($content))
 }
 
-# Alpine's package is a .tar.gz file with another name, and Windows can open those.
-$temporary = "$Out.files"
-New-Item -ItemType Directory -Force $temporary | Out-Null
-& "$env:SystemRoot\System32\tar.exe" -xf $Package -C $temporary bin/busybox.static
-if ($LASTEXITCODE -ne 0) { throw "Can't open $Package" }
-$busybox = [IO.File]::ReadAllBytes((Join-Path $temporary 'bin\busybox.static'))
-Remove-Item -Recurse $temporary
+# Alpine's files. Windows can't store Linux's links and permissions, so we don't unpack
+# them here. tar can copy from one archive to another, and it knows cpio.
+$packages = @(Get-ChildItem $Linux -Filter 'alpine-minirootfs-*.tar.gz') + @(Get-ChildItem $Linux -Filter '*.apk')
+$packages = $packages | Where-Object Name -notlike 'busybox-static*' # an older version of this used it
+$alpine = "$Out.alpine"
+# The files that start with a dot, such as .PKGINFO, only describe the package.
+& "$env:SystemRoot\System32\tar.exe" -cf $alpine --format newc --exclude '.[A-Z]*' --exclude '.p*-*' @($packages | ForEach-Object { '@' + $_.FullName })
+if ($LASTEXITCODE -ne 0) { throw "Can't pack the files of Alpine" }
+$bytes = [IO.File]::ReadAllBytes($alpine)
+$archive.Write($bytes, 0, $bytes.Length)
+Remove-Item $alpine
 
-foreach ($name in 'bin', 'dev', 'etc', 'proc', 'root', 'sys', 'tmp') { Add-File $name $folder }
-Add-File 'bin/busybox' $program $busybox
-Add-File 'bin/sh' $link ([Text.Encoding]::ASCII.GetBytes('busybox')) # init needs a shell to start
-Add-Text 'init' $program
-Add-Text 'etc/inittab' $text
-Add-Text 'etc/passwd' $text
-Add-Text 'etc/group' $text
+# Our files go in a second archive after the first one. Linux unpacks both in order, so
+# ours replace Alpine's if the name is the same.
+Add-Text (Join-Path $Linux 'neofetch') 'usr/bin/neofetch' $program
+Add-Text (Join-Path $Files 'init') 'init' $program
+Add-Text (Join-Path $Files 'etc\inittab') 'etc/inittab' $text
 Add-File 'TRAILER!!!' 0 # this name marks the end
 [IO.File]::WriteAllBytes($Out, $archive.ToArray())

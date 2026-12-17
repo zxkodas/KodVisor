@@ -184,7 +184,7 @@ if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
         }
     }
 
-    $prompt = '~ # '
+    $prompt = 'vm:~# '
     Test-Steps 'a Linux shell works' @($kernel, $initramfs) {
         Wait-Text $prompt
         # Each answer starts after a line end. Otherwise we would find it in what we typed.
@@ -215,6 +215,14 @@ if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
         Send-Text ([string][char]3)
         Wait-Text '^C'
         Wait-Text $prompt
+
+        $start = $guest.Clock.Elapsed.TotalSeconds
+        Send-Text "neofetch`r"
+        Wait-Text 'Alpine Linux'
+        Wait-Text 'Memory'
+        Wait-Text $prompt
+        $seconds = $guest.Clock.Elapsed.TotalSeconds - $start
+        if ($seconds -gt 5) { throw "neofetch is too slow: $seconds seconds" }
 
         # Nobody types for 2 seconds, so the VM should use almost no CPU.
         $before = $guest.Process.TotalProcessorTime.TotalSeconds

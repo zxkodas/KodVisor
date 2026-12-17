@@ -112,7 +112,7 @@ static void test_linux(const char *program, const char *kernel, const char *init
 {
     HANDLE vm = start_vm(program, kernel, initramfs);
     CHECK(vm != NULL, true);
-    expect(NULL, "~ #");
+    expect(NULL, "vm:~#");
 
     type("cho 1X2");
     press(VK_LEFT, 0, 0);
@@ -123,21 +123,21 @@ static void test_linux(const char *program, const char *kernel, const char *init
     press(VK_END, 0, 0);
     type("34");
     press(VK_BACK, '\b', 0);
-    expect(NULL, "~ # echo 123");
+    expect(NULL, "vm:~# echo 123");
     type("\r");
-    expect("123", "~ #");
+    expect("123", "vm:~#");
     press(VK_UP, 0, 0);
-    expect("123", "~ # echo 123");
+    expect("123", "vm:~# echo 123");
     press(VK_DOWN, 0, 0);
-    expect("123", "~ #");
+    expect("123", "vm:~#");
 
     // "cat" shows what it reads, so this also checks that it was running.
     type("cat\r");
-    expect("~ # cat", "");
+    expect("vm:~# cat", "");
     type("meow\r");
     expect("meow", "");
     GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
-    expect("^C", "~ #");
+    expect("^C", "vm:~#");
 
     // "resize" asks the console for its size. Both codes and answers must work for that.
     CONSOLE_SCREEN_BUFFER_INFO info = {0};
@@ -146,7 +146,7 @@ static void test_linux(const char *program, const char *kernel, const char *init
     snprintf(size, sizeof(size), "%d %d", info.srWindow.Bottom - info.srWindow.Top + 1,
              info.srWindow.Right - info.srWindow.Left + 1);
     type("resize >/tmp/size; stty size\r");
-    expect(size, "~ #");
+    expect(size, "vm:~#");
 
     // vi uses the second screen. When the VM closes, the first one must come back.
     SHORT row = cursor().Y;
