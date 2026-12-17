@@ -1,180 +1,12 @@
-// Tests the parts of the VM that work without a hypervisor.
+// Tests the parts of the VM that work without a hypervisor. The devices are in tests_devices.c.
 // test.ps1 tests the complete VM.
 #include "boot.h"
-#include "devices.h"
 #include "linux.h"
+#include "tests.h"
 
-#include <stdio.h>
 #include <string.h>
 
-static int checks, failures;
-
-#define CHECK(actual, expected)                                               \
-    do {                                                                      \
-        unsigned long long a = (actual), e = (expected);                      \
-        checks++;                                                             \
-        if (a != e) {                                                         \
-            failures++;                                                       \
-            printf("FAILED  tests.c:%d  %s is 0x%llX, expected 0x%llX\n",     \
-                   __LINE__, #actual, a, e);                                  \
-        }                                                                     \
-    } while (0)
-
-// --- Fake screen ---
-
-static char screen[16];
-static size_t screen_length;
-
-static void write_char(void *context, char c)
-{
-    (void)context;
-    if (screen_length < sizeof(screen) - 1) screen[screen_length++] = c;
-}
-
-static void test_serial(void)
-{
-    Serial serial;
-    serial_init(&serial, NULL, write_char);
-
-    CHECK(serial_read(&serial, 5) & 0x20, 0x20); // ready to send
-    serial_write(&serial, 0, 'H');
-    serial_write(&serial, 3, 0x80); // speed mode: the next value isn't text
-    CHECK(serial_read(&serial, 3), 0x80);
-    serial_write(&serial, 0, 'X');
-    serial_write(&serial, 3, 0x03); // back to normal
-    serial_write(&serial, 0, 'i');
-    CHECK(strcmp(screen, "Hi"), 0);
-}
-
-static void test_serial_input(void)
-{
-    Serial serial;
-    serial_init(&serial, NULL, write_char);
-
-    CHECK(serial_read(&serial, 5) & 1, 0); // nothing arrived
-    serial_receive(&serial, 'a');
-    CHECK(serial_can_receive(&serial), false); // only one fits
-    CHECK(serial_read(&serial, 5) & 1, 1);
-    CHECK(serial_take_call(&serial), false); // the guest didn't ask for interrupts
-    serial_write(&serial, 1, 1);             // now it does, and 'a' is still there
-    CHECK(serial_take_call(&serial), true);
-    CHECK(serial_take_call(&serial), false); // only once
-    CHECK(serial_read(&serial, 0), 'a');
-    CHECK(serial_read(&serial, 5) & 1, 0);
-    CHECK(serial_can_receive(&serial), true);
-
-    serial_write(&serial, 3, 0x80); // speed mode: port 1 is part of the speed now
-    serial_write(&serial, 1, 0);
-    serial_write(&serial, 3, 0x03);
-    serial_receive(&serial, 'b');
-    CHECK(serial_take_call(&serial), true); // so interrupts are still on
-    serial_write(&serial, 1, 0);
-    serial_read(&serial, 0);
-    serial_receive(&serial, 'c');
-    CHECK(serial_take_call(&serial), false);
-}
-
-// Does the setup that every PC does: IRQ 0 gets vector 32, and IRQ 8 gets vector 40.
-static void set_up_pic(Pic *pic)
-{
-    pic_init(pic);
-    const uint8_t main_values[] = {32, 4, 1}, second_values[] = {40, 2, 1};
-    pic_write(&pic->main, 0, 0x11);
-    pic_write(&pic->second, 0, 0x11);
-    for (int i = 0; i < 3; i++) {
-        pic_write(&pic->main, 1, main_values[i]);
-        pic_write(&pic->second, 1, second_values[i]);
-    }
-}
-
-static void test_pic(void)
-{
-    Pic pic;
-    pic_init(&pic);
-    pic_raise(&pic, 0);
-    CHECK(pic_has_interrupt(&pic), false); // masked until the guest is ready
-
-    set_up_pic(&pic);
-    CHECK(pic_has_interrupt(&pic), false); // the setup forgot the old call
-    pic_raise(&pic, 4);
-    pic_raise(&pic, 0);
-    CHECK(pic_read(&pic.main, 0), 0x11);
-    CHECK(pic_take_interrupt(&pic), 32); // the lowest IRQ goes first
-    CHECK(pic_is_waiting(&pic, 0), false);
-    CHECK(pic_has_interrupt(&pic), false); // IRQ 4 waits until IRQ 0 is done
-    pic_write(&pic.main, 0, 0x20);         // done
-    CHECK(pic_take_interrupt(&pic), 36);
-    pic_raise(&pic, 0); // IRQ 0 may interrupt the work for IRQ 4
-    CHECK(pic_take_interrupt(&pic), 32);
-    pic_write(&pic.main, 0, 0x0B); // show what is in service
-    CHECK(pic_read(&pic.main, 0), 0x11);
-    pic_write(&pic.main, 0, 0x20); // done with the most important: IRQ 0
-    CHECK(pic_read(&pic.main, 0), 0x10);
-    pic_write(&pic.main, 0, 0x64); // done with IRQ 4
-    CHECK(pic_read(&pic.main, 0), 0);
-
-    pic_write(&pic.main, 1, 0x01); // mask IRQ 0
-    CHECK(pic_read(&pic.main, 1), 0x01);
-    CHECK(pic_is_masked(&pic, 0), true);
-    pic_raise(&pic, 0);
-    CHECK(pic_has_interrupt(&pic), false);
-    pic_write(&pic.main, 1, 0x00);
-    CHECK(pic_take_interrupt(&pic), 32); // the call wasn't lost
-}
-
-static void test_second_pic(void)
-{
-    Pic pic;
-    set_up_pic(&pic);
-    pic_raise(&pic, 12);
-    CHECK(pic_take_interrupt(&pic), 44);
-    pic_raise(&pic, 14);
-    pic_raise(&pic, 3);
-    CHECK(pic_has_interrupt(&pic), false); // both are less important than IRQ 12
-    pic_write(&pic.second, 0, 0x20);       // the guest must tell both chips
-    pic_write(&pic.main, 0, 0x20);
-    CHECK(pic_take_interrupt(&pic), 46); // the second chip is on line 2, before 3
-}
-
-static void test_pit(void)
-{
-    const uint64_t second = 1000000000;
-    Pit pit;
-    pit_init(&pit);
-    CHECK(pit_take_tick(&pit, 100 * second), false); // not started
-
-    // 100 ticks per second. The count is 11932, sent as two bytes.
-    uint64_t now = 5 * second;
-    pit_write(&pit, 3, 0x34, now);
-    pit_write(&pit, 0, 11932 & 0xFF, now);
-    CHECK(pit.next_tick, PIT_NEVER); // half a count isn't enough
-    pit_write(&pit, 0, 11932 >> 8, now);
-    CHECK(pit_take_tick(&pit, now), false);
-    CHECK(pit_take_tick(&pit, now + 9999999), false); // almost 10 milliseconds
-    CHECK(pit_take_tick(&pit, now + 10001000), true);
-    CHECK(pit_take_tick(&pit, now + 10001000), false); // only once
-
-    // A minute late: no tick is lost, and they don't drift.
-    // 11932 counts are a bit more than 10 ms, so a minute has 5999 ticks, not 6000.
-    int ticks = 1;
-    while (pit_take_tick(&pit, now + 60 * second)) ticks++;
-    CHECK(ticks, 5999);
-    CHECK(pit.next_tick - now, 6000ull * 11932 * second / 1193182);
-
-    pit_forget_late_ticks(&pit, now + 90 * second);
-    CHECK(pit_take_tick(&pit, now + 90 * second), false);
-    CHECK(pit_take_tick(&pit, now + 91 * second), true);
-
-    // A count of 0 means 65536, which is the slowest: 18.2 ticks per second.
-    pit_write(&pit, 3, 0x36, 0);
-    CHECK(pit.next_tick, PIT_NEVER);
-    pit_write(&pit, 0, 0, 0);
-    pit_write(&pit, 0, 0, 0);
-    CHECK(pit.next_tick, 54925401);
-
-    pit_write(&pit, 3, 0xB6, 0); // this is for another counter
-    CHECK(pit.next_tick, 54925401);
-}
+int checks, failures;
 
 static uint64_t read64(const uint8_t *memory, uint64_t address)
 {
@@ -269,11 +101,7 @@ static void test_linux(void)
 
 int main(void)
 {
-    test_serial();
-    test_serial_input();
-    test_pic();
-    test_second_pic();
-    test_pit();
+    test_devices();
     test_boot();
     test_linux();
 

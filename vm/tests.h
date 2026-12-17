@@ -1,0 +1,22 @@
+// What the test files share.
+#ifndef TESTS_H
+#define TESTS_H
+
+#include <stdio.h>
+
+extern int checks, failures;
+
+#define CHECK(actual, expected)                                               \
+    do {                                                                      \
+        unsigned long long a = (actual), e = (expected);                      \
+        checks++;                                                             \
+        if (a != e) {                                                         \
+            failures++;                                                       \
+            printf("FAILED  %s:%d  %s is 0x%llX, expected 0x%llX\n",          \
+                   __FILE__, __LINE__, #actual, a, e);                        \
+        }                                                                     \
+    } while (0)
+
+void test_devices(void); // in tests_devices.c
+
+#endif

@@ -15,7 +15,8 @@
 // Options for Linux:
 // console=ttyS0  use the first serial port as the screen and keyboard
 // earlycon=...   print there from the very start, before the normal driver is ready
-#define LINUX_OPTIONS "console=ttyS0 earlycon=uart8250,io,0x3f8"
+// panic=-1       restart right after a fatal error, instead of stopping forever
+#define LINUX_OPTIONS "console=ttyS0 earlycon=uart8250,io,0x3f8 panic=-1"
 
 typedef struct {
     uint8_t *bytes;
@@ -111,6 +112,9 @@ static int run(Machine *machine, const HvStart *start)
     switch (machine_run(machine, start, &last)) {
     case MACHINE_OFF:
         printf("\n[the guest turned itself off]\n");
+        return 0;
+    case MACHINE_RESTARTED:
+        printf("\n[the guest restarted]\n");
         return 0;
     case MACHINE_CRASHED:
         explain_crash(&last);

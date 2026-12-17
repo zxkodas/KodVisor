@@ -16,11 +16,19 @@
 typedef struct {
     void *context; // passed to write_char
     void (*write_char)(void *context, char c);
-    uint8_t line_control; // how characters are sent. Bit 7 also changes what port 0 and 1 do
-    uint8_t input;        // the character that arrived
-    bool has_input;       // the guest hasn't read it yet
-    bool call_on_input;   // the guest wants an interrupt when one arrives
-    bool must_call;       // an interrupt is due
+    // Settings. The guest can read them back.
+    uint8_t line_control;  // how characters are sent. Bit 7 also changes what port 0 and 1 do
+    uint8_t modem_control; // signals to the other side, and a test mode
+    uint8_t interrupts;    // when the guest wants an interrupt
+    uint8_t speed[2];
+    uint8_t scratch;       // does nothing: the guest can keep any number here
+    bool uses_buffers;     // the guest turned on the buffers of the 16550A
+    // What is going on.
+    uint8_t input;         // the character that arrived
+    bool has_input;        // the guest hasn't read it yet
+    bool sent;             // a character left, and the guest doesn't know it yet
+    bool is_calling;       // there's a reason to interrupt
+    bool must_call;        // and the CPU hasn't been told yet
 } Serial;
 
 void serial_init(Serial *serial, void *context, void (*write_char)(void *context, char c));
@@ -82,32 +90,73 @@ void pic_write(PicChip *chip, uint16_t offset, uint8_t value);
 uint8_t pic_read(const PicChip *chip, uint16_t offset);
 
 // --- PIT: the timer ---
-// Calls the CPU again and again, at the speed that the guest chose. Each call is a
+// Calls the CPU when the guest asked for it: once, or again and again. Each call is a
 // "tick". The PIT doesn't look at the clock: the caller always says what time it is,
 // in nanoseconds. So the tests can invent the time instead of waiting.
 
 #define PIT_PORT 0x40
 #define PIT_PORT_COUNT 4
+#define PIT_CONTROL_PORT 0x61 // turns counter 2 on and off, and shows its output
+#define PIT_COUNTER_COUNT 3
 #define PIT_NEVER UINT64_MAX
 
 typedef struct {
-    uint64_t next_tick; // when it's due, or PIT_NEVER
-    uint64_t left_over; // the part of a nanosecond that didn't fit in next_tick
-    uint32_t count;     // how long a tick is, in the PIT's own unit
-    uint8_t bytes;      // which bytes of the count the guest sends. 1: low, 2: high, 3: both
+    uint64_t next_zero;  // when it reaches 0, or PIT_NEVER
+    uint64_t left_over;  // the part of a nanosecond that didn't fit in next_zero
+    uint64_t time_left;  // only while it's paused
+    uint32_t count;      // where it starts counting down from, in the PIT's own unit
+    uint8_t mode;
+    uint8_t bytes;       // which bytes of the count the guest uses. 1: low, 2: high, 3: both
     uint8_t low_byte;
     bool has_low_byte;
-    bool repeats;       // the guest chose a mode that we support
+    bool read_high_next; // the guest has read the low byte
+    uint16_t frozen;     // the count when the guest asked to freeze it
+    bool has_frozen;
+    bool gate;           // it only counts while this is on
+    bool tick_taken;     // it doesn't repeat, and its only tick is over
+} PitCounter;
+
+typedef struct {
+    PitCounter counters[PIT_COUNTER_COUNT]; // only the first one interrupts the CPU
+    bool speaker;
 } Pit;
 
 void pit_init(Pit *pit);
 
 // "offset" is the port minus PIT_PORT.
 void pit_write(Pit *pit, uint16_t offset, uint8_t value, uint64_t now);
+uint8_t pit_read(Pit *pit, uint16_t offset, uint64_t now);
+
+// For PIT_CONTROL_PORT.
+void pit_write_control(Pit *pit, uint8_t value, uint64_t now);
+uint8_t pit_read_control(const Pit *pit, uint64_t now);
+
+// When the next tick is due, or PIT_NEVER.
+uint64_t pit_next_tick(const Pit *pit);
 
 // Returns true once for each tick that is due. If several are late, call it again
 // to get the next one.
 bool pit_take_tick(Pit *pit, uint64_t now);
 void pit_forget_late_ticks(Pit *pit, uint64_t now);
+
+// --- RTC: the clock with the date ---
+// A real one has a battery, so it knows the date even after the PC was off. Ours copies
+// the date from Windows. The same chip has a bit of memory for the PC's settings.
+
+#define RTC_PORT 0x70
+#define RTC_PORT_COUNT 2
+#define RTC_MEMORY_SIZE 128
+
+typedef struct {
+    uint8_t chosen; // the position that the guest will read or write
+    uint8_t memory[RTC_MEMORY_SIZE];
+} Rtc;
+
+void rtc_init(Rtc *rtc);
+
+// "offset" is the port minus RTC_PORT. "now" is in nanoseconds since the start of 1970,
+// in UTC: the world's common time, without time zones.
+void rtc_write(Rtc *rtc, uint16_t offset, uint8_t value);
+uint8_t rtc_read(const Rtc *rtc, uint16_t offset, uint64_t now);
 
 #endif

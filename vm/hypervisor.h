@@ -13,6 +13,7 @@ typedef struct {
     void *vm;        // the handle Windows gave us for this VM
     uint8_t *memory; // the guest's RAM: guest address 0 is memory[0]
     size_t memory_size;
+    uint64_t clock_speed; // of the CPU, in cycles per second
     char error[128]; // what went wrong, after a function returned false
 } Hypervisor;
 

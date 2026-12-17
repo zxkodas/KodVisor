@@ -31,9 +31,8 @@ if ($LASTEXITCODE -ne 0) { $failed = $true }
 # Runs a guest and compares everything it printed. A guest that gets stuck would
 # never end by itself, so it has 10 seconds. "typed" is what the keyboard sends, all at
 # once. Also remembers when each line came.
-# With "until", nothing is compared: the test passes as soon as a line has that text, and
-# the VM is closed.
-function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '', $until = '') {
+# $printed keeps the lines. If "expectedText" is $null, look at them afterwards.
+function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '') {
     $info = New-Object Diagnostics.ProcessStartInfo "$build\vm.exe", "`"$file`""
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
@@ -44,6 +43,7 @@ function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '', $un
     $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
     $process.StandardInput.BaseStream.Close()
     $script:lineTimes = @{}
+    $script:printed = @()
     $lines = @()
     while ($true) {
         $next = $process.StandardOutput.ReadLineAsync()
@@ -55,17 +55,14 @@ function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '', $un
         }
         if ($null -eq $next.Result) { break } # it ended
         $lines += $next.Result
-        if ($until -and $next.Result.Contains($until)) {
-            $process.Kill()
-            Write-Host "ok      $name"
-            return
-        }
         $script:lineTimes[$next.Result] = $clock.Elapsed.TotalSeconds
     }
     $process.WaitForExit()
     $script:processorTime = $process.TotalProcessorTime.TotalSeconds
     $text = ($lines -join "`n").Trim()
-    if ($text -eq $expectedText -and $process.ExitCode -eq $expectedCode) {
+    $script:printed = $lines
+    $isRight = $null -eq $expectedText -or $text -eq $expectedText
+    if ($isRight -and $process.ExitCode -eq $expectedCode) {
         Write-Host "ok      $name"
     } else {
         Write-Host "FAILED  $name. It ended with code $($process.ExitCode) and printed: $text"
@@ -128,8 +125,24 @@ Remove-Item "$build\big.bin"
 
 $kernel = Join-Path $PSScriptRoot 'linux\vmlinuz-virt'
 if (Test-Path $kernel) {
-    # This error is the right result for now: Linux started, and it has no disk yet.
-    Test-Guest 'Linux starts' $kernel -until 'Unable to mount root fs'
+    # Linux has no disk yet. So the right result for now is that it starts completely,
+    # says that, and restarts.
+    Test-Guest 'Linux starts and restarts' $kernel $null 0
+    $text = $printed -join "`n"
+    foreach ($needed in 'Unable to mount root fs', 'is a 16550A', '[the guest restarted]') {
+        if (-not $text.Contains($needed)) { Write-Host "FAILED  Linux didn't print: $needed"; $failed = $true }
+    }
+    foreach ($complaint in 'Unable to calibrate', 'Unable to read current time', 'Marking TSC unstable') {
+        if ($text.Contains($complaint)) { Write-Host "FAILED  Linux complains: $complaint"; $failed = $true }
+    }
+    if ($text -match 'setting system clock to (\S+) UTC') {
+        $difference = ([DateTime]::UtcNow - [DateTime]$Matches[1]).TotalSeconds
+        if ([Math]::Abs($difference) -lt 10) { Write-Host 'ok      Linux knows the date' }
+        else { Write-Host "FAILED  Linux has the wrong date: $($Matches[1])"; $failed = $true }
+    } else {
+        Write-Host "FAILED  Linux didn't set its date"
+        $failed = $true
+    }
 } else {
     Write-Host 'FAILED  Linux is missing. Run tools\get-linux.ps1 to download it.'
     $failed = $true

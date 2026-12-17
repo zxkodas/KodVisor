@@ -11,15 +11,18 @@ typedef struct {
     Serial serial;
     Pic pic;
     Pit pit;
+    Rtc rtc;
+    bool restart; // the guest asked for it
     Alarm alarm; // rings when the next tick is due
     void *context; // passed to read_key
     bool (*read_key)(void *context, char *key);
 } Machine;
 
 typedef enum {
-    MACHINE_OFF,     // the guest turned itself off
-    MACHINE_CRASHED, // the guest did something wrong
-    MACHINE_FAILED   // Windows or our program did something wrong
+    MACHINE_OFF,       // the guest turned itself off
+    MACHINE_RESTARTED, // the guest wants the PC to start again
+    MACHINE_CRASHED,   // the guest did something wrong
+    MACHINE_FAILED     // Windows or our program did something wrong
 } MachineResult;
 
 // write_char receives everything the guest prints.
