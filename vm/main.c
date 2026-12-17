@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <windows.h>
 
 #define SMALL_MEMORY (64 * 1024 * 1024)  // 64 MiB, plenty for KodasOS
 #define LINUX_MEMORY (256 * 1024 * 1024) // 256 MiB
@@ -15,8 +16,11 @@
 // Options for Linux:
 // console=ttyS0  use the first serial port as the screen and keyboard
 // earlycon=...   print there from the very start, before the normal driver is ready
+// tsc=reliable   trust the CPU's clock. Linux only does that after comparing it with another
+//                precise clock, and we have none. Without this, it wakes up 1000 times per
+//                second even if it has nothing to do
 // panic=-1       restart right after a fatal error, instead of stopping forever
-#define LINUX_OPTIONS "console=ttyS0 earlycon=uart8250,io,0x3f8 panic=-1"
+#define LINUX_OPTIONS "console=ttyS0 earlycon=uart8250,io,0x3f8 tsc=reliable panic=-1"
 
 typedef struct {
     uint8_t *bytes;
@@ -37,6 +41,33 @@ static bool read_key(void *context, char *key)
 static void key_pressed(void *context)
 {
     machine_wake(context);
+}
+
+static void close_wanted(void *context)
+{
+    machine_close(context);
+}
+
+// Linux changes colors and moves the cursor with codes between the text. The console only
+// obeys them if we ask. Returns the old setting, or 0 if there is no console or it can't.
+static DWORD console_use_codes(void)
+{
+    HANDLE console = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode;
+    if (!GetConsoleMode(console, &mode)) return 0;
+    return SetConsoleMode(console, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) ? mode : 0;
+}
+
+// The guest may have ended in the middle of something, such as a red text. These codes
+// clean up:
+// ESC 7       remember where the cursor is, because the next code moves it
+// ESC[?1049l  leave the second screen, which programs like vi use
+// ESC[!p      normal colors and a visible cursor
+static void console_restore(DWORD old_mode)
+{
+    if (!old_mode) return;
+    fputs("\x1b" "7\x1b[?1049l\x1b[!p", stdout);
+    SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), old_mode);
 }
 
 // Reads a whole file into memory. Use free(file->bytes) afterwards.
@@ -109,12 +140,18 @@ static void explain_crash(const HvStop *stop)
 static int run(Machine *machine, const HvStart *start)
 {
     HvStop last;
-    switch (machine_run(machine, start, &last)) {
+    DWORD old_mode = console_use_codes();
+    MachineResult result = machine_run(machine, start, &last);
+    console_restore(old_mode);
+    switch (result) {
     case MACHINE_OFF:
         printf("\n[the guest turned itself off]\n");
         return 0;
     case MACHINE_RESTARTED:
         printf("\n[the guest restarted]\n");
+        return 0;
+    case MACHINE_CLOSED:
+        printf("\n[you closed the VM]\n");
         return 0;
     case MACHINE_CRASHED:
         explain_crash(&last);
@@ -129,7 +166,8 @@ int main(int argc, char **argv)
 {
     if (argc != 2 && argc != 3) {
         printf("Usage: vm guest.bin\n"
-               "       vm linux-kernel [initramfs]\n");
+               "       vm linux-kernel [initramfs]\n"
+               "Ctrl+Alt+C closes the VM.\n");
         return 2;
     }
     // Normally C may keep text for a while before it shows it. A prompt would come
@@ -142,14 +180,17 @@ int main(int argc, char **argv)
     size_t memory_size = linux_is_kernel(guest.bytes, guest.size) ? LINUX_MEMORY : SMALL_MEMORY;
 
     Machine machine;
-    Keyboard keyboard = {0};
+    static Keyboard keyboard; // "static" because it's big. It starts with zeros
     HvStart start;
     int exit_code = 2;
     if (!machine_create(&machine, memory_size, &keyboard, write_char, read_key)) {
         printf("Can't create the VM: %s\n", machine.hv.error);
     } else if (load_guest(&machine, argv[1], &guest, &initramfs, &start)) {
-        if (keyboard_create(&keyboard, &machine, key_pressed)) exit_code = run(&machine, &start);
-        else printf("Can't use the keyboard\n");
+        if (keyboard_create(&keyboard, &machine, key_pressed, close_wanted)) {
+            exit_code = run(&machine, &start);
+        } else {
+            printf("Can't use the keyboard\n");
+        }
     }
     keyboard_destroy(&keyboard); // first, because its thread uses the machine
     machine_destroy(&machine);

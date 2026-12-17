@@ -9,17 +9,12 @@
   - [x] **2.2 It keeps time.** The timer interrupts the guest 100 times per second (`vm/pit.c`, `vm/pic.c`). An idle guest uses no CPU. Late ticks arrive afterwards. `test.ps1` compares the guest with the real clock.
   - [x] **2.3 It reads the keyboard.** A prompt with the commands `help`, `echo`, `time`, `wait`, `test` and `exit`. Ctrl+C closes the VM. The lesson is `docs/lessons/02-hypervisor.md`.
 
-- [ ] **Stage 3:** Linux in our VM. The plan is approved.
+- [ ] **Stage 3:** Linux in our VM. All steps are done and tested. Only the user's own try is missing.
   - [x] **3.1 Linux says its first words.** `tools/get-linux.ps1` downloads the kernel, and `vm/linux.c` loads it. Try it with `build\vm.exe linux\vmlinuz-virt`. It already starts completely and stops because it has no disk.
   - [x] **3.2 Linux starts without complaints.** It knows the date (`vm/rtc.c`) and the CPU's speed, finds a 16550A serial port, and restarts after `Unable to mount root fs`. `vm/tests_devices.c` tests each device alone.
-  - [ ] **3.3 A shell you can use.**
-    - New `tools/make-initramfs.ps1`: packs BusyBox (already in `linux/`) and an `init` script into a cpio file. `build.ps1` calls it.
-    - `vm/keyboard.c`: codes for the arrows, Home, End and Delete. Ctrl+C goes to the guest, through `SetConsoleCtrlHandler`. Ctrl+Alt+C closes the VM, even if the guest is stuck. The user chose this.
-    - `vm/main.c`: turn on colors and cursor codes in the console, and restore the old setting at the end.
-    - `test.ps1` checks `echo`, `ls`, `uname`, `date`, `sleep 1`, Ctrl+C, an idle shell that rests, and `poweroff`. `Test-Guest` must learn to wait for the prompt before it types.
-    - Lesson `docs/lessons/03-linux.md`. Then the user tries it, with `top` and `vi` too.
+  - [x] **3.3 A shell you can use.** `tools/make-initramfs.ps1` packs BusyBox and our `initramfs/` folder. Arrows, Ctrl+C, colors, `vi` and `poweroff` work. Ctrl+Alt+C closes the VM, even if the guest is stuck. `vm/tests_console.c` tests the keys in a real console. The lesson is `docs/lessons/03-linux.md`.
 
-**Next:** step 3.3.
+**Next:** the user tries Linux, with `top` and `vi` too: `build\vm.exe linux\vmlinuz-virt build\initramfs.cpio`. If it works, mark stage 3 as done here and in the table, and write a short plan for stage 4.
 
 
 ## Stages
@@ -29,7 +24,7 @@
 | 0 | Setup and hypervisor check | - | We know whether this Windows can run a hypervisor | Done: it can |
 | 1 | LC-3 virtual machine | Own programs, 2048, Rogue | The user can play 2048 | Done |
 | 2 | First real hypervisor | KodasOS, a small OS we write | It prints, reads the keyboard and keeps time | Done |
-| 3 | Hardware for Linux | Linux with BusyBox, Alpine's kernel | Commands work in a Linux shell | |
+| 3 | Hardware for Linux | Linux with BusyBox, Alpine's kernel | Commands work in a Linux shell | Tests pass, the user has to try it |
 | 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | |
 | 5 | More complete PC hardware | ReactOS, Windows 2000 or XP | Windows installs and reaches the desktop | |
 | 6 | The app: VM list, settings, network, UEFI | Alpine, Debian, Debian with a desktop | Debian is installed using only the app | |
@@ -60,7 +55,10 @@ None.
 - The PIT doesn't have the "read back" command. The RTC doesn't interrupt, and ignores a guest that changes the date. The serial port says it has buffers, but holds one character. No guest needs more yet.
 - The RTC gives the time in UTC, as Linux expects. Windows and DOS guests expect local time, so that will be an option in a later stage.
 - A restart only closes the VM for now.
-- The console is read as key events, not as text. So we never change its settings, and Ctrl+C works even if the guest is stuck.
+- The console is read as key events, not as text, so we don't change its input settings. Windows still catches Ctrl+C, and we pass it to the guest. We do turn on codes for the output, and restore the setting at the end.
+- If 65536 characters wait for a stuck guest, new keys are lost. Waiting for room would make Ctrl+Alt+C stop working.
+- Linux needs `tsc=reliable`. Without it, it never trusts the CPU's clock, stays in its simplest timer mode and wakes up 1000 times per second. An idle guest used 10% of a CPU.
+- A test that fakes keys must give them scan codes. Otherwise Windows joins different keys into one.
 - Keep all WHP calls in one small file, so we can switch to Linux KVM later.
 - C instead of Rust: same running speed, much faster builds on this CPU, and the guides use C.
 - The LC-3 follows <https://www.jmeiners.com/lc3-vm/>, but is split so that tests can use a fake keyboard and screen.

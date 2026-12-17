@@ -48,6 +48,12 @@ void machine_wake(Machine *machine)
     alarm_ring(&machine->alarm);
 }
 
+void machine_close(Machine *machine)
+{
+    machine->close = true;
+    machine_wake(machine); // so the main loop notices
+}
+
 static bool owns(uint16_t port, uint16_t first, uint16_t count)
 {
     return port >= first && port < first + count;
@@ -152,6 +158,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
     *last = (HvStop){0};
     bool halted = false;
     for (;;) {
+        if (machine->close) return MACHINE_CLOSED;
         update_serial(machine);
         if (pic_has_interrupt(&machine->pic)) {
             if (last->can_interrupt) {

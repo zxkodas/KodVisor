@@ -28,51 +28,94 @@ if ($LASTEXITCODE -eq 0) {
 & "$build\vm-tests.exe"
 if ($LASTEXITCODE -ne 0) { $failed = $true }
 
-# Runs a guest and compares everything it printed. A guest that gets stuck would
-# never end by itself, so it has 10 seconds. "typed" is what the keyboard sends, all at
-# once. Also remembers when each line came.
-# $printed keeps the lines. If "expectedText" is $null, look at them afterwards.
-function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '') {
-    $info = New-Object Diagnostics.ProcessStartInfo "$build\vm.exe", "`"$file`""
+# Starts a guest. Afterwards, $guest has everything about it.
+function Start-Guest($files) {
+    $info = New-Object Diagnostics.ProcessStartInfo "$build\vm.exe", (($files | ForEach-Object { "`"$_`"" }) -join ' ')
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardInput = $true
-    $process = [Diagnostics.Process]::Start($info)
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    $bytes = [Text.Encoding]::ASCII.GetBytes($typed)
-    $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-    $process.StandardInput.BaseStream.Close()
-    $script:lineTimes = @{}
-    $script:printed = @()
-    $lines = @()
-    while ($true) {
-        $next = $process.StandardOutput.ReadLineAsync()
-        if (-not $next.Wait([Math]::Max(0, 10000 - $clock.ElapsedMilliseconds))) {
-            $process.Kill()
-            Write-Host "FAILED  $name. It was still running after 10 seconds. It printed: $($lines -join "`n")"
-            $script:failed = $true
-            return
-        }
-        if ($null -eq $next.Result) { break } # it ended
-        $lines += $next.Result
-        $script:lineTimes[$next.Result] = $clock.Elapsed.TotalSeconds
+    $script:guest = @{
+        Process = [Diagnostics.Process]::Start($info)
+        Clock   = [Diagnostics.Stopwatch]::StartNew()
+        Text    = '' # everything it printed
+        Seen    = 0  # how much of that Wait-Text already used
+        Times   = @{} # when each line came
+        Buffer  = New-Object char[] 4096
+        Reading = $null
     }
-    $process.WaitForExit()
-    $script:processorTime = $process.TotalProcessorTime.TotalSeconds
-    $text = ($lines -join "`n").Trim()
-    $script:printed = $lines
-    $isRight = $null -eq $expectedText -or $text -eq $expectedText
-    if ($isRight -and $process.ExitCode -eq $expectedCode) {
+}
+
+# Reads what the guest prints next. Returns $false if it ended, or if it prints nothing
+# until the clock says "deadline", in seconds.
+function Read-Guest($deadline) {
+    if (-not $guest.Reading) {
+        $guest.Reading = $guest.Process.StandardOutput.ReadAsync($guest.Buffer, 0, $guest.Buffer.Length)
+    }
+    $left = [Math]::Max(0, 1000 * ($deadline - $guest.Clock.Elapsed.TotalSeconds))
+    if (-not $guest.Reading.Wait([int]$left)) { return $false } # the next call goes on with it
+    $count = $guest.Reading.Result
+    $guest.Reading = $null
+    if ($count -eq 0) { return $false }
+    $lineStart = $guest.Text.LastIndexOf("`n") + 1
+    $guest.Text += (New-Object string $guest.Buffer, 0, $count).Replace("`r", '')
+    $lines = $guest.Text.Substring($lineStart).Split("`n")
+    for ($i = 0; $i -lt $lines.Length - 1; $i++) { # the last one isn't complete yet
+        $guest.Times[$lines[$i]] = $guest.Clock.Elapsed.TotalSeconds
+    }
+    return $true
+}
+
+# Waits until the guest prints this, after what the last Wait-Text found.
+function Wait-Text($text) {
+    $deadline = $guest.Clock.Elapsed.TotalSeconds + 10
+    while (($at = $guest.Text.IndexOf($text, $guest.Seen)) -lt 0) {
+        if (-not (Read-Guest $deadline)) { throw "It didn't print: $text" }
+    }
+    $guest.Seen = $at + $text.Length
+}
+
+function Send-Text($text) {
+    $bytes = [Text.Encoding]::ASCII.GetBytes($text)
+    $guest.Process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+    $guest.Process.StandardInput.BaseStream.Flush()
+}
+
+# Waits for the guest to end. A guest that gets stuck never would, so it has 10 seconds.
+function Wait-End($expectedCode) {
+    $deadline = $guest.Clock.Elapsed.TotalSeconds + 10
+    while (Read-Guest $deadline) { }
+    if ($guest.Reading -or -not $guest.Process.WaitForExit(1000)) { throw 'It was still running after 10 seconds' }
+    if ($guest.Process.ExitCode -ne $expectedCode) { throw "It ended with code $($guest.Process.ExitCode)" }
+}
+
+# Runs some steps with a guest. They throw an error when something is wrong.
+function Test-Steps($name, $files, $steps) {
+    Start-Guest $files
+    try {
+        & $steps
         Write-Host "ok      $name"
-    } else {
-        Write-Host "FAILED  $name. It ended with code $($process.ExitCode) and printed: $text"
+    } catch {
+        if (-not $guest.Process.HasExited) { $guest.Process.Kill() }
+        $end = $guest.Text.Substring([Math]::Max(0, $guest.Text.Length - 2000))
+        Write-Host "FAILED  $name. $_. It printed: $end"
         $script:failed = $true
+    }
+}
+
+# Runs a guest and compares everything it printed. "typed" is what the keyboard sends, all
+# at once.
+function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '') {
+    Test-Steps $name @($file) {
+        Send-Text $typed
+        $guest.Process.StandardInput.Close()
+        Wait-End $expectedCode
+        if ($guest.Text.Trim() -ne $expectedText) { throw 'The text is wrong' }
     }
 }
 
 # Checks how much real time passed between two lines of the last guest.
 function Test-OneSecond($name, $from, $to) {
-    $seconds = $lineTimes[$to] - $lineTimes[$from]
+    $seconds = $guest.Times[$to] - $guest.Times[$from]
     if ($seconds -gt 0.9 -and $seconds -lt 1.1) {
         Write-Host ('ok      {0}: {1:N3} seconds' -f $name, $seconds)
     } else {
@@ -90,19 +133,23 @@ $ignoring = 'Ignoring the timer for half a second...'
 $hello = "Hello from KodasOS! I run in 64-bit mode.`nType help to see what I can do."
 $erase = "`b `b"
 $long  = 'x' * 74 # with "echo ", that fills the 79 characters of a line
+$up     = [char]27 + '[A'
+$delete = [char]27 + '[3~'
 Test-Guest 'KodasOS obeys' "$build\kodasos.bin" (@(
     $hello, '> wait 1', '> test', $sleeping, $working, $ignoring, 'No tick was lost.',
     "> echo hellp${erase}o  you", 'hello  you',
+    '> arrows', "I don't know that command. Try help.", # without codes for the special keys
     "> ab${erase}${erase}echo", '', # one Backspace too many does nothing
     '> ', '> echoes', "I don't know that command. Try help.",
     '> wait', 'Write it like this: wait 3. The maximum is 3600 seconds.',
     '> wait 3601', 'Write it like this: wait 3. The maximum is 3600 seconds.',
     "> echo $long", $long, '> exit', '', '[the guest turned itself off]') -join "`n") 0 (
-    "wait 1`rtest`recho hellp`bo  you`rab`b`b`becho`r`rechoes`r`nwait`nwait 3601`recho ${long}yz`rexit`r")
+    "wait 1`rtest`recho hellp`bo  you`rarr${up}ow${delete}s`rab`b`b`becho`r`rechoes`r`nwait`nwait 3601`recho ${long}yz`rexit`r")
 Test-OneSecond 'time while asleep' $sleeping $working
 Test-OneSecond 'time while busy' $working $ignoring
 # The guest works for 1.5 seconds in total. If our program didn't rest while the
 # guest sleeps, it would be more than 2.
+$processorTime = $guest.Process.TotalProcessorTime.TotalSeconds
 if ($processorTime -lt 1.8) {
     Write-Host 'ok      a sleeping guest rests'
 } else {
@@ -124,27 +171,77 @@ Test-Guest 'too big file' "$build\big.bin" "$build\big.bin is too big for the gu
 Remove-Item "$build\big.bin"
 
 $kernel = Join-Path $PSScriptRoot 'linux\vmlinuz-virt'
-if (Test-Path $kernel) {
-    # Linux has no disk yet. So the right result for now is that it starts completely,
-    # says that, and restarts.
-    Test-Guest 'Linux starts and restarts' $kernel $null 0
-    $text = $printed -join "`n"
-    foreach ($needed in 'Unable to mount root fs', 'is a 16550A', '[the guest restarted]') {
-        if (-not $text.Contains($needed)) { Write-Host "FAILED  Linux didn't print: $needed"; $failed = $true }
+$initramfs = "$build\initramfs.cpio"
+if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
+    # Without an initramfs or a disk, Linux starts completely, says that, and restarts.
+    Test-Steps 'Linux starts and restarts' @($kernel) {
+        Wait-End 0
+        foreach ($needed in 'Unable to mount root fs', 'is a 16550A', '[the guest restarted]') {
+            if (-not $guest.Text.Contains($needed)) { throw "It didn't print: $needed" }
+        }
+        foreach ($complaint in 'Unable to calibrate', 'Unable to read current time', 'Marking TSC unstable') {
+            if ($guest.Text.Contains($complaint)) { throw "It complains: $complaint" }
+        }
     }
-    foreach ($complaint in 'Unable to calibrate', 'Unable to read current time', 'Marking TSC unstable') {
-        if ($text.Contains($complaint)) { Write-Host "FAILED  Linux complains: $complaint"; $failed = $true }
-    }
-    if ($text -match 'setting system clock to (\S+) UTC') {
+
+    $prompt = '~ # '
+    Test-Steps 'a Linux shell works' @($kernel, $initramfs) {
+        Wait-Text $prompt
+        # Each answer starts after a line end. Otherwise we would find it in what we typed.
+        Send-Text "echo Hello from `$((60 + 4)) bits`r"
+        Wait-Text "`nHello from 64 bits`n"
+        Wait-Text $prompt
+        Send-Text "ls -d /init /bin/l[s]`r"
+        Wait-Text '/bin/ls'
+        Wait-Text $prompt
+        Send-Text "uname -sm`r"
+        Wait-Text "`nLinux x86_64`n"
+        Wait-Text $prompt
+
+        Send-Text "date -u +'Today: %Y-%m-%dT%H:%M:%SZ'`r"
+        Wait-Text "`nToday: "
+        Wait-Text $prompt
+        if ($guest.Text -notmatch "`nToday: (\S+)Z`n") { throw "It doesn't say the date" }
         $difference = ([DateTime]::UtcNow - [DateTime]$Matches[1]).TotalSeconds
-        if ([Math]::Abs($difference) -lt 10) { Write-Host 'ok      Linux knows the date' }
-        else { Write-Host "FAILED  Linux has the wrong date: $($Matches[1])"; $failed = $true }
-    } else {
-        Write-Host "FAILED  Linux didn't set its date"
-        $failed = $true
+        if ([Math]::Abs($difference) -gt 5) { throw "It has the wrong date: $($Matches[1])" }
+
+        Send-Text "echo before; sleep 1; echo after`r"
+        Wait-Text "`nafter`n"
+        Wait-Text $prompt
+
+        # Ctrl+C has to stop "sleep", and also the "echo" after it.
+        Send-Text "echo started; sleep 100; echo not stopped`r"
+        Wait-Text "`nstarted`n"
+        Send-Text ([string][char]3)
+        Wait-Text '^C'
+        Wait-Text $prompt
+
+        # Nobody types for 2 seconds, so the VM should use almost no CPU.
+        $before = $guest.Process.TotalProcessorTime.TotalSeconds
+        Start-Sleep 2
+        $guest.Process.Refresh()
+        $used = $guest.Process.TotalProcessorTime.TotalSeconds - $before
+        if ($used -gt 0.2) { throw "It doesn't rest: it used $used seconds of CPU in 2 seconds" }
+
+        Send-Text "poweroff`r"
+        Wait-Text '[the guest turned itself off]'
+        Wait-End 0
+        if ($guest.Text.Contains("`nnot stopped")) { throw "Ctrl+C didn't stop everything" }
     }
+    Test-OneSecond 'time in Linux' 'before' 'after'
+
+    # This guest is only "jump to yourself", so it's busy forever.
+    [IO.File]::WriteAllBytes("$build\stuck.bin", [byte[]](0xEB, 0xFE))
+    $info = New-Object Diagnostics.ProcessStartInfo "$build\vm-tests-console.exe", "`"$build\vm.exe`" `"$build\stuck.bin`" `"$kernel`" `"$initramfs`""
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true # it gets its own console, which nobody sees
+    $info.RedirectStandardOutput = $true
+    $process = [Diagnostics.Process]::Start($info)
+    Write-Host $process.StandardOutput.ReadToEnd().Trim()
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) { $failed = $true }
 } else {
-    Write-Host 'FAILED  Linux is missing. Run tools\get-linux.ps1 to download it.'
+    Write-Host 'FAILED  Linux is missing. Run tools\get-linux.ps1 to download it, and build again.'
     $failed = $true
 }
 

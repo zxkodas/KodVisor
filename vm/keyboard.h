@@ -5,22 +5,30 @@
 
 #include <stdbool.h>
 
+// How many characters can wait for the guest. It's a lot, so you can paste long texts.
+#define KEYBOARD_ROOM 65536 // must be a power of 2, because the counters below overflow
+
 typedef struct {
-    void *context; // passed to pressed
+    void *context; // passed to the functions
     void (*pressed)(void *context);
-    // One key at a time travels from the keyboard's thread to the main one.
-    // It's a number so that -1 can mean "no key".
-    volatile long key;
+    void (*close)(void *context);
+    // Characters travel from the keyboard's thread to the main one through this ring
+    // buffer. Each thread changes only its own counter, so they don't disturb each other.
+    char text[KEYBOARD_ROOM];
+    volatile unsigned long added; // how many were ever put in
+    volatile unsigned long taken; // how many were ever taken out
     bool is_console; // a real keyboard, not a file or another program
     // These belong to Windows.
     void *input;
-    void *taken; // signals that "key" is free again
+    void *has_room; // signals that the guest took a character
     void *quit;
     void *thread;
 } Keyboard;
 
-// "pressed" is called from the keyboard's thread when there is a key to take.
-bool keyboard_create(Keyboard *keyboard, void *context, void (*pressed)(void *context));
+// Both functions are called from the keyboard's thread: "pressed" when there is a key to
+// take, and "close" when the user presses Ctrl+Alt+C to close the VM.
+bool keyboard_create(Keyboard *keyboard, void *context, void (*pressed)(void *context),
+                     void (*close)(void *context));
 void keyboard_destroy(Keyboard *keyboard);
 
 // Returns false if there is no key.

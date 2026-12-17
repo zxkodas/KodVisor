@@ -53,6 +53,9 @@ Invoke-Compile 'check-hypervisor' @('tools\check-hypervisor.c') @('/O2')
 Invoke-Compile 'vm' @('vm\main.c', 'vm\machine.c', 'vm\hypervisor.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\alarm.c', 'vm\keyboard.c') @('/O2')
 Invoke-Compile 'vm-tests' @('vm\tests.c', 'vm\tests_devices.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c') @('/Od', '/Zi', '/fsanitize=address')
 
+# A separate program, because it needs a console of its own.
+Invoke-Compile 'vm-tests-console' @('vm\tests_console.c') @('/Od', '/Zi')
+
 # KodasOS runs without Windows. /GS- and /Zl leave out the parts of C that need
 # Windows or the C library. /BASE is the address where the VM loads it.
 Invoke-Compile 'kodasos' @('kodasos\kernel.c', 'kodasos\terminal.c', 'kodasos\time.c', 'kodasos\interrupts.c') @('/O2', '/GS-', '/Zl') 'kodasos\entry.asm' @(
@@ -63,4 +66,10 @@ Write-Host 'ok      kodasos.bin'
 
 & (Join-Path $root 'tools\hex2obj.ps1') (Join-Path $root 'lc3\programs\hello.hex') (Join-Path $build 'hello.obj')
 Write-Host 'ok      hello.obj'
+
+$busybox = Join-Path $root 'linux\busybox-static-1.38.0-r10.apk'
+if (Test-Path $busybox) { # tools\get-linux.ps1 downloads it
+    & (Join-Path $root 'tools\make-initramfs.ps1') $busybox (Join-Path $root 'initramfs') (Join-Path $build 'initramfs.cpio')
+    Write-Host 'ok      initramfs.cpio'
+}
 exit 0

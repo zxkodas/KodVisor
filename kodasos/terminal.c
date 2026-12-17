@@ -13,6 +13,7 @@
 
 #define BACKSPACE '\b'
 #define DELETE 127 // some terminals send this one for Backspace
+#define ESCAPE 27  // arrows and other special keys send Escape, "[" and a code
 
 // Keys that arrived while nobody was reading. The oldest is at first_key. After the
 // last place comes the first one again, so nothing has to move. This is called a ring
@@ -90,12 +91,27 @@ void read_line(char *line, int size)
     // A keyboard sends \r for Enter. Text from Windows programs has \r\n, and that
     // is one Enter, not two.
     static bool after_return;
+    enum { NO_CODE, AFTER_ESCAPE, IN_CODE } state = NO_CODE;
     int length = 0;
     for (;;) {
         char key = read_key();
         bool second_half = key == '\n' && after_return;
         after_return = key == '\r';
         if (second_half) continue;
+
+        // We have no use for special keys yet, so skip their codes. Those end in a letter
+        // or in ~, and only have numbers before that.
+        if (key == ESCAPE) {
+            state = AFTER_ESCAPE;
+            continue;
+        }
+        if (state == AFTER_ESCAPE && key == '[') {
+            state = IN_CODE;
+            continue;
+        }
+        bool in_code = state == IN_CODE;
+        if (!in_code || key >= '@') state = NO_CODE;
+        if (in_code) continue;
 
         if (key == '\r' || key == '\n') break;
         if (key == BACKSPACE || key == DELETE) {

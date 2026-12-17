@@ -1,0 +1,4 @@
+# What init has to run, as terminal::when:command.
+# ttyS0 is our serial port. Opening it by name is what makes Ctrl+C work in the shell.
+# "respawn" starts the shell again if you leave it with "exit".
+ttyS0::respawn:-/bin/sh

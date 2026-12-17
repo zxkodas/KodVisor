@@ -13,6 +13,7 @@ typedef struct {
     Pit pit;
     Rtc rtc;
     bool restart; // the guest asked for it
+    volatile bool close; // the user asked for it. "volatile": another thread changes it
     Alarm alarm; // rings when the next tick is due
     void *context; // passed to read_key
     bool (*read_key)(void *context, char *key);
@@ -21,6 +22,7 @@ typedef struct {
 typedef enum {
     MACHINE_OFF,       // the guest turned itself off
     MACHINE_RESTARTED, // the guest wants the PC to start again
+    MACHINE_CLOSED,    // the user closed it with machine_close
     MACHINE_CRASHED,   // the guest did something wrong
     MACHINE_FAILED     // Windows or our program did something wrong
 } MachineResult;
@@ -35,6 +37,9 @@ bool machine_create(Machine *machine, size_t memory_size,
                     bool (*read_key)(void *context, char *key));
 void machine_destroy(Machine *machine);
 void machine_wake(Machine *machine);
+
+// Ends machine_run, even if the guest is stuck. Any thread can call it.
+void machine_close(Machine *machine);
 
 // Runs the guest that is in memory until it ends. "start" says where it begins.
 // "last" says where and why it stopped.

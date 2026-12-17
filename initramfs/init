@@ -1,0 +1,18 @@
+#!/bin/sh
+# Linux runs this file first, as process number 1. It prepares the system.
+
+# BusyBox is one program with hundreds of commands inside. This makes a link for each
+# one, so you can write "ls" instead of "busybox ls".
+/bin/busybox --install -s /bin
+
+# These folders aren't on a disk. Linux makes up their content when someone looks.
+mount -t proc proc /proc        # what is running. ps and top read it
+mount -t sysfs sysfs /sys       # the devices that Linux found
+mount -t devtmpfs devtmpfs /dev # one file per device, such as /dev/ttyS0
+
+hostname vm
+dmesg -n 1 # from now on, only show very serious messages from Linux
+
+# "exec" replaces this script with init, which keeps number 1. init then reads
+# /etc/inittab. When you write "poweroff", init is who does it.
+exec init
