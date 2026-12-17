@@ -32,6 +32,12 @@ function Invoke-Compile($name, $sources, $options, $assembly, $linkOptions) {
         $failed = $LASTEXITCODE -ne 0
         $files += $asmObj
     }
+    foreach ($file in @($files -like '*.rc')) { # things that aren't code, such as the icon
+        $resource = Join-Path $objDir 'resource.res'
+        $out += & rc.exe /nologo "/fo$resource" $file
+        $failed = $failed -or $LASTEXITCODE -ne 0
+        $files = @($files -ne $file) + $resource
+    }
     if (-not $failed) {
         if ($linkOptions) { $linkOptions = @('/link') + $linkOptions }
         $out += & cl.exe $strict $options "/Fo$objDir\" "/Fd$objDir\" "/Fe$build\$name.exe" $files $linkOptions
@@ -50,7 +56,7 @@ Invoke-Compile 'lc3' @('lc3\main.c', 'lc3\lc3.c') @('/O2')
 # The tests also use AddressSanitizer, which stops the program on memory mistakes.
 Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsanitize=address')
 Invoke-Compile 'check-hypervisor' @('tools\check-hypervisor.c') @('/O2')
-Invoke-Compile 'vm' @('vm\main.c', 'vm\machine.c', 'vm\bus.c', 'vm\disk.c', 'vm\disk_file.c', 'vm\keyboard_chip.c', 'vm\hypervisor.c', 'vm\hypervisor_emulator.c', 'vm\vga.c', 'vm\window.c', 'vm\settings.c', 'vm\bios.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\dhcp.c', 'vm\tcp.c', 'vm\nat.c', 'vm\nat_tcp.c', 'vm\alarm.c', 'vm\keyboard.c') @('/O2')
+Invoke-Compile 'vm' @('vm\main.c', 'vm\vm.rc', 'vm\machine.c', 'vm\bus.c', 'vm\disk.c', 'vm\disk_file.c', 'vm\keyboard_chip.c', 'vm\hypervisor.c', 'vm\hypervisor_emulator.c', 'vm\vga.c', 'vm\window.c', 'vm\settings.c', 'vm\bios.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\dhcp.c', 'vm\tcp.c', 'vm\nat.c', 'vm\nat_tcp.c', 'vm\alarm.c', 'vm\keyboard.c') @('/O2')
 Invoke-Compile 'vm-tests' @('vm\tests.c', 'vm\tests_devices.c', 'vm\tests_bios.c', 'vm\settings.c', 'vm\tests_disk.c', 'vm\disk.c', 'vm\disk_file.c', 'vm\tests_keyboard.c', 'vm\keyboard_chip.c', 'vm\tests_vga.c', 'vm\vga.c', 'vm\tests_network.c', 'vm\tests_nat.c', 'vm\tests_guest.c', 'vm\tests_tcp.c', 'vm\tests_nat_tcp.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\dhcp.c', 'vm\tcp.c', 'vm\nat.c', 'vm\nat_tcp.c') @('/Od', '/Zi', '/fsanitize=address')
 
 # A separate program, because it needs a console of its own.

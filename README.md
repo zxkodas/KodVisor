@@ -1,0 +1,119 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="Proyecto VM: a PC inside your PC, built piece by piece to learn how computers work" width="100%">
+</p>
+
+A virtual machine for Windows, in plain C. It has its own graphics card, keyboard, disks, clock and network card, all written here. The goal is an app like VirtualBox, built in small stages that a beginner can read and follow.
+
+<p align="center">
+  <img src="docs/images/freedos-installer.png" alt="The FreeDOS 1.4 installer, running in the VM's window" width="720">
+</p>
+
+<p align="center"><em>FreeDOS installing itself on an empty disk. The disk is a file, and every pixel comes from <a href="vm/vga.c">vga.c</a>.</em></p>
+
+## What runs in it
+
+| Guest | What it shows |
+|---|---|
+| **KodasOS** | A tiny 64-bit system, also written here. It prints, keeps time and reads the keyboard |
+| **Alpine Linux** | A real kernel with a shell. `wget`, `apk add` and `ssh` reach the internet through our own TCP |
+| **SeaBIOS** | The PC starts in 16-bit mode, like a real one, and looks for a disk |
+| **FreeDOS** | Starts from a hard disk, installs itself on a second one, and restarts the PC |
+
+Linux, asked about the PC it's in:
+
+```
+root@vm
+-------
+OS: Alpine Linux v3.25 x86_64
+Kernel: 7.3.9-0-virt
+Uptime: 4 secs
+Packages: 16 (apk)
+Shell: sh
+Terminal: /dev/ttyS0
+CPU: Intel i3-10110U (1) @ 2.592GHz
+Memory: 67MiB / 215MiB
+```
+
+## How it works
+
+The guest's code runs directly on the real CPU. When it touches a device, the CPU stops and hands control to our program, which plays the part of that device. Then the guest goes on and never notices.
+
+```mermaid
+flowchart LR
+    guest["Guest<br>FreeDOS, Linux, KodasOS"]
+    whp["Windows Hypervisor Platform<br>runs the guest on the real CPU"]
+    machine["machine.c<br>the main loop"]
+    bus["bus.c<br>whose port is this?"]
+    devices["Devices<br>screen, keyboard, disks,<br>timer, clock, serial port"]
+    network["Network card<br>DHCP, DNS, TCP"]
+    guest --> whp --> machine --> bus
+    bus --> devices
+    bus --> network
+```
+
+Two parts come from others. Windows provides the hypervisor, and [SeaBIOS](https://www.seabios.org) is the BIOS.
+
+## Try it
+
+It's made and tested on 64-bit Windows 10. You need **Windows Hypervisor Platform** turned on (in "Turn Windows features on or off"), and the Visual Studio 2022 Build Tools with C++. If Windows doesn't let you run scripts, type `Set-ExecutionPolicy -Scope Process Bypass` first. It only affects that PowerShell window.
+
+```powershell
+git clone https://github.com/zxkodas/Proyecto-VM.git
+cd Proyecto-VM
+.\build.ps1
+.\build\vm.exe build\kodasos.bin
+```
+
+That's KodasOS. Type `help`, and `exit` to leave.
+
+**FreeDOS**, in its own window. The first command downloads it, with SeaBIOS (about 18 MB):
+
+```powershell
+.\tools\get-pc.ps1
+.\build\vm.exe --disk pc\FD14LITE.img --screen pc\vgabios.bin --bios pc\bios-256k.bin
+```
+
+**Linux**, in the terminal. Downloads about 30 MB:
+
+```powershell
+.\tools\get-linux.ps1
+.\build.ps1
+.\build\vm.exe linux\vmlinuz-virt build\initramfs.cpio
+```
+
+Ctrl+Alt+C in the terminal closes any VM. The downloads are checked against known hashes.
+
+## Learn from it
+
+Each lesson is about one page. It explains one idea, shows where it is in the code, and ends with something to try or break.
+
+1. [A computer made of code](docs/lessons/01-lc3.md): LC-3, a small invented computer that plays 2048
+2. [Borrowing the real CPU](docs/lessons/02-hypervisor.md)
+3. [Linux in our VM](docs/lessons/03-linux.md)
+4. [A network card](docs/lessons/04-network.md)
+5. [Addresses and names](docs/lessons/05-internet.md): DHCP, NAT and DNS
+6. [Connections](docs/lessons/06-tcp.md): TCP
+7. [Starting like a real PC](docs/lessons/07-bios.md)
+8. [Your own FreeDOS](docs/lessons/08-disks.md): disks and restarts
+
+The comments in the code say *why* something is done, in plain words.
+
+## Where it's going
+
+- [x] A first virtual machine: LC-3
+- [x] A real hypervisor, and an OS for it
+- [x] Linux, with internet
+- [ ] **Now:** BIOS, disks and a window. Text mode works. Graphics, a mouse and the KolibriOS desktop come next
+- [ ] More PC hardware: ReactOS, Windows 2000 or XP
+- [ ] The app, with a list of VMs and their settings
+- [ ] Modern Windows
+
+[ROADMAP.md](ROADMAP.md) has every step, decision and known problem.
+
+## Tests
+
+```powershell
+.\test.ps1
+```
+
+This builds everything and tests each device alone. Then it starts the real guests, types in them and reads their screens. It needs both downloads and an internet connection.

@@ -141,9 +141,11 @@ static void open_window(Window *window)
     // Without this, Windows makes the picture bigger on some screens, and it gets blurry.
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
     HINSTANCE program = GetModuleHandleW(NULL);
+    HICON icon = LoadIconA(program, MAKEINTRESOURCEA(1)); // see vm.rc
+    if (!icon) icon = LoadIconA(NULL, IDI_APPLICATION);   // the tests don't have it
     const WNDCLASSW kind = {
         .lpfnWndProc = handle_message, .hInstance = program, .lpszClassName = WINDOW_CLASS,
-        .hCursor = LoadCursorA(NULL, IDC_ARROW), .hIcon = LoadIconA(NULL, IDI_APPLICATION)
+        .hCursor = LoadCursorA(NULL, IDC_ARROW), .hIcon = icon
     };
     RegisterClassW(&kind);
     HWND handle = CreateWindowExW(0, WINDOW_CLASS, L"VM", STYLE, CW_USEDEFAULT, CW_USEDEFAULT,
