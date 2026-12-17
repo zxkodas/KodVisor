@@ -18,7 +18,8 @@ if (-not $env:VSCMD_VER) {
 }
 
 # /W4 /WX: many warnings, and every warning stops the build.
-$strict = '/nologo', '/std:c11', '/W4', '/WX', '/utf-8', '/D_CRT_SECURE_NO_WARNINGS'
+# /MP: compiles several files at once, one on each CPU thread.
+$strict = '/nologo', '/MP', '/std:c11', '/W4', '/WX', '/utf-8', '/D_CRT_SECURE_NO_WARNINGS'
 
 function Invoke-Compile($name, $sources, $options, $assembly, $linkOptions) {
     $objDir = Join-Path $build "obj-$name"
@@ -55,9 +56,15 @@ function Invoke-Compile($name, $sources, $options, $assembly, $linkOptions) {
 Invoke-Compile 'lc3' @('lc3\main.c', 'lc3\lc3.c') @('/O2')
 # The tests also use AddressSanitizer, which stops the program on memory mistakes.
 Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsanitize=address')
-Invoke-Compile 'check-hypervisor' @('tools\check-hypervisor.c') @('/O2')
-Invoke-Compile 'vm' @('vm\main.c', 'vm\vm.rc', 'vm\machine.c', 'vm\bus.c', 'vm\disk.c', 'vm\disk_file.c', 'vm\keyboard_chip.c', 'vm\hypervisor.c', 'vm\hypervisor_emulator.c', 'vm\vga.c', 'vm\vga_modes.c', 'vm\window.c', 'vm\settings.c', 'vm\bios.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\dhcp.c', 'vm\tcp.c', 'vm\nat.c', 'vm\nat_tcp.c', 'vm\alarm.c', 'vm\keyboard.c') @('/O2')
-Invoke-Compile 'vm-tests' @('vm\tests.c', 'vm\tests_devices.c', 'vm\tests_bios.c', 'vm\settings.c', 'vm\tests_disk.c', 'vm\disk.c', 'vm\disk_file.c', 'vm\tests_keyboard.c', 'vm\keyboard_chip.c', 'vm\tests_vga.c', 'vm\tests_vga_modes.c', 'vm\vga.c', 'vm\vga_modes.c', 'vm\tests_network.c', 'vm\tests_nat.c', 'vm\tests_guest.c', 'vm\tests_tcp.c', 'vm\tests_nat_tcp.c', 'vm\boot.c', 'vm\linux.c', 'vm\serial.c', 'vm\pic.c', 'vm\pit.c', 'vm\rtc.c', 'vm\netcard.c', 'vm\network.c', 'vm\dhcp.c', 'vm\tcp.c', 'vm\nat.c', 'vm\nat_tcp.c') @('/Od', '/Zi', '/fsanitize=address')
+
+# New files in the vm folder are found here. The tests only get the parts that work without a
+# hypervisor and a window. Some tests are separate programs, which come below.
+$all = @(Get-ChildItem (Join-Path $root "vm\*.c") | ForEach-Object { "vm\$($_.Name)" })
+$whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_emulator', 'window', 'alarm', 'keyboard'
+$separate = 'tests_console', 'tests_window', 'tests_screen', 'tests_dos', 'tests_kolibri'
+$notInTests = @($whole + $separate | ForEach-Object { "vm\$_.c" })
+Invoke-Compile 'vm' (@($all -notlike 'vm\tests*') + 'vm\vm.rc') @('/O2')
+Invoke-Compile 'vm-tests' @($all | Where-Object { $notInTests -notcontains $_ }) @('/Od', '/Zi', '/fsanitize=address')
 
 # A separate program, because it needs a console of its own.
 Invoke-Compile 'vm-tests-console' @('vm\tests_console.c') @('/Od', '/Zi')
@@ -78,7 +85,7 @@ Write-Host 'ok      kodasos.bin'
 Write-Host 'ok      hello.obj'
 
 $linux = Join-Path $root 'linux'
-if ((Test-Path (Join-Path $linux 'neofetch')) -and (Test-Path (Join-Path $linux 'initramfs-virt'))) { # tools\get-linux.ps1 downloads it
+if (Test-Path (Join-Path $linux 'neofetch')) { # the last file that tools\get-linux.ps1 downloads
     & (Join-Path $root 'tools\make-initramfs.ps1') $linux (Join-Path $root 'initramfs') (Join-Path $build 'initramfs.cpio')
     Write-Host 'ok      initramfs.cpio'
 }

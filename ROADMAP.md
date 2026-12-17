@@ -2,7 +2,7 @@
 
 ## Now
 
-- [x] **Stage 0:** done. This PC can run our own hypervisor through Windows Hypervisor Platform (WHP). `build\check-hypervisor.exe` proves it.
+- [x] **Stage 0:** done. This PC can run our own hypervisor through Windows Hypervisor Platform (WHP). `vm.exe` checks it at its start.
 - [x] **Stage 1:** done. The user played 2048 and Rogue on our LC-3. The games are in `lc3/games/`, which Git ignores; they come from <https://www.jmeiners.com/lc3-vm/supplies/>.
 - [x] **Stage 2:** done. The user tried it. KodasOS, our own small OS (`kodasos/`), runs in our own VM (`vm/`). Try it with `build\vm.exe build\kodasos.bin`.
   - [x] **2.1 It prints.** KodasOS starts in 64-bit mode at 1 MiB and prints through a serial port. If it crashes, `vm.exe` says where.

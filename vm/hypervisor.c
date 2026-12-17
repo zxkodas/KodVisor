@@ -7,6 +7,10 @@
 #pragma comment(lib, "WinHvPlatform.lib") // tells the linker where the WHP functions are
 #pragma comment(lib, "WinHvEmulation.lib")
 
+// What the guest may do with a piece of memory. It can always run code there.
+#define CAN_READ (WHvMapGpaRangeFlagRead | WHvMapGpaRangeFlagExecute)
+#define CAN_WRITE WHvMapGpaRangeFlagWrite
+
 #define INTERRUPTS_ENABLED 0x200 // a bit of RFLAGS, the register with the state of the CPU
 
 // The instruction cpuid tells a program what its CPU can do. Windows gives the guest good
@@ -27,6 +31,17 @@ bool ok(Hypervisor *hv, const char *step, HRESULT result)
     snprintf(hv->error, sizeof(hv->error), "%s failed (Windows error 0x%08lX)",
              step, (unsigned long)result);
     return false;
+}
+
+// Gets memory from Windows, full of zeros, and lets the guest use it at this address. It stays
+// normal memory of our program too. hv_destroy gives it back.
+static bool give_memory(Hypervisor *hv, uint8_t **memory, uint64_t address, size_t size,
+                        WHV_MAP_GPA_RANGE_FLAGS allowed)
+{
+    *memory = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!*memory) return ok(hv, "getting memory", HRESULT_FROM_WIN32(GetLastError()));
+    return ok(hv, "giving memory to the VM",
+              WHvMapGpaRange(hv->vm, *memory, address, size, allowed));
 }
 
 bool hv_create(Hypervisor *hv, size_t memory_size, void *context, HvUseDevice use_device,
@@ -70,17 +85,7 @@ bool hv_create(Hypervisor *hv, size_t memory_size, void *context, HvUseDevice us
 
     if (!ok(hv, "setting up the VM", WHvSetupPartition(hv->vm))) return false;
 
-    // The guest's RAM is normal memory of our program that the VM can also use.
-    // Windows fills it with zeros.
-    hv->memory = VirtualAlloc(NULL, memory_size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (!hv->memory) {
-        return ok(hv, "getting memory", HRESULT_FROM_WIN32(GetLastError()));
-    }
-    result = WHvMapGpaRange(hv->vm, hv->memory, 0, memory_size,
-                            WHvMapGpaRangeFlagRead | WHvMapGpaRangeFlagWrite |
-                            WHvMapGpaRangeFlagExecute);
-    if (!ok(hv, "giving memory to the VM", result)) return false;
-
+    if (!give_memory(hv, &hv->memory, 0, memory_size, CAN_READ | CAN_WRITE)) return false;
     if (!create_emulator(hv)) return false;
     return ok(hv, "creating a virtual CPU", WHvCreateVirtualProcessor(hv->vm, CPU, 0));
 }
@@ -101,27 +106,19 @@ void hv_destroy(Hypervisor *hv)
 
 bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t size)
 {
-    hv->rom = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (!hv->rom) return ok(hv, "getting memory", HRESULT_FROM_WIN32(GetLastError()));
-    memcpy(hv->rom, bytes, size);
     hv->rom_address = address;
     hv->rom_size = size;
-    // Without WHvMapGpaRangeFlagWrite, a guest that writes here stops, as at a device.
-    return ok(hv, "giving the ROM to the VM",
-              WHvMapGpaRange(hv->vm, hv->rom, address, size,
-                             WHvMapGpaRangeFlagRead | WHvMapGpaRangeFlagExecute));
+    // Without CAN_WRITE, a guest that writes here stops, as at a device.
+    if (!give_memory(hv, &hv->rom, address, size, CAN_READ)) return false;
+    memcpy(hv->rom, bytes, size);
+    return true;
 }
 
 bool hv_add_memory(Hypervisor *hv, uint64_t address, size_t size)
 {
-    hv->extra = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (!hv->extra) return ok(hv, "getting memory", HRESULT_FROM_WIN32(GetLastError()));
     hv->extra_address = address;
     hv->extra_size = size;
-    return ok(hv, "giving more memory to the VM",
-              WHvMapGpaRange(hv->vm, hv->extra, address, size,
-                             WHvMapGpaRangeFlagRead | WHvMapGpaRangeFlagWrite |
-                             WHvMapGpaRangeFlagExecute));
+    return give_memory(hv, &hv->extra, address, size, CAN_READ | CAN_WRITE);
 }
 
 bool hv_remove_memory(Hypervisor *hv, uint64_t address, size_t size)

@@ -147,18 +147,6 @@ uint8_t vga_read_memory(const Vga *vga, uint32_t offset)
     return vga->font[offset];
 }
 
-// Text has 16 colors. Each one is a number in "attribute", which is one of the 256 "colors".
-static uint32_t find_color(const Vga *vga, int number)
-{
-    const uint8_t *color = vga->colors + (vga->attribute[number] & 63) * 3;
-    uint32_t pixel = 0;
-    for (int i = 0; i < 3; i++) {
-        // From 0 to 63, to 0 to 255. The second part makes 63 become 255 instead of 252.
-        pixel = pixel << 8 | (color[i] << 2 | color[i] >> 4);
-    }
-    return pixel;
-}
-
 // Two settings that are one number.
 static uint32_t crtc_pair(const Vga *vga, int index)
 {
@@ -180,8 +168,9 @@ static void draw_text(const Vga *vga, VgaPicture *picture)
     picture->height = lines;
     memset(picture->pixels, 0, sizeof(uint32_t) * picture->width * lines);
 
+    // Text has 16 colors. Each one is a number in "attribute", which is one of the 256 "colors".
     uint32_t colors[16];
-    for (int i = 0; i < 16; i++) colors[i] = find_color(vga, i);
+    for (int i = 0; i < 16; i++) colors[i] = vga_make_color(vga, vga->attribute[i] & 63, 6);
     uint32_t start = crtc_pair(vga, CRTC_START);
     uint32_t cursor = crtc_pair(vga, CRTC_CURSOR);
     int cursor_top = crtc[CRTC_CURSOR_TOP] & 31, cursor_bottom = crtc[CRTC_CURSOR_BOTTOM] & 31;

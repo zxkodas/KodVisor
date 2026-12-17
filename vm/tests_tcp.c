@@ -270,7 +270,7 @@ static void test_broken_packets(void)
         make_tcp(packet, ACK, guest_number, "hello", 5);
         packet[46] = (uint8_t)(length << 4);
         write16(packet + 50, 0);
-        write16(packet + 50, tcp_sum(packet, 25));
+        write16(packet + 50, content_sum(packet, 25));
         network_handle(&network, packet, size);
         CHECK(c->to_world.size, length < 5 ? 0 : 5);
     }

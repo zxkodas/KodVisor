@@ -17,11 +17,6 @@ enum {
     FIRST_FILE = 0x20 // our files have this number and the next ones
 };
 
-void settings_init(Settings *settings)
-{
-    *settings = (Settings){0};
-}
-
 void settings_destroy(Settings *settings)
 {
     for (int i = 0; i < settings->file_count; i++) free(settings->files[i].bytes);

@@ -10,13 +10,6 @@
 #include <windows.h>
 
 static Nat nat;
-static HANDLE woken;
-
-static void wake(void *context)
-{
-    (void)context;
-    SetEvent(woken);
-}
 
 static void update(void)
 {
@@ -31,20 +24,6 @@ static void update(void)
         while (!(condition) && WaitForSingleObject(woken, 5000) == WAIT_OBJECT_0) update(); \
         CHECK((condition), true);                                             \
     } while (0)
-
-static SOCKET open_server(void)
-{
-    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    struct sockaddr_in me = {.sin_family = AF_INET}; // port 0 means any free one
-    me.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    int size = sizeof(me);
-    CHECK(bind(s, (struct sockaddr *)&me, sizeof(me)), 0);
-    CHECK(listen(s, 5), 0);
-    getsockname(s, (struct sockaddr *)&me, &size);
-    who.ip = GATEWAY_IP;
-    who.port = network.shared_port = ntohs(me.sin_port);
-    return s;
-}
 
 // The guest connects, and the server accepts.
 static SOCKET meet(SOCKET server)
@@ -67,7 +46,9 @@ static void test_real_server(void)
     start_network();
     woken = CreateEventW(NULL, FALSE, FALSE, NULL);
     CHECK(nat_create(&nat, tcp, NULL, wake, NULL), true);
-    SOCKET server = open_server();
+    SOCKET server = open_server(true, 0, &network.shared_port);
+    who.ip = GATEWAY_IP;
+    who.port = network.shared_port;
     SOCKET s = meet(server);
     char data[100];
 

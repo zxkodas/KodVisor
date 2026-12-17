@@ -2,6 +2,7 @@
 // writes the lists in memory, as Linux's driver does.
 #include "netcard.h"
 #include "network.h"
+#include "packet.h"
 #include "tests.h"
 
 #include <string.h>
@@ -253,10 +254,8 @@ static void test_arp(void)
 
 static void write_checksum(uint8_t *to, const uint8_t *bytes, size_t size)
 {
-    to[0] = to[1] = 0;
-    uint16_t sum = network_checksum(bytes, size);
-    to[0] = (uint8_t)(sum >> 8);
-    to[1] = (uint8_t)sum;
+    write16(to, 0);
+    write16(to, network_checksum(bytes, size));
 }
 
 static void test_ping(void)

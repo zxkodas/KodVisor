@@ -98,6 +98,9 @@ bool vga_draw_pixels(const Vga *vga, VgaPicture *picture);
 // With "8-bit colors", the guest writes colors from 0 to 255 instead of from 0 to 63.
 bool vga_has_8bit_colors(const Vga *vga);
 
+// Turns one of the 256 colors into a pixel. "bits" is how many bits its red, green and blue have.
+uint32_t vga_make_color(const Vga *vga, uint8_t number, int bits);
+
 // Where the guest's addresses from VGA_ADDRESS lead in a high-resolution mode. See vga_modes.c.
 // Returns NULL if there's nothing.
 uint8_t *vga_find_pixel_byte(const Vga *vga, uint32_t offset);

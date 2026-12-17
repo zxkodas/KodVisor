@@ -83,7 +83,6 @@ bool machine_create(Machine *machine, size_t memory_size,
     machine->read_key = read_key;
     serial_init(&machine->serial, context, write_char);
     rtc_init(&machine->rtc);
-    settings_init(&machine->settings);
     network_init(&machine->network, machine, send_to_guest, send_to_world);
     if (!hv_create(&machine->hv, memory_size, machine, bus_use_address, bus_use_port)) return false;
     init_devices(machine);
@@ -244,7 +243,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
             if (!last->can_interrupt) return MACHINE_OFF;
             halted = true;
             break;
-        case HV_STOP_DEVICE: // use_address or use_port did it already
+        case HV_STOP_DEVICE: // bus_use_address or bus_use_port did it already
         case HV_STOP_READY:
         case HV_STOP_ASKED:
             break; // the work is at the top of the loop

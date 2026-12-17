@@ -29,7 +29,7 @@ enum {
 
 #define OLDEST_VERSION 0xB0C0
 #define NEWEST_VERSION 0xB0C5
-#define BANK_SIZE 0x10000
+#define BANK_SIZE 0x10000u
 
 bool vga_has_pixels(const Vga *vga)
 {
@@ -128,17 +128,19 @@ static uint32_t make_pixel(uint32_t red, uint32_t green, uint32_t blue)
     return red << 16 | green << 8 | blue;
 }
 
+uint32_t vga_make_color(const Vga *vga, uint8_t number, int bits)
+{
+    const uint8_t *color = vga->colors + number * 3;
+    return make_pixel(to_8bit(color[0], bits), to_8bit(color[1], bits), to_8bit(color[2], bits));
+}
+
 // Translates one row of the guest's pixels.
 static void read_row(const Vga *vga, const uint8_t *from, int width, uint32_t *to)
 {
     switch (vga->mode[DEPTH]) {
     case 8: { // each byte is the number of one of the 256 colors
         int bits = vga_has_8bit_colors(vga) ? 8 : 6;
-        for (int x = 0; x < width; x++) {
-            const uint8_t *color = vga->colors + from[x] * 3;
-            to[x] = make_pixel(to_8bit(color[0], bits), to_8bit(color[1], bits),
-                               to_8bit(color[2], bits));
-        }
+        for (int x = 0; x < width; x++) to[x] = vga_make_color(vga, from[x], bits);
         break;
     }
     case 15: case 16: { // red, green and blue share 2 bytes. With 16 bits, green has 6 of them

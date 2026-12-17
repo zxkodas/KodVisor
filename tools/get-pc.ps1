@@ -24,10 +24,8 @@ $pc = Join-Path (Split-Path $PSScriptRoot) 'pc'
 # To start again with a clean one, delete it and run this script.
 $disk = Join-Path $pc 'FD14LITE.img'
 if (-not (Test-Path $disk)) {
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $pc 'FD14-LiteUSB.zip'))
-    try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('FD14LITE.img'), $disk) }
-    finally { $zip.Dispose() }
+    & "$env:SystemRoot\System32\tar.exe" -xf (Join-Path $pc 'FD14-LiteUSB.zip') -C $pc FD14LITE.img
+    if ($LASTEXITCODE -ne 0) { throw "Can't open FD14-LiteUSB.zip" }
 }
 Write-Host 'ok      FD14LITE.img'
 

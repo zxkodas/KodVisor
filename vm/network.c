@@ -220,7 +220,8 @@ static void handle_udp(Network *network, const uint8_t *ip, size_t ip_size)
     if (ip_size < IP_HEADER + UDP_HEADER) return;
     size_t udp_size = read16(udp + UDP_SIZE);
     if (udp_size < UDP_HEADER || udp_size > ip_size - IP_HEADER) return;
-    if (read16(udp + UDP_CHECKSUM) != 0 && content_checksum(ip, PROTOCOL_UDP, udp_size) != 0) return; // damaged
+    if (read16(udp + UDP_CHECKSUM) != 0
+        && content_checksum(ip, PROTOCOL_UDP, udp_size) != 0) return; // damaged
 
     const uint8_t *data = udp + UDP_HEADER;
     size_t size = udp_size - UDP_HEADER;

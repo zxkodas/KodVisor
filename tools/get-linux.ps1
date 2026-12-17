@@ -17,11 +17,7 @@ $files = @(
     @{ Name = 'alpine-minirootfs-3.25.1-x86_64.tar.gz' # a small but complete system
        From = "$alpine/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz"
        Hash = 'B1382140C8E6C1B83D2AA7A1E2F1EA96D049110E9E75F79EA64AF63EC0FA5A53' }
-    # neofetch shows facts about the computer, with a drawing. Alpine doesn't have it
-    # anymore, so it comes from its author. It needs bash, and bash needs the other three.
-    @{ Name = 'neofetch'
-       From = 'https://raw.githubusercontent.com/dylanaraps/neofetch/7.1.0/neofetch'
-       Hash = '3DC33493E54029FB1528251552093A9F9A2894FCF94F9C3A6F809136A42348C7' }
+    # bash is a shell that can do more than Alpine's own. It needs the other three.
     @{ Name = 'bash-5.3.9-r2.apk'
        From = "$alpine/main/x86_64/bash-5.3.9-r2.apk"
        Hash = '8C82FC6267127E862A54A3217599E00071CAE762035565A425771BDA80BC6E53' }
@@ -44,6 +40,12 @@ $files = @(
     @{ Name = 'libedit-20260512.3.1-r0.apk'
        From = "$alpine/main/x86_64/libedit-20260512.3.1-r0.apk"
        Hash = 'CD33045F0CFE152DB2A32CA01E3EBBA5416110586B5DA48FEB743B58558CC417' }
+    # neofetch shows facts about the computer, with a drawing. Alpine doesn't have it
+    # anymore, so it comes from its author. It needs bash. It must stay the last one: if it's
+    # there, build.ps1 knows that nothing is missing.
+    @{ Name = 'neofetch'
+       From = 'https://raw.githubusercontent.com/dylanaraps/neofetch/7.1.0/neofetch'
+       Hash = '3DC33493E54029FB1528251552093A9F9A2894FCF94F9C3A6F809136A42348C7' }
 )
 
 & (Join-Path $PSScriptRoot 'download.ps1') $folder $files

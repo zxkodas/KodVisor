@@ -4,15 +4,12 @@
 #include "nat.h"
 #include "packet.h"
 #include "tests.h"
+#include "tests_guest.h"
 
 #include <string.h>
 #include <winsock2.h> // must come before windows.h
 #include <windows.h>
 
-static Network network;
-static uint8_t sent[1600]; // the last packet for the guest
-static size_t sent_size;
-static int sent_count;
 static Conversation world_who; // the last data for the world
 static uint8_t world[1600];
 static size_t world_size;
@@ -27,16 +24,16 @@ static bool keep_packet(void *context, const uint8_t *packet, size_t size)
     return true;
 }
 
-static void keep_data(void *context, const Conversation *who, const uint8_t *data, size_t size)
+static void keep_data(void *context, const Conversation *with, const uint8_t *data, size_t size)
 {
     (void)context;
-    world_who = *who;
+    world_who = *with;
     memcpy(world, data, size);
     world_size = size;
     world_count++;
 }
 
-static void start_network(void)
+static void start_udp(void)
 {
     network_init(&network, NULL, keep_packet, keep_data);
     sent_count = world_count = 0;
@@ -44,45 +41,24 @@ static void start_network(void)
 
 // --- UDP ---
 
-// The checksum of UDP, as the standard describes it: first a "pseudo header", then the rest.
-static uint16_t udp_sum(const uint8_t *packet, size_t udp_size)
-{
-    static uint8_t all[12 + 1500];
-    memcpy(all, packet + 26, 8); // the two IPs
-    all[8] = 0;
-    all[9] = 17;
-    write16(all + 10, (uint16_t)udp_size);
-    memcpy(all + 12, packet + 34, udp_size);
-    return network_checksum(all, 12 + udp_size);
-}
-
 // Writes a packet from the guest. Returns its size.
 static size_t make_udp(uint8_t *packet, uint32_t from, uint16_t from_port,
                        uint32_t to, uint16_t to_port, const void *data, size_t size)
 {
-    static const uint8_t start[24] = {
-        2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0x15, 8, 0, // Ethernet
-        0x45, 0, 0, 0, 0x12, 0x34, 0x40, 0, 64, 17   // IP, up to the checksum
-    };
-    memcpy(packet, start, sizeof(start));
-    write16(packet + 16, (uint16_t)(28 + size));
-    write16(packet + 24, 0);
-    write32(packet + 26, from);
-    write32(packet + 30, to);
-    write16(packet + 24, network_checksum(packet + 14, 20));
+    write_start(packet, 17, from, to, 8 + size);
     write16(packet + 34, from_port);
     write16(packet + 36, to_port);
     write16(packet + 38, (uint16_t)(8 + size));
     write16(packet + 40, 0);
     memcpy(packet + 42, data, size);
-    write16(packet + 40, udp_sum(packet, 8 + size));
+    write16(packet + 40, content_sum(packet, 8 + size));
     return 42 + size;
 }
 
 static void test_udp(void)
 {
     uint8_t packet[1514];
-    start_network();
+    start_udp();
     size_t size = make_udp(packet, GUEST_IP, 5000, 0x08080808, 123, "time?", 5);
     network_handle(&network, packet, size);
     CHECK(world_count, 1);
@@ -105,13 +81,13 @@ static void test_udp(void)
     CHECK(read16(sent + 34), 123);
     CHECK(read16(sent + 36), 5000);
     CHECK(read16(sent + 38), 12);
-    CHECK(udp_sum(sent, 12), 0);
+    CHECK(content_sum(sent, 12), 0);
     CHECK(memcmp(sent + 42, "noon", 4), 0);
 
     static uint8_t big[1473];
     network_receive(&network, &world_who, big, 1472); // the longest one
     CHECK(sent_count, 2);
-    CHECK(udp_sum(sent, 1480), 0);
+    CHECK(content_sum(sent, 1480), 0);
     network_receive(&network, &world_who, big, 1473);
     CHECK(sent_count, 2);
 
@@ -144,13 +120,13 @@ static void test_who_leaves(void)
     };
     uint8_t packet[100];
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        start_network();
+        start_udp();
         size_t size = make_udp(packet, GUEST_IP, 5000, cases[i].to, cases[i].port, "x", 1);
         network_handle(&network, packet, size);
         CHECK(world_count, cases[i].leaves);
         CHECK(sent_count, 0);
     }
-    start_network();
+    start_udp();
     size_t size = make_udp(packet, GUEST_IP + 1, 5000, 0x08080808, 53, "x", 1);
     network_handle(&network, packet, size); // we couldn't send the answer back
     CHECK(world_count, 0);
@@ -175,7 +151,7 @@ static void test_dhcp(void)
     const uint8_t discover[] = {0, 53, 1, 1, 255};
     size_t size = make_dhcp(question, discover, sizeof(discover));
     size_t packet_size = make_udp(packet, 0, 68, 0xFFFFFFFF, 67, question, size);
-    start_network();
+    start_udp();
     network_handle(&network, packet, packet_size);
     CHECK(sent_count, 1);
     CHECK(sent_size, 42 + DHCP_ANSWER_SIZE);
@@ -226,13 +202,6 @@ static void test_dhcp(void)
 // --- NAT ---
 
 static Nat nat;
-static HANDLE woken;
-
-static void wake(void *context)
-{
-    (void)context;
-    SetEvent(woken);
-}
 
 // Waits up to 2 seconds until this many answers came.
 static void wait_for(int count)
@@ -243,25 +212,13 @@ static void wait_for(int count)
     CHECK(world_count, count);
 }
 
-static SOCKET open_server(uint16_t port, uint16_t *real_port)
-{
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    struct sockaddr_in me = {.sin_family = AF_INET, .sin_port = htons(port)};
-    me.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // 127.0.0.1
-    int size = sizeof(me);
-    DWORD limit = 2000; // milliseconds. Then recvfrom gives up
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&limit, sizeof(limit));
-    CHECK(bind(s, (struct sockaddr *)&me, sizeof(me)), 0); // port 0 means any free one
-    getsockname(s, (struct sockaddr *)&me, &size);
-    *real_port = ntohs(me.sin_port);
-    return s;
-}
-
 // The server waits for this text and remembers who sent it.
 static void expect(SOCKET server, const char *text, struct sockaddr_in *from)
 {
     char data[100] = {0};
     int size = sizeof(*from);
+    DWORD limit = 2000; // milliseconds. Then recvfrom gives up
+    setsockopt(server, SOL_SOCKET, SO_RCVTIMEO, (const char *)&limit, sizeof(limit));
     CHECK(recvfrom(server, data, sizeof(data) - 1, 0, (struct sockaddr *)from, &size), strlen(text));
     CHECK(strcmp(data, text), 0);
 }
@@ -273,12 +230,12 @@ static void reply(SOCKET server, const char *text, const struct sockaddr_in *to)
 
 static void test_nat(void)
 {
-    start_network();
+    start_udp();
     woken = CreateEventW(NULL, FALSE, FALSE, NULL);
     CHECK(nat_create(&nat, &network.tcp, NULL, wake, keep_data), true);
     uint16_t port, other_port;
-    SOCKET server = open_server(0, &port);
-    SOCKET stranger = open_server(0, &other_port);
+    SOCKET server = open_server(false, 0, &port);
+    SOCKET stranger = open_server(false, 0, &other_port);
     Conversation first = {.guest_port = 1000, .ip = INADDR_LOOPBACK, .port = port};
     Conversation second = {.guest_port = 1001, .ip = INADDR_LOOPBACK, .port = port};
     struct sockaddr_in from_a, from_b, again;
@@ -322,7 +279,7 @@ static void test_nat(void)
     nat_send(&nat, &first, (const uint8_t *)"hello?", 6);
     Sleep(100);
     nat_update(&nat);
-    server = open_server(port, &port);
+    server = open_server(false, port, &port);
     nat_send(&nat, &first, (const uint8_t *)"back", 4);
     expect(server, "back", &again);
     CHECK(again.sin_port, from_a.sin_port);

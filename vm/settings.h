@@ -21,6 +21,7 @@ typedef struct {
     size_t size;
 } SettingsFile;
 
+// It has to start with zeros.
 typedef struct {
     SettingsFile files[SETTINGS_MAX_FILES];
     int file_count;
@@ -29,7 +30,6 @@ typedef struct {
     size_t position; // the next byte in it
 } Settings;
 
-void settings_init(Settings *settings);
 void settings_destroy(Settings *settings);
 
 // Adds a file with a copy of these bytes. Returns false if there's no room.

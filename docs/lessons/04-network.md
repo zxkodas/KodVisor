@@ -6,7 +6,7 @@ Linux can now talk to another computer. That computer is our own program.
 
 Until now, the guest talked to devices through ports, with two special instructions. The network card is different: it has a **memory address**, `0xD0000000`, where there is no RAM. This is called MMIO.
 
-The guest uses a normal instruction, and WHP stops because that memory doesn't exist. But WHP only says which address. It doesn't say which register holds the value, and many instructions can use memory. Windows includes an **emulator** that reads the instruction and does its work. It asks us for the value. See `use_memory` in [hypervisor.c](../../vm/hypervisor.c).
+The guest uses a normal instruction, and WHP stops because that memory doesn't exist. But WHP only says which address. It doesn't say which register holds the value, and many instructions can use memory. Windows includes an **emulator** that reads the instruction and does its work. It asks us for the value. See `use_memory` in [hypervisor_emulator.c](../../vm/hypervisor_emulator.c).
 
 ## Lists instead of registers
 

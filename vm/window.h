@@ -26,7 +26,8 @@ typedef struct {
 // These functions are called from the window's thread: "draw" many times per second, and it
 // returns false if nothing changed. "press" is called for each key, and returns false if there
 // was no room for it. See keyboard_chip.h for the numbers of the keys. "close" is called when
-// the user closes the window, which stays open until window_destroy. The struct is big, so don't keep it on the stack.
+// the user closes the window, which stays open until window_destroy. The struct is big, so don't
+// keep it on the stack.
 bool window_create(Window *window, void *context, bool (*draw)(void *context, VgaPicture *picture),
                    bool (*press)(void *context, uint16_t key, bool is_down),
                    void (*close)(void *context));

@@ -14,7 +14,6 @@ void test_bios(void)
 {
     static Settings settings;
     uint8_t bytes[4 + 2 * SETTINGS_ENTRY_SIZE];
-    settings_init(&settings);
 
     read_file(&settings, 0, bytes, 5);
     CHECK(memcmp(bytes, "QEMU\0", 5), 0); // zeros follow the end

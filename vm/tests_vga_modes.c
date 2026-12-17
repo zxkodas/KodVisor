@@ -187,6 +187,14 @@ void test_vga_modes(void)
     vga_draw(&vga, 0, &picture);
     set(SWITCH, 0);
     CHECK(vga_draw(&vga, 0, &picture), true);
+    // The colors stay, but text only uses the lowest 6 bits of each one.
+    start_mode(640, 480, 8, 0x21);
+    set_color(0, 0, 0xFF, 0);
+    set(SWITCH, 0);
+    vga_write(&vga, 0x3C0, 0x20); // turns the screen on
+    CHECK(vga_draw(&vga, 0, &picture), true);
+    CHECK(pixel_at(0, 0), 0x00FF00);
+
     start_mode(1024, 768, 32, 1);
     vga_init(&vga, text, pixels);
     CHECK(vga_has_pixels(&vga), false);
