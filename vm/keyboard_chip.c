@@ -6,9 +6,11 @@
 #define STATUS_HAS_OUTPUT 0x01
 #define STATUS_TESTED 0x04   // the same bit as in the settings
 #define STATUS_UNLOCKED 0x10 // old PCs had a lock with a real key for the keyboard
+#define STATUS_FROM_MOUSE 0x20
 
 // The bits of the settings.
 #define CONFIG_CALL 0x01         // interrupt when a byte comes
+#define CONFIG_MOUSE_CALL 0x02   // the same, for a byte from the mouse
 #define CONFIG_TESTED 0x04       // the PC has tested its parts
 #define CONFIG_KEYBOARD_OFF 0x10 // the keyboard has to wait
 #define CONFIG_MOUSE_OFF 0x20
@@ -62,6 +64,7 @@ void keyboard_chip_init(KeyboardChip *chip)
     *chip = (KeyboardChip){
         .config = CONFIG_CALL | CONFIG_TESTED | CONFIG_TRANSLATE, .scanning = true
     };
+    mouse_init(&chip->mouse);
 }
 
 static void answer(KeyboardChip *chip, uint8_t value)
@@ -131,10 +134,11 @@ static void write_to_keyboard(KeyboardChip *chip, uint8_t value)
 
 static void write_config(KeyboardChip *chip, uint8_t value)
 {
-    bool called = chip->config & CONFIG_CALL;
+    uint8_t call = chip->from_mouse ? CONFIG_MOUSE_CALL : CONFIG_CALL;
+    bool called = chip->config & call;
     chip->config = value;
     // The byte that is already there calls too, now that the guest wants to hear about it.
-    if (!called && (value & CONFIG_CALL) && chip->has_output) chip->must_call = true;
+    if (!called && (value & call) && chip->has_output) chip->must_call = true;
 }
 
 static void write_command(KeyboardChip *chip, uint8_t value)
@@ -144,7 +148,7 @@ static void write_command(KeyboardChip *chip, uint8_t value)
     case READ_CONFIG: answer(chip, chip->config); break;
     case MOUSE_OFF: chip->config |= CONFIG_MOUSE_OFF; break;
     case MOUSE_ON: chip->config &= ~CONFIG_MOUSE_OFF; break;
-    case TEST_MOUSE_CABLE: answer(chip, 0x01); break; // broken: there is no mouse yet
+    case TEST_MOUSE_CABLE: answer(chip, 0x00); break; // passed
     case TEST_CHIP:
         chip->config |= CONFIG_TESTED;
         answer(chip, 0x55); // passed
@@ -174,13 +178,15 @@ static void write_data(KeyboardChip *chip, uint8_t value)
     case WRITE_WIRES:
         if (!(value & WIRE_RUN)) chip->restart = true;
         break;
-    case SAY_AS_KEYBOARD:
-    case SAY_AS_MOUSE: // without a mark that says "mouse", so guests know that we have none
-        answer(chip, value);
+    case SAY_AS_KEYBOARD: answer(chip, value); break;
+    // Guests use this to test the mouse's cable: the byte comes back with the mark "mouse".
+    case SAY_AS_MOUSE:
+        chip->echo = value;
+        chip->has_echo = true;
         break;
     case SEND_TO_MOUSE:
-        // Nobody is there to answer, so the chip does it. KolibriOS waits for it.
-        answer(chip, NOT_UNDERSTOOD);
+        chip->config &= ~CONFIG_MOUSE_OFF; // as with the keyboard, talking to it turns it on
+        mouse_write(&chip->mouse, value);
         break;
     default: write_to_keyboard(chip, value); break;
     }
@@ -195,8 +201,10 @@ void keyboard_chip_write(KeyboardChip *chip, uint16_t port, uint8_t value)
 uint8_t keyboard_chip_read(KeyboardChip *chip, uint16_t port)
 {
     if (port == KEYBOARD_COMMAND_PORT) {
-        return STATUS_UNLOCKED | (chip->config & STATUS_TESTED)
-             | (chip->has_output ? STATUS_HAS_OUTPUT : 0);
+        uint8_t status = STATUS_UNLOCKED | (chip->config & STATUS_TESTED);
+        if (chip->has_output) status |= STATUS_HAS_OUTPUT;
+        if (chip->has_output && chip->from_mouse) status |= STATUS_FROM_MOUSE;
+        return status;
     }
     // Reading again gives the same byte, until the next one comes.
     chip->has_output = false;
@@ -237,19 +245,30 @@ static uint8_t take_first(uint8_t *bytes, int *count)
     return first;
 }
 
-bool keyboard_chip_update(KeyboardChip *chip, bool takes_keys)
+ChipCall keyboard_chip_update(KeyboardChip *chip, bool takes_input)
 {
     if (!chip->has_output) {
+        chip->from_mouse = false;
         if (chip->answer_count) {
             chip->output = take_first(chip->answers, &chip->answer_count);
             chip->has_output = true;
-        } else if (chip->key_count && takes_keys && !(chip->config & CONFIG_KEYBOARD_OFF)) {
+        } else if (chip->has_echo) { // it comes from the chip, so the guest can't stop it
+            chip->output = chip->echo;
+            chip->has_echo = false;
+            chip->has_output = true;
+            chip->from_mouse = true;
+        } else if (chip->key_count && takes_input && !(chip->config & CONFIG_KEYBOARD_OFF)) {
             chip->output = take_first(chip->keys, &chip->key_count);
             chip->has_output = true;
+        } else if (takes_input && !(chip->config & CONFIG_MOUSE_OFF)
+                   && mouse_take(&chip->mouse, &chip->output)) {
+            chip->has_output = true;
+            chip->from_mouse = true;
         }
-        if (chip->has_output) chip->must_call = chip->config & CONFIG_CALL;
+        uint8_t call = chip->from_mouse ? CONFIG_MOUSE_CALL : CONFIG_CALL;
+        if (chip->has_output) chip->must_call = chip->config & call;
     }
-    bool call = chip->must_call;
+    if (!chip->must_call) return CHIP_CALLS_NOBODY;
     chip->must_call = false;
-    return call;
+    return chip->from_mouse ? CHIP_CALLS_MOUSE : CHIP_CALLS_KEYBOARD;
 }

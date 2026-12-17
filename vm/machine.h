@@ -68,6 +68,9 @@ bool machine_draw(Machine *machine, VgaPicture *picture);
 // keyboard_chip_press.
 bool machine_press(Machine *machine, uint16_t key, bool is_down);
 
+// The window's mouse moves, or a button changes. Any thread can call it. See mouse_move.
+void machine_move_mouse(Machine *machine, int x, int y, int wheel, uint8_t buttons);
+
 // Ends machine_run, even if the guest is stuck. Any thread can call it.
 void machine_close(Machine *machine);
 

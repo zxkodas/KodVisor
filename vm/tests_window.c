@@ -1,5 +1,5 @@
-// Checks which keys our window gives. Then it starts a real BIOS with a screen, opens its menu
-// with a key, and reads its text from the window.
+// Checks which keys and mouse moves our window gives. Then it starts a real BIOS with a screen,
+// opens its menu with a key, and reads its text from the window.
 //
 // Windows can have several desktops, and only one is visible. This test makes another one, so
 // no window appears while you work.
@@ -37,13 +37,37 @@ static void do_nothing(void *context)
     (void)context;
 }
 
+static void move_nowhere(void *context, int x, int y, int wheel, uint8_t buttons)
+{
+    (void)context, (void)x, (void)y, (void)wheel, (void)buttons;
+}
+
+static bool press_nothing(void *context, uint16_t key, bool is_down)
+{
+    (void)context, (void)key, (void)is_down;
+    return true;
+}
+
+typedef struct {
+    int x, y, wheel, buttons;
+} Move;
+
+static Move moves[16]; // what the window told the guest's mouse
+static volatile LONG move_count;
+
+static void move_mouse(void *context, int x, int y, int wheel, uint8_t buttons)
+{
+    (void)context;
+    if (move_count < ARRAYSIZE(moves)) moves[move_count++] = (Move){x, y, wheel, buttons};
+}
+
 #define UP 0x80000000
 
 static void test_keys(void)
 {
     static Window window;
     all_sent = CreateEventW(NULL, TRUE, FALSE, NULL); // TRUE: stays on once it's set
-    bool opened = window_create(&window, NULL, draw, press, do_nothing);
+    bool opened = window_create(&window, NULL, draw, press, move_nowhere, do_nothing);
     CHECK(opened, true);
     if (!opened) return;
     HWND handle = window.handle;
@@ -80,6 +104,58 @@ static void test_keys(void)
 
     window_destroy(&window);
     CloseHandle(all_sent);
+}
+
+static void wait_for_moves(int count)
+{
+    ULONGLONG start = GetTickCount64();
+    while (move_count < count && GetTickCount64() - start < PATIENCE) Sleep(10);
+    Sleep(50); // in case there are too many
+    CHECK(move_count, count);
+}
+
+// The guest only gets the mouse after a click, and it gets the steps between two places.
+static void test_clicks(void)
+{
+    static Window window;
+    bool opened = window_create(&window, NULL, draw, press_nothing, move_mouse, do_nothing);
+    CHECK(opened, true);
+    if (!opened) return;
+    HWND handle = window.handle;
+    fake_mouse(handle, WM_MOUSEMOVE, 100, 100, 0);
+    fake_mouse(handle, WM_LBUTTONDOWN, 100, 100, MK_LBUTTON); // this click isn't for the guest
+    fake_mouse(handle, WM_LBUTTONUP, 100, 100, 0);
+    fake_mouse(handle, WM_MOUSEMOVE, 110, 95, 0);
+    wait_for_moves(1);
+    wchar_t title[64];
+    GetWindowTextW(handle, title, ARRAYSIZE(title));
+    CHECK(wcscmp(title, L"KodVisor - Ctrl+Alt frees the mouse"), 0);
+
+    fake_mouse(handle, WM_RBUTTONDOWN, 110, 95, MK_RBUTTON);
+    fake_mouse(handle, WM_MOUSEMOVE, 100, 100, MK_RBUTTON);
+    // Half a step of the wheel, two times. Its "x" and "y" are a place on the screen.
+    PostMessageW(handle, WM_MOUSEWHEEL, MAKEWPARAM(MK_RBUTTON, WHEEL_DELTA / 2), MAKELPARAM(5, 5));
+    PostMessageW(handle, WM_MOUSEWHEEL, MAKEWPARAM(MK_RBUTTON, WHEEL_DELTA / 2), MAKELPARAM(5, 5));
+    // Ctrl+Alt gives the mouse back to Windows. The guest is told that the button came up.
+    fake_key(handle, VK_CONTROL, 0x1D, false, true);
+    fake_key(handle, VK_MENU, 0x38, false, true);
+    fake_key(handle, VK_MENU, 0x38, false, false);
+    fake_key(handle, VK_CONTROL, 0x1D, false, false);
+    fake_mouse(handle, WM_MOUSEMOVE, 0, 0, 0);
+    const Move expected[] = {
+        {10, -5, 0, 0}, {0, 0, 0, MOUSE_RIGHT}, {-10, 5, 0, MOUSE_RIGHT}, {0, 0, 1, MOUSE_RIGHT},
+        {0, 0, 0, 0}
+    };
+    wait_for_moves(ARRAYSIZE(expected));
+    for (int i = 0; i < ARRAYSIZE(expected) && i < move_count; i++) {
+        CHECK(moves[i].x, expected[i].x);
+        CHECK(moves[i].y, expected[i].y);
+        CHECK(moves[i].wheel, expected[i].wheel);
+        CHECK(moves[i].buttons, expected[i].buttons);
+    }
+    GetWindowTextW(handle, title, ARRAYSIZE(title));
+    CHECK(wcscmp(title, L"KodVisor"), 0);
+    window_destroy(&window);
 }
 
 // --- The BIOS ---
@@ -123,6 +199,7 @@ int main(int argc, char **argv)
     if (!screen_prepare(argv[3])) return 1;
 
     test_keys();
+    test_clicks();
     char options[1024];
     snprintf(options, sizeof(options), "--screen \"%s\" --bios \"%s\"", argv[3], argv[2]);
     PROCESS_INFORMATION process;

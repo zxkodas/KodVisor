@@ -26,10 +26,10 @@
   - [x] **4.4 A hard disk.** `vm/disk.c` is an IDE disk, and `vm/disk_file.c` keeps it in a file of this PC. FreeDOS starts, and `dir` works. Try it with `build\vm.exe --disk pc\FD14LITE.img --screen pc\vgabios.bin --bios pc\bios-256k.bin`. It opens the FreeDOS installer: choose English, and then "No - Return to DOS". `vm/tests_disk.c` tests the disk alone. `vm/tests_dos.c` writes files in FreeDOS, closes the VM, starts it again and uses them. `vm/tests_screen.c` has what the tests with a window share.
   - [x] **4.5 Your own FreeDOS.** `vm.exe --new-disk file.img 500` makes an empty disk, and `--disk` works twice. The guest can restart the PC, and with a BIOS the clock shows local time. FreeDOS was installed on an empty disk, and starts alone from it. The lesson shows how: `docs/lessons/08-disks.md`. `vm/tests_dos.c` prepares an empty disk, restarts twice from inside and closes the VM, and both disks keep their files. `test.ps1` restarts a tiny BIOS of our own.
   - [x] **4.6 Graphics.** `vm/vga_modes.c` has the high-resolution modes, up to 1280 x 1024, and `--floppy` adds a floppy disk that the BIOS keeps in memory. KolibriOS shows its desktop, and the keyboard works there. Try it with `build\vm.exe --floppy pc\kolibri.img --screen pc\vgabios.bin --bios pc\bios-256k.bin`. The Windows key opens its menu. `vm/tests_vga_modes.c` tests the modes alone. `vm/tests_kolibri.c` checks the desktop's size and colors, restarts from inside and checks again.
-  - [ ] **4.7 The mouse.** A PS/2 mouse, which is part of the keyboard chip. The user uses KolibriOS. Test: fake movements and clicks arrive, and a click opens the menu.
-  - Lessons: after 4.1, 4.5 and 4.7. Left for stage 5: PCI, CD drives and the older graphics modes.
+  - [x] **4.7 The mouse.** `vm/mouse.c` is a PS/2 mouse with a wheel, behind the keyboard chip (IRQ 12). A click in the window gives the mouse to the guest, and Ctrl+Alt gives it back. Try it in KolibriOS. `vm/tests_mouse.c` tests the mouse alone, `vm/tests_window.c` the window's clicks and moves, and `vm/tests_kolibri.c` opens the menu with a click. The lesson is `docs/lessons/09-mouse.md`.
+  - Left for stage 5: PCI, CD drives and the older graphics modes.
 
-**Next:** step 4.7. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** the user tries the mouse in KolibriOS, and then stage 4 is done. Stage 5 starts with a plan. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -39,7 +39,7 @@
 | 1 | LC-3 virtual machine | Own programs, 2048, Rogue | The user can play 2048 | Done |
 | 2 | First real hypervisor | KodasOS, a small OS we write | It prints, reads the keyboard and keeps time | Done |
 | 3 | Hardware for Linux, network | Linux with BusyBox, Alpine's kernel | Commands and `ssh` work in a Linux shell | Built, the user has to try it |
-| 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | Both work, the mouse is missing |
+| 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | Built, the user has to try the mouse |
 | 5 | More complete PC hardware | ReactOS, Windows 2000 or XP | Windows installs and reaches the desktop | |
 | 6 | The app: VM list, settings, UEFI | Alpine, Debian, Debian with a desktop | Debian is installed using only the app | |
 | 7 | Modern Windows | Windows 10, Windows 11 as a bonus | Windows 10 installs and is usable | |
@@ -68,7 +68,11 @@
 - The keyboard chip always gives the old scan codes ("set 1"), even if the guest turns the translation off. Windows gives us those, and guests normally use them.
 - A key waits until the guest has finished its interrupt for the previous one. Otherwise a DOS program that reads a key and then lets the BIOS read it again would lose the next one.
 - All the window's keys go to the guest, also Alt+F4. The X closes the VM. Windows keeps Ctrl+Alt+Del and Alt+Tab. When the user goes to another window, the guest is told that all keys came up.
-- The mouse (4.7) needs: an answer 0 to command 0xA9, the mark for mouse bytes (bit 5 of the status) also for command 0xD3, command 0xD4, and IRQ 12. Now the chip says that it has no mouse, and answers 0xFE to command 0xD4. KolibriOS doesn't ask with 0xA9. It sends a reset (0xFF) with 0xD4, and without an answer it waits for more than a minute.
+- KolibriOS doesn't ask the chip with 0xA9 whether there is a mouse. It sends a reset (0xFF) with 0xD4, and without an answer it waits for more than a minute.
+- **The mouse is relative**: it only says how far it went, and the guest draws its own cursor. So the guest gets the mouse after a click, as in VirtualBox: Windows' cursor is hidden and stays in the window, and jumps back to the middle near the border. Ctrl+Alt, or another window, gives it back. Only the active window takes the cursor, so the tests on their hidden desktop never take the user's.
+- The window reads the mouse from normal Windows messages, so the tests can fake them like keys. Windows makes those faster when the mouse moves fast, and the guest may do it again. If that feels wrong, Windows' "raw input" gives the mouse's own steps, but tests can't fake it.
+- The mouse makes a packet only when the guest has read the previous one, so a slow guest gets bigger steps. Its bytes wait, like keys, while the guest is busy with IRQ 1 or 12. A byte from command 0xD3 comes even if the guest turned the mouse off, because the chip says it.
+- Only the wheel of Microsoft's IntelliMouse (ID 3), not the 5 buttons of ID 4. There's no remote mode (0xF0) and no wrap mode (0xEE): no guest asked for them.
 - With a screen, the addresses 0xA0000 to 0xB7FFF aren't RAM, so the graphics card notices when the guest writes the font. The text, from 0xB8000, stays normal RAM. So nobody tells us when it changes, and the window compares it 30 times per second. That costs almost nothing.
 - `vgabios.bin` stops if nobody answers at the ports 0x1CE and 0x1CF, which are for high resolutions. They're those of Bochs and QEMU. The card has 16 MiB for pixels, and the biggest mode is 1280 x 1024, because the window has no bigger picture. With its title, that one is a bit too high for a screen of 1920 x 1080.
 - In the high-resolution modes, the guest writes pixels without us noticing. So the window compares all of them, 30 times per second. With KolibriOS at 1024 x 768, the idle VM uses about 5% of a CPU thread. WHP can say which memory changed (`WHvQueryGpaRangeDirtyBitmap`), if that ever costs too much.

@@ -32,6 +32,14 @@ bool machine_press(Machine *machine, uint16_t key, bool is_down)
     return has_room;
 }
 
+void machine_move_mouse(Machine *machine, int x, int y, int wheel, uint8_t buttons)
+{
+    bus_lock(machine);
+    mouse_move(&machine->keyboard.mouse, x, y, wheel, buttons);
+    bus_unlock(machine);
+    machine_wake(machine);
+}
+
 // The two ends of the network cable.
 static void guest_sent(void *context, const uint8_t *packet, size_t size)
 {
@@ -147,14 +155,20 @@ static void update_serial(Machine *machine)
 static void update_keyboard(Machine *machine)
 {
     // A key waits until the guest is done with the previous one. DOS programs often read a key
-    // and then let the BIOS read the same one again, and real keys never come that fast.
-    bool takes_keys = !pic_is_in_service(&machine->pic, IRQ_KEYBOARD);
+    // and then let the BIOS read the same one again, and real keys never come that fast. The
+    // mouse's bytes wait in the same way, because they come through the same port.
+    bool takes_input = !pic_is_in_service(&machine->pic, IRQ_KEYBOARD)
+                    && !pic_is_in_service(&machine->pic, IRQ_MOUSE);
     bus_lock(machine);
-    bool call = keyboard_chip_update(&machine->keyboard, takes_keys);
-    bool has_output = machine->keyboard.has_output;
+    ChipCall call = keyboard_chip_update(&machine->keyboard, takes_input);
+    bool has_key = machine->keyboard.has_output && !machine->keyboard.from_mouse;
+    bool has_mouse_byte = machine->keyboard.has_output && machine->keyboard.from_mouse;
     bus_unlock(machine);
-    if (call) pic_raise(&machine->pic, IRQ_KEYBOARD);
-    else if (!has_output) pic_cancel(&machine->pic, IRQ_KEYBOARD); // it found the byte alone
+    // A call for a byte that the guest found alone isn't needed anymore.
+    if (call == CHIP_CALLS_KEYBOARD) pic_raise(&machine->pic, IRQ_KEYBOARD);
+    else if (!has_key) pic_cancel(&machine->pic, IRQ_KEYBOARD);
+    if (call == CHIP_CALLS_MOUSE) pic_raise(&machine->pic, IRQ_MOUSE);
+    else if (!has_mouse_byte) pic_cancel(&machine->pic, IRQ_MOUSE);
 }
 
 static void update_disks(Machine *machine)

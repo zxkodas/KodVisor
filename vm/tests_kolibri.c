@@ -1,6 +1,6 @@
 // Starts KolibriOS from a floppy disk and looks at its desktop: the size, and the colors at some
-// places. Then it restarts the PC from inside, with the keyboard. That has to bring back the text
-// mode, and then the desktop.
+// places. It opens the menu with a click of the mouse. Then it restarts the PC from inside, with
+// the keyboard. That has to bring back the text mode, and then the desktop.
 #include "tests.h"
 #include "tests_screen.h"
 
@@ -94,6 +94,31 @@ static bool restart(HWND window)
     return true;
 }
 
+// Moves the mouse far to the bottom left, where the guest's cursor stops in the corner. From
+// there, it goes a bit to the right and up, onto the menu's button, and clicks. The menu opens,
+// and the second click closes it again.
+static bool click_menu(HWND window)
+{
+    fake_mouse(window, WM_LBUTTONDOWN, 0, 0, MK_LBUTTON); // the guest gets the mouse
+    fake_mouse(window, WM_LBUTTONUP, 0, 0, 0);
+    // The places are only for counting steps, so they can be outside the window.
+    for (int i = 1; i <= 40; i++) fake_mouse(window, WM_MOUSEMOVE, -30 * i, 30 * i, 0);
+    Sleep(500); // so the last move comes in a packet of its own
+    int x = -1200 + 10, y = 1200 - 10;
+    fake_mouse(window, WM_MOUSEMOVE, x, y, 0);
+    Sleep(200);
+    screen_read(window);
+    uint32_t desktop = pixel_at(180, 726); // what is there while the menu is closed
+    for (int i = 0; i < 2; i++) {
+        uint32_t entry = i == 0 ? CHOSEN_ENTRY : desktop; // the menu is open, and then closed
+        fake_mouse(window, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+        Sleep(100);
+        fake_mouse(window, WM_LBUTTONUP, x, y, 0);
+        if (!wait_for_color(window, 180, 726, entry)) return false;
+    }
+    return true;
+}
+
 static void use_kolibri(HWND window, HANDLE vm)
 {
     if (!check_desktop(window)) return;
@@ -106,7 +131,8 @@ static void use_kolibri(HWND window, HANDLE vm)
     if (used > 400) printf("It used %llu ms of CPU in 2 seconds\n", used);
     CHECK(used <= 400, true);
 
-    if (!restart(window) || !wait_for_size(window, SCREEN_WIDTH, SCREEN_HEIGHT)) return;
+    if (!click_menu(window) || !restart(window)) return;
+    if (!wait_for_size(window, SCREEN_WIDTH, SCREEN_HEIGHT)) return;
     screen_expect(window, "Press ESC for boot menu.");
     check_desktop(window);
 }
@@ -127,6 +153,6 @@ int main(int argc, char **argv)
         screen_end_vm(window, &process);
     }
     if (failures) return 1;
-    printf("ok      KolibriOS shows its desktop, also after a restart: %d checks\n", checks);
+    printf("ok      KolibriOS shows its desktop, takes a click and restarts: %d checks\n", checks);
     return 0;
 }

@@ -45,6 +45,10 @@ bool screen_expect(HWND window, const char *expected);
 // What Windows does when a key goes down or comes up. "number" is its scan code.
 void fake_key(HWND window, WPARAM key, uint32_t number, bool is_extended, bool is_down);
 
+// What Windows does when the mouse moves or a button changes. "x" and "y" are a place in the
+// window. "buttons" are those that are down now: MK_LBUTTON and so on.
+void fake_mouse(HWND window, UINT message, int x, int y, WPARAM buttons);
+
 // Presses the keys for this text, on an American keyboard.
 void fake_text(HWND window, const char *text);
 

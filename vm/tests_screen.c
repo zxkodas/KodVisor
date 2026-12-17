@@ -179,3 +179,8 @@ void fake_text(HWND window, const char *text)
         Sleep(20); // a BIOS only remembers 15 keys that nobody has read yet
     }
 }
+
+void fake_mouse(HWND window, UINT message, int x, int y, WPARAM buttons)
+{
+    PostMessageW(window, message, buttons, MAKELPARAM(x, y));
+}

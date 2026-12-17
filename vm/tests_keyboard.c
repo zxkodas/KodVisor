@@ -46,22 +46,23 @@ static void test_calls(void)
     keyboard_chip_init(&chip);
     keyboard_chip_press(&chip, 0x1E, true);
     keyboard_chip_press(&chip, 0x1E, false);
-    CHECK(keyboard_chip_update(&chip, false), false); // the guest isn't done with another key
-    CHECK(keyboard_chip_update(&chip, true), true);
-    CHECK(keyboard_chip_update(&chip, true), false); // only once for each byte
+    // The guest isn't done with another key yet.
+    CHECK(keyboard_chip_update(&chip, false), CHIP_CALLS_NOBODY);
+    CHECK(keyboard_chip_update(&chip, true), CHIP_CALLS_KEYBOARD);
+    CHECK(keyboard_chip_update(&chip, true), CHIP_CALLS_NOBODY); // only once for each byte
     CHECK(keyboard_chip_read(&chip, KEYBOARD_DATA_PORT), 0x1E);
     CHECK(keyboard_chip_read(&chip, KEYBOARD_DATA_PORT), 0x1E); // the same again
-    CHECK(keyboard_chip_update(&chip, true), true);
+    CHECK(keyboard_chip_update(&chip, true), CHIP_CALLS_KEYBOARD);
 
     // Without interrupts, the byte waits. It calls when the guest turns them on.
     keyboard_chip_read(&chip, KEYBOARD_DATA_PORT);
     command(&chip, 0x60);
     send(&chip, 0x44);
     keyboard_chip_press(&chip, 0x30, true);
-    CHECK(keyboard_chip_update(&chip, true), false);
+    CHECK(keyboard_chip_update(&chip, true), CHIP_CALLS_NOBODY);
     command(&chip, 0x60);
     send(&chip, 0x45);
-    CHECK(keyboard_chip_update(&chip, true), true);
+    CHECK(keyboard_chip_update(&chip, true), CHIP_CALLS_KEYBOARD);
     CHECK(next_byte(&chip), 0x30);
 
     // While the keyboard is off, keys wait, but the chip still answers.
@@ -82,12 +83,6 @@ static void test_commands(void)
     CHECK(next_byte(&chip), 0x55);
     command(&chip, 0xAB);
     CHECK(next_byte(&chip), 0x00);
-    command(&chip, 0xA9); // the mouse: there is none
-    CHECK(next_byte(&chip) != 0, true);
-    command(&chip, 0xD4); // a command for it. The chip says that nobody understood
-    send(&chip, 0xFF);
-    CHECK(next_byte(&chip), 0xFE);
-    CHECK(next_byte(&chip), NOTHING);
     command(&chip, 0xD2);
     send(&chip, 0x77);
     CHECK(next_byte(&chip), 0x77);

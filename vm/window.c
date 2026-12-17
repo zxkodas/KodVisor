@@ -1,6 +1,8 @@
 #include "window.h"
 
+#include <stdlib.h>
 #include <windows.h>
+#include <windowsx.h> // GET_X_LPARAM
 #pragma comment(lib, "user32.lib") // tells the linker where the functions for windows are
 #pragma comment(lib, "gdi32.lib")  // and the ones that draw
 
@@ -8,10 +10,23 @@
 #define TIMER 1
 #define TIME_BETWEEN_PICTURES 33 // milliseconds. That's 30 pictures per second
 #define MESSAGE_END WM_APP       // our own message, from window_destroy
+#define TITLE L"KodVisor"
+#define TITLE_WITH_MOUSE L"KodVisor - Ctrl+Alt frees the mouse"
 
 // About a key, in the "lparam" of its message.
 #define EXTENDED (1u << 24)
 #define RELEASED (1u << 31)
+#define CONTROL_KEY 0x1D // scan codes, on the left and on the right
+#define ALT_KEY 0x38
+
+// Keeps the cursor inside the window's picture.
+static void clip(Window *window)
+{
+    RECT inside;
+    GetClientRect(window->handle, &inside);
+    MapWindowPoints(window->handle, NULL, (POINT *)&inside, 2); // to a place on the screen
+    ClipCursor(&inside);
+}
 
 // Makes the window as big as the picture, plus its border and title.
 static void fit(Window *window)
@@ -30,6 +45,7 @@ static void fit(Window *window)
     int left = min(place.left, free.right - width), top = min(place.top, free.bottom - height);
     SetWindowPos(window->handle, NULL, max(left, free.left), max(top, free.top), width, height,
                  SWP_NOZORDER | SWP_NOACTIVATE);
+    if (window->holds_cursor) clip(window);
 }
 
 // Asks for a new picture. If it's different, Windows will ask us to paint it.
@@ -55,6 +71,82 @@ static void paint(Window *window)
     SetDIBitsToDevice(screen, 0, 0, picture->width, picture->height, 0, 0, 0, picture->height,
                       picture->pixels, &format, DIB_RGB_COLORS);
     EndPaint(window->handle, &paint);
+}
+
+// Our guests know nothing about Windows' cursor. They only hear "the mouse went 5 steps to the
+// left", and draw their own cursor. So the guest gets the mouse, as in VirtualBox: Windows' cursor
+// disappears and stays in the window, until the user presses Ctrl+Alt.
+static void take_mouse(Window *window, int x, int y)
+{
+    window->has_mouse = true;
+    window->last_x = x;
+    window->last_y = y;
+    window->wheel = 0;
+    window->buttons = 0;
+    SetWindowTextW(window->handle, TITLE_WITH_MOUSE);
+    // Only the active window may do this. The windows of the tests never are, because nobody
+    // sees them, and they must not take the user's cursor.
+    if (GetForegroundWindow() == window->handle) {
+        window->holds_cursor = true;
+        clip(window);
+    }
+}
+
+static void free_mouse(Window *window)
+{
+    if (!window->has_mouse) return;
+    // A button that is down now would stay down in the guest.
+    if (window->buttons) window->move_mouse(window->context, 0, 0, 0, 0);
+    window->buttons = 0;
+    window->has_mouse = false;
+    if (window->holds_cursor) ClipCursor(NULL);
+    window->holds_cursor = false;
+    SetWindowTextW(window->handle, TITLE);
+}
+
+// The hidden cursor can't leave the window. So when it comes near the border, it jumps back to
+// the middle, and the user can go on in the same direction.
+static void go_to_middle(Window *window, int x, int y)
+{
+    RECT inside;
+    GetClientRect(window->handle, &inside);
+    POINT middle = {inside.right / 2, inside.bottom / 2};
+    if (abs(x - middle.x) < inside.right / 4 && abs(y - middle.y) < inside.bottom / 4) return;
+    window->last_x = middle.x;
+    window->last_y = middle.y;
+    ClientToScreen(window->handle, &middle);
+    // Windows tells us about the jump like about any other move. That one is 0 steps away.
+    SetCursorPos(middle.x, middle.y);
+}
+
+static void use_mouse(Window *window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam); // where the cursor is, in the window
+    if (!window->has_mouse) {
+        if (message == WM_LBUTTONDOWN) take_mouse(window, x, y); // the guest doesn't see this click
+        return;
+    }
+    int steps = 0;
+    if (message == WM_MOUSEWHEEL) {
+        x = window->last_x; // here, "lparam" is a place on the screen, and the cursor didn't move
+        y = window->last_y;
+        // Some mice have a wheel without steps. Windows then gives a part of a step each time.
+        window->wheel += GET_WHEEL_DELTA_WPARAM(wparam);
+        steps = window->wheel / WHEEL_DELTA;
+        window->wheel -= steps * WHEEL_DELTA;
+    }
+    // Every message about the mouse says which buttons are down now.
+    uint8_t buttons = (wparam & MK_LBUTTON ? MOUSE_LEFT : 0)
+                    | (wparam & MK_RBUTTON ? MOUSE_RIGHT : 0)
+                    | (wparam & MK_MBUTTON ? MOUSE_MIDDLE : 0);
+    int moved_x = x - window->last_x, moved_y = y - window->last_y;
+    window->last_x = x;
+    window->last_y = y;
+    if (moved_x || moved_y || steps || buttons != window->buttons) {
+        window->move_mouse(window->context, moved_x, moved_y, steps, buttons);
+        window->buttons = buttons;
+    }
+    if (window->holds_cursor) go_to_middle(window, x, y);
 }
 
 // AltGr is the right Alt key of many languages. Windows reports a Ctrl key before it, which
@@ -92,6 +184,12 @@ static void use_key(Window *window, WPARAM key, LPARAM details)
     if (number == 0) return; // not from a keyboard
     if (is_down) {
         if (!is_from_alt_gr(window, key, details)) press(window, is_extended, number, true);
+        // The guest gets Ctrl+Alt too. Few guests do anything with only those two keys.
+        bool (*held)[128] = window->held;
+        bool control = held[0][CONTROL_KEY] || held[1][CONTROL_KEY];
+        if (control && (held[0][ALT_KEY] || held[1][ALT_KEY])) {
+            free_mouse(window);
+        }
         return;
     }
     // Windows only tells us when Print Screen comes up.
@@ -129,8 +227,20 @@ static LRESULT CALLBACK handle_message(HWND handle, UINT message, WPARAM wparam,
         // All of them are for the guest. Even Alt+F4, which would normally close the window.
         use_key(window, wparam, lparam);
         return 0;
+    case WM_MOUSEMOVE: case WM_MOUSEWHEEL:
+    case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_RBUTTONDOWN: case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN: case WM_MBUTTONUP:
+        use_mouse(window, message, wparam, lparam);
+        return 0;
+    case WM_SETCURSOR: // the cursor is over the window, and Windows asks which one to show
+        if (window->holds_cursor && LOWORD(lparam) == HTCLIENT) {
+            SetCursor(NULL); // none: the guest draws its own
+            return TRUE;
+        }
+        return DefWindowProcW(handle, message, wparam, lparam);
     case WM_KILLFOCUS:
         release_keys(window);
+        free_mouse(window);
         return 0;
     case WM_CLOSE: // the user wants to close it. The VM ends first, and then calls us
         window->close(window->context);
@@ -158,7 +268,7 @@ static void open_window(Window *window)
         .hCursor = LoadCursorA(NULL, IDC_ARROW), .hIcon = icon
     };
     RegisterClassW(&kind);
-    HWND handle = CreateWindowExW(0, WINDOW_CLASS, L"KodVisor", STYLE, CW_USEDEFAULT, CW_USEDEFAULT,
+    HWND handle = CreateWindowExW(0, WINDOW_CLASS, TITLE, STYLE, CW_USEDEFAULT, CW_USEDEFAULT,
                                   CW_USEDEFAULT, CW_USEDEFAULT, NULL, NULL, program, NULL);
     if (!handle) return;
     if (!SetTimer(handle, TIMER, TIME_BETWEEN_PICTURES, NULL)) {
@@ -185,11 +295,13 @@ static DWORD WINAPI run_thread(void *parameter)
 
 bool window_create(Window *window, void *context, bool (*draw)(void *context, VgaPicture *picture),
                    bool (*press)(void *context, uint16_t key, bool is_down),
+                   void (*move_mouse)(void *context, int x, int y, int wheel, uint8_t buttons),
                    void (*close)(void *context))
 {
     window->context = context;
     window->draw = draw;
     window->press = press;
+    window->move_mouse = move_mouse;
     window->close = close;
     window->ready = CreateEventW(NULL, FALSE, FALSE, NULL);
     if (!window->ready) return false;

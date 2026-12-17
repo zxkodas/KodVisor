@@ -67,6 +67,11 @@ static bool press(void *context, uint16_t key, bool is_down)
     return machine_press(context, key, is_down);
 }
 
+static void move_mouse(void *context, int x, int y, int wheel, uint8_t buttons)
+{
+    machine_move_mouse(context, x, y, wheel, buttons);
+}
+
 // Linux changes colors and moves the cursor with codes between the text. The console only
 // obeys them if we ask. Returns the old setting, or 0 if there is no console or it can't.
 static DWORD console_use_codes(void)
@@ -155,7 +160,7 @@ static bool add_screen(Machine *machine, Window *window, const char *path, const
         printf("Can't use %s: %s\n", path, problem);
         return false;
     }
-    if (!window_create(window, machine, draw, press, close_wanted)) {
+    if (!window_create(window, machine, draw, press, move_mouse, close_wanted)) {
         printf("Can't open a window\n");
         return false;
     }
