@@ -46,13 +46,13 @@ Computers only use numbers. **DNS** servers know the number of each name. When t
 .\build\vm.exe .\linux\vmlinuz-virt .\build\initramfs.cpio
 ```
 
-| Type this | To see |
-|---|---|
-| `nslookup example.com` | The addresses of a name. The long ones with `:` are IPv6, the newer kind |
-| `cat /etc/resolv.conf` | Who Linux asks for names. DHCP wrote it |
-| `ip route` | The line `default`: everything that isn't in 10.0.2 goes to the gateway |
-| `udhcpc -i eth0 -q` | The DHCP conversation |
-| `ntpd -d -n -q -p pool.ntp.org` | A clock on the internet, asked with UDP. It corrects the guest's clock |
+| Type this                       | To see                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------ |
+| `nslookup example.com`          | The addresses of a name. The long ones with `:` are IPv6, the newer kind |
+| `cat /etc/resolv.conf`          | Who Linux asks for names. DHCP wrote it                                  |
+| `ip route`                      | The line `default`: everything that isn't in 10.0.2 goes to the gateway  |
+| `udhcpc -i eth0 -q`             | The DHCP conversation                                                    |
+| `ntpd -d -n -q -p pool.ntp.org` | A clock on the internet, asked with UDP. It corrects the guest's clock   |
 
 Then change something: in `network.h`, the last two digits of `GUEST_IP` are the 15 of 10.0.2.15, in hexadecimal. Write `0x0A000214`, run `.\build.ps1`, and look at `ip addr`. The guest takes the new address, and nothing inside Linux changed. Put it back afterwards, because the tests expect 15.
 
