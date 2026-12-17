@@ -105,6 +105,8 @@ int main(void)
     test_devices();
     test_network();
     test_internet();
+    test_tcp();
+    test_nat_tcp();
     test_boot();
     test_linux();
 

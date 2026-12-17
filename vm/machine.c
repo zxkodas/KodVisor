@@ -37,10 +37,10 @@ static void guest_sent(void *context, const uint8_t *packet, size_t size)
     network_handle(&machine->network, packet, size);
 }
 
-static void send_to_guest(void *context, const uint8_t *packet, size_t size)
+static bool send_to_guest(void *context, const uint8_t *packet, size_t size)
 {
     Machine *machine = context;
-    netcard_receive(&machine->card, packet, size);
+    return netcard_receive(&machine->card, packet, size);
 }
 
 // And the way from the gateway to the world.
@@ -79,7 +79,7 @@ bool machine_create(Machine *machine, size_t memory_size,
         snprintf(machine->hv.error, sizeof(machine->hv.error), "starting the alarm failed");
         return false;
     }
-    if (!nat_create(&machine->nat, machine, world_calls, world_answered)) {
+    if (!nat_create(&machine->nat, &machine->network.tcp, machine, world_calls, world_answered)) {
         snprintf(machine->hv.error, sizeof(machine->hv.error), "starting the network failed");
         return false;
     }
@@ -88,6 +88,7 @@ bool machine_create(Machine *machine, size_t memory_size,
 
 void machine_destroy(Machine *machine)
 {
+    network_destroy(&machine->network); // its connections have sockets of the NAT
     // In this order, because the threads of each one use the next one.
     nat_destroy(&machine->nat);
     alarm_destroy(&machine->alarm);
@@ -194,11 +195,14 @@ static void update_timer(Machine *machine)
 
 static void set_alarm(Machine *machine)
 {
+    uint64_t next = machine->network.tcp.next_time; // both use the same "never"
     // If the guest isn't listening, or still has a tick to take, then a new one
     // couldn't do anything.
-    if (pic_is_masked(&machine->pic, IRQ_TIMER) || pic_is_waiting(&machine->pic, IRQ_TIMER)) return;
-    uint64_t next_tick = pit_next_tick(&machine->pit);
-    if (next_tick != PIT_NEVER) alarm_set(&machine->alarm, next_tick);
+    if (!pic_is_masked(&machine->pic, IRQ_TIMER) && !pic_is_waiting(&machine->pic, IRQ_TIMER)) {
+        uint64_t next_tick = pit_next_tick(&machine->pit);
+        if (next_tick < next) next = next_tick;
+    }
+    if (next != PIT_NEVER) alarm_set(&machine->alarm, next);
 }
 
 MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
@@ -212,6 +216,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
         if (machine->close) return MACHINE_CLOSED;
         update_serial(machine);
         nat_update(&machine->nat);
+        tcp_update(&machine->network.tcp, alarm_now()); // after the NAT, which gives it data
         if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);
         if (pic_has_interrupt(&machine->pic)) {
             if (last->can_interrupt) {

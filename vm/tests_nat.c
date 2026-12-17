@@ -18,12 +18,13 @@ static uint8_t world[1600];
 static size_t world_size;
 static int world_count;
 
-static void keep_packet(void *context, const uint8_t *packet, size_t size)
+static bool keep_packet(void *context, const uint8_t *packet, size_t size)
 {
     (void)context;
     memcpy(sent, packet, size);
     sent_size = size;
     sent_count++;
+    return true;
 }
 
 static void keep_data(void *context, const Conversation *who, const uint8_t *data, size_t size)
@@ -272,9 +273,9 @@ static void reply(SOCKET server, const char *text, const struct sockaddr_in *to)
 
 static void test_nat(void)
 {
-    world_count = 0;
+    start_network();
     woken = CreateEventW(NULL, FALSE, FALSE, NULL);
-    CHECK(nat_create(&nat, NULL, wake, keep_data), true);
+    CHECK(nat_create(&nat, &network.tcp, NULL, wake, keep_data), true);
     uint16_t port, other_port;
     SOCKET server = open_server(0, &port);
     SOCKET stranger = open_server(0, &other_port);

@@ -1,4 +1,4 @@
-# Downloads the Linux files that stage 3 uses into the linux folder, about 28 MB.
+# Downloads the Linux files that stage 3 uses into the linux folder, about 29 MB.
 # They come from Alpine, a small Linux. Files that are already there are kept.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # the progress bar makes downloads much slower
@@ -38,6 +38,16 @@ $files = @(
     @{ Name = 'ncurses-terminfo-base-6.6_p20261114-r0.apk'
        From = "$alpine/main/x86_64/ncurses-terminfo-base-6.6_p20261114-r0.apk"
        Hash = '6649525D0AB6E6E0654B7A91B06295E72B97E79CD9B875280680F6FC6A687F4B' }
+    # ssh: a shell on another computer, through the network. It needs the other two.
+    @{ Name = 'openssh-client-default-10.6_p2-r0.apk'
+       From = "$alpine/main/x86_64/openssh-client-default-10.6_p2-r0.apk"
+       Hash = '63034E35C3486502B58C7355B5E4FBAC11EA55E91A81758233ED9ABF8666C295' }
+    @{ Name = 'openssh-client-common-10.6_p2-r0.apk'
+       From = "$alpine/main/x86_64/openssh-client-common-10.6_p2-r0.apk"
+       Hash = '82D66F008E5317C0BFDEB9EA53444E479CD07E7A84B9DAC3C681DDA95B8BFE92' }
+    @{ Name = 'libedit-20260512.3.1-r0.apk'
+       From = "$alpine/main/x86_64/libedit-20260512.3.1-r0.apk"
+       Hash = 'CD33045F0CFE152DB2A32CA01E3EBBA5416110586B5DA48FEB743B58558CC417' }
 )
 
 New-Item -ItemType Directory -Force $folder | Out-Null

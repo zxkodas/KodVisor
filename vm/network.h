@@ -7,6 +7,9 @@
 #ifndef NETWORK_H
 #define NETWORK_H
 
+#include "tcp.h"
+
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,34 +22,31 @@
 
 #define DNS_PORT 53
 
-// Many programs share one IP, so each one also has a number, its port. (It has nothing to do
-// with the ports of devices.) These three say which program in the guest talks to whom.
-typedef struct {
-    uint16_t guest_port;
-    uint16_t port;
-    uint32_t ip;
-} Conversation;
-
 typedef struct {
     void *context; // passed to the two functions
-    // A packet for the guest's card.
-    void (*to_guest)(void *context, const uint8_t *packet, size_t size);
-    // Data that has to leave the PC. If the IP is GATEWAY_IP, it's a question about a name,
-    // for the DNS server.
+    // A packet for the guest's card. Returns false if the card has no room for it.
+    bool (*to_guest)(void *context, const uint8_t *packet, size_t size);
+    // Data that has to leave the PC with UDP. If the IP is GATEWAY_IP, it's a question
+    // about a name, for the DNS server.
     void (*to_world)(void *context, const Conversation *who, const uint8_t *data, size_t size);
     uint8_t guest_mac[6]; // learned from what the guest sends
+    // A server of this PC that the guest may use, at this port of GATEWAY_IP. 0 means none.
+    uint16_t shared_port;
+    Tcp tcp;
 } Network;
 
+// The Network must stay where it is in memory.
 void network_init(Network *network, void *context,
-                  void (*to_guest)(void *context, const uint8_t *packet, size_t size),
+                  bool (*to_guest)(void *context, const uint8_t *packet, size_t size),
                   void (*to_world)(void *context, const Conversation *who,
                                    const uint8_t *data, size_t size));
+void network_destroy(Network *network);
 
 // The guest sent this packet. If the gateway itself answers, to_guest is called before this
 // returns.
 void network_handle(Network *network, const uint8_t *packet, size_t size);
 
-// An answer from the world, for the guest. If it doesn't fit in one packet, it's lost.
+// An answer from the world with UDP, for the guest. If it doesn't fit in one packet, it's lost.
 void network_receive(Network *network, const Conversation *who, const uint8_t *data, size_t size);
 
 // Adds up the bytes in a special way. Packets carry the result, to notice damage on the way.

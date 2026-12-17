@@ -170,9 +170,17 @@ static int run(Machine *machine, const HvStart *start)
 
 int main(int argc, char **argv)
 {
+    int shared_port = 0;
+    if (argc > 2 && strcmp(argv[1], "--share-port") == 0) {
+        shared_port = atoi(argv[2]);
+        if (shared_port < 1 || shared_port > 65535) argc = 0; // show the help
+        argc -= 2;
+        argv += 2;
+    }
     if (argc != 2 && argc != 3) {
-        printf("Usage: vm guest.bin\n"
-               "       vm linux-kernel [initramfs]\n"
+        printf("Usage: vm [options] guest.bin\n"
+               "       vm [options] linux-kernel [initramfs]\n"
+               "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
                "Ctrl+Alt+C closes the VM.\n");
         return 2;
     }
@@ -193,6 +201,7 @@ int main(int argc, char **argv)
         printf("Can't create the VM: %s\n", machine.hv.error);
     } else if (load_guest(&machine, argv[1], &guest, &initramfs, &start)) {
         if (keyboard_create(&keyboard, &machine, key_pressed, close_wanted)) {
+            machine.network.shared_port = (uint16_t)shared_port;
             exit_code = run(&machine, &start);
         } else {
             printf("Can't use the keyboard\n");

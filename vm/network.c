@@ -5,6 +5,7 @@
 //     IP (20 bytes)      which computer it goes to, and what is inside
 //       ICMP             "are you there?", what ping sends
 //       UDP (8 bytes)    which program it goes to, and its data
+//       TCP (20 bytes)   the same for a connection. tcp.c takes care of it
 #include "network.h"
 #include "dhcp.h"
 #include "packet.h"
@@ -47,6 +48,7 @@ static const uint8_t GATEWAY_MAC[6] = {0x02, 0, 0, 0, 0, 0x02};
 #define IP_TO 16
 #define IP_HEADER 20
 #define PROTOCOL_ICMP 1
+#define PROTOCOL_TCP 6
 #define PROTOCOL_UDP 17
 
 // ICMP, counted from the end of the IP header
@@ -63,12 +65,24 @@ static const uint8_t GATEWAY_MAC[6] = {0x02, 0, 0, 0, 0, 0x02};
 #define UDP_CHECKSUM 6
 #define UDP_HEADER 8
 
+// TCP. We only need to know where its checksum is
+#define TCP_CHECKSUM 16
+#define TCP_HEADER 20
+
+static bool send_tcp(void *context, const Conversation *who, uint8_t *segment, size_t size);
+
 void network_init(Network *network, void *context,
-                  void (*to_guest)(void *context, const uint8_t *packet, size_t size),
+                  bool (*to_guest)(void *context, const uint8_t *packet, size_t size),
                   void (*to_world)(void *context, const Conversation *who,
                                    const uint8_t *data, size_t size))
 {
     *network = (Network){.context = context, .to_guest = to_guest, .to_world = to_world};
+    tcp_init(&network->tcp, network, send_tcp);
+}
+
+void network_destroy(Network *network)
+{
+    tcp_destroy(&network->tcp);
 }
 
 static uint16_t checksum_from(uint32_t sum, const uint8_t *bytes, size_t size)
@@ -84,20 +98,20 @@ uint16_t network_checksum(const uint8_t *bytes, size_t size)
     return checksum_from(0, bytes, size);
 }
 
-// UDP also counts some of the IP header: the two IPs, which are right before it, and the
-// protocol and the size.
-static uint16_t udp_checksum(const uint8_t *ip, size_t udp_size)
+// UDP and TCP also count some of the IP header: the two IPs, which are right before them, and
+// the protocol and the size.
+static uint16_t content_checksum(const uint8_t *ip, uint8_t protocol, size_t size)
 {
-    return checksum_from((uint32_t)(PROTOCOL_UDP + udp_size), ip + IP_FROM, 8 + udp_size);
+    return checksum_from((uint32_t)(protocol + size), ip + IP_FROM, 8 + size);
 }
 
-// Writes the outer envelope and sends the packet.
-static void send_packet(Network *network, uint8_t *packet, uint16_t kind, size_t content_size)
+// Writes the outer envelope and sends the packet. Returns false if it was lost.
+static bool send_packet(Network *network, uint8_t *packet, uint16_t kind, size_t content_size)
 {
     memcpy(packet + TO_MAC, network->guest_mac, 6);
     memcpy(packet + FROM_MAC, GATEWAY_MAC, 6);
     write16(packet + CONTENT_KIND, kind);
-    network->to_guest(network->context, packet, CONTENT + content_size);
+    return network->to_guest(network->context, packet, CONTENT + content_size);
 }
 
 static void write_ip_header(uint8_t *ip, uint8_t protocol, uint32_t from, uint32_t to,
@@ -128,9 +142,23 @@ static void send_udp(Network *network, uint32_t from, uint16_t from_port,
     write16(udp + UDP_SIZE, (uint16_t)udp_size);
     write16(udp + UDP_CHECKSUM, 0); // it doesn't count itself
     if (size) memcpy(udp + UDP_HEADER, data, size);
-    uint16_t sum = udp_checksum(ip, udp_size);
+    uint16_t sum = content_checksum(ip, PROTOCOL_UDP, udp_size);
     write16(udp + UDP_CHECKSUM, sum ? sum : 0xFFFF); // 0 would mean "I didn't calculate it"
     send_packet(network, packet, KIND_IP, IP_HEADER + udp_size);
+}
+
+// tcp.c calls this for each packet that it sends to the guest.
+static bool send_tcp(void *context, const Conversation *who, uint8_t *segment, size_t size)
+{
+    uint8_t packet[MAX_PACKET];
+    if (CONTENT + IP_HEADER + size > MAX_PACKET) return false;
+    uint8_t *ip = packet + CONTENT;
+    uint8_t *tcp = ip + IP_HEADER;
+    write_ip_header(ip, PROTOCOL_TCP, who->ip, GUEST_IP, IP_HEADER + size);
+    memcpy(tcp, segment, size);
+    write16(tcp + TCP_CHECKSUM, 0); // it doesn't count itself
+    write16(tcp + TCP_CHECKSUM, content_checksum(ip, PROTOCOL_TCP, size));
+    return send_packet(context, packet, KIND_IP, IP_HEADER + size);
 }
 
 void network_receive(Network *network, const Conversation *who, const uint8_t *data, size_t size)
@@ -192,7 +220,7 @@ static void handle_udp(Network *network, const uint8_t *ip, size_t ip_size)
     if (ip_size < IP_HEADER + UDP_HEADER) return;
     size_t udp_size = read16(udp + UDP_SIZE);
     if (udp_size < UDP_HEADER || udp_size > ip_size - IP_HEADER) return;
-    if (read16(udp + UDP_CHECKSUM) != 0 && udp_checksum(ip, udp_size) != 0) return; // damaged
+    if (read16(udp + UDP_CHECKSUM) != 0 && content_checksum(ip, PROTOCOL_UDP, udp_size) != 0) return; // damaged
 
     const uint8_t *data = udp + UDP_HEADER;
     size_t size = udp_size - UDP_HEADER;
@@ -215,6 +243,21 @@ static void handle_udp(Network *network, const uint8_t *ip, size_t ip_size)
     }
 }
 
+static void handle_tcp(Network *network, const uint8_t *ip, size_t ip_size)
+{
+    const uint8_t *tcp = ip + IP_HEADER;
+    size_t size = ip_size - IP_HEADER;
+    if (size < TCP_HEADER || content_checksum(ip, PROTOCOL_TCP, size) != 0) return; // damaged
+    if (read32(ip + IP_FROM) != GUEST_IP) return;
+    // The ports are in the same place as in UDP.
+    Conversation who = {.guest_port = read16(tcp + UDP_FROM), .port = read16(tcp + UDP_TO),
+                        .ip = read32(ip + IP_TO)};
+    // Long answers about names don't fit in UDP, so the guest asks again with TCP.
+    bool is_ours = who.ip == GATEWAY_IP
+                && (who.port == DNS_PORT || (who.port && who.port == network->shared_port));
+    tcp_handle(&network->tcp, &who, tcp, size, is_ours || is_outside(who.ip));
+}
+
 static void handle_ip(Network *network, const uint8_t *packet, size_t size)
 {
     const uint8_t *ip = packet + CONTENT;
@@ -226,6 +269,7 @@ static void handle_ip(Network *network, const uint8_t *packet, size_t size)
     if (read16(ip + IP_PIECE) & 0x3FFF) return;       // only a piece
 
     if (ip[IP_PROTOCOL] == PROTOCOL_UDP) handle_udp(network, ip, ip_size);
+    if (ip[IP_PROTOCOL] == PROTOCOL_TCP) handle_tcp(network, ip, ip_size);
     if (ip[IP_PROTOCOL] == PROTOCOL_ICMP && read32(ip + IP_TO) == GATEWAY_IP) {
         handle_ping(network, ip, ip_size);
     }

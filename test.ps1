@@ -178,6 +178,41 @@ $big.Close()
 Test-Guest 'too big file' "$build\big.bin" "$build\big.bin is too big for the guest's memory" 2
 Remove-Item "$build\big.bin"
 
+# Plays a web server: waits for one request and answers it. Returns what the guest sent after
+# the header of its request.
+function Receive-Request($listener, [byte[]]$answer) {
+    $accepting = $listener.AcceptTcpClientAsync()
+    if (-not $accepting.Wait(10000)) { throw "The guest didn't connect" }
+    $client = $accepting.Result
+    try {
+        $client.ReceiveTimeout = $client.SendTimeout = 10000
+        $stream = $client.GetStream()
+        $buffer = New-Object byte[] 65536
+        $request = New-Object IO.MemoryStream
+        $size = -1 # of the whole request. We know it after the header
+        while ($size -lt 0 -or $request.Length -lt $size) {
+            $count = $stream.Read($buffer, 0, $buffer.Length)
+            if ($count -eq 0) { throw 'The guest closed the connection too early' }
+            $request.Write($buffer, 0, $count)
+            if ($size -ge 0) { continue }
+            $text = [Text.Encoding]::ASCII.GetString($request.ToArray())
+            $headerSize = $text.IndexOf("`r`n`r`n") + 4
+            if ($headerSize -lt 4) { continue }
+            $size = $headerSize
+            if ($text -match 'Content-Length: (\d+)') { $size += [int]$Matches[1] }
+        }
+        $header = "HTTP/1.1 200 OK`r`nContent-Length: $($answer.Length)`r`nConnection: close`r`n`r`n"
+        $stream.Write([Text.Encoding]::ASCII.GetBytes($header), 0, $header.Length)
+        $stream.Write($answer, 0, $answer.Length)
+        return , $request.ToArray()[$headerSize..($size - 1)]
+    } finally { $client.Close() }
+}
+
+function Get-Hash([byte[]]$bytes) {
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    return -join ($hasher.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })
+}
+
 $kernel = Join-Path $PSScriptRoot 'linux\vmlinuz-virt'
 $initramfs = "$build\initramfs.cpio"
 if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
@@ -193,7 +228,11 @@ if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
     }
 
     $prompt = 'vm:~# '
-    Test-Steps 'a Linux shell works' @($kernel, $initramfs) {
+    # A web server on this PC, which only this PC can reach. Port 0 means any free one.
+    $listener = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    Test-Steps 'a Linux shell works' @('--share-port', $port, $kernel, $initramfs) {
         Wait-Text $prompt
         # Each answer starts after a line end. Otherwise we would find it in what we typed.
         Send-Text "echo Hello from `$((60 + 4)) bits`r"
@@ -262,6 +301,31 @@ if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
         Wait-Text '100% packet loss'
         Wait-Text $prompt
 
+        # TCP: 20 MB of random bytes to the guest, and then 5 MB of text back. wget sends a file
+        # only up to its first 0, so the bytes become text with base64.
+        $bytes = New-Object byte[] 20MB
+        (New-Object Random 1).NextBytes($bytes)
+        $start = $guest.Clock.Elapsed.TotalSeconds
+        Send-Text "wget -q -O /tmp/big http://10.0.2.2:$port/ && sha256sum /tmp/big`r"
+        $null = Receive-Request $listener $bytes
+        Wait-Text "`n$(Get-Hash $bytes)  /tmp/big`n"
+        Wait-Text $prompt
+        $seconds = $guest.Clock.Elapsed.TotalSeconds - $start
+        if ($seconds -gt 5) { throw "TCP is too slow: 20 MB took $seconds seconds" }
+        Send-Text "head -c 3750000 /tmp/big | base64 -w 0 > /tmp/part; wget -q -O - --post-file /tmp/part http://10.0.2.2:$port/`r"
+        $received = Receive-Request $listener ([Text.Encoding]::ASCII.GetBytes("thanks`n"))
+        Wait-Text "`nthanks`n"
+        Wait-Text $prompt
+        $expected = [Convert]::ToBase64String($bytes, 0, 3750000)
+        if ([Text.Encoding]::ASCII.GetString($received) -ne $expected) { throw "The guest sent other bytes: $($received.Length) of them" }
+        # The port after it isn't shared. The guest must know at once, without waiting.
+        Send-Text "wget -T 5 http://10.0.2.2:$($port + 1)/`r"
+        Wait-Text 'Connection refused'
+        Wait-Text $prompt
+        Send-Text "ssh -V`r"
+        Wait-Text "`nOpenSSH_"
+        Wait-Text $prompt
+
         # Nobody types for 2 seconds, so the VM should use almost no CPU.
         $before = $guest.Process.TotalProcessorTime.TotalSeconds
         Start-Sleep 2
@@ -274,6 +338,7 @@ if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
         Wait-End 0
         if ($guest.Text.Contains("`nnot stopped")) { throw "Ctrl+C didn't stop everything" }
     }
+    $listener.Stop()
     Test-OneSecond 'time in Linux' 'before' 'after'
 
     # This guest is only "jump to yourself", so it's busy forever.

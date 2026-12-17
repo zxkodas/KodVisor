@@ -9,7 +9,7 @@
   - [x] **2.2 It keeps time.** The timer interrupts the guest 100 times per second (`vm/pit.c`, `vm/pic.c`). An idle guest uses no CPU. Late ticks arrive afterwards. `test.ps1` compares the guest with the real clock.
   - [x] **2.3 It reads the keyboard.** A prompt with the commands `help`, `echo`, `time`, `wait`, `test` and `exit`. Ctrl+C closes the VM. The lesson is `docs/lessons/02-hypervisor.md`.
 
-- [ ] **Stage 3:** Linux in our VM. The shell works, and the guest can find the address of a name.
+- [ ] **Stage 3:** Linux in our VM. Everything is built. It's done when the user has tried `ssh` and `apk add`.
   - [x] **3.1 Linux says its first words.** `tools/get-linux.ps1` downloads the kernel, and `vm/linux.c` loads it. Try it with `build\vm.exe linux\vmlinuz-virt`. It already starts completely and stops because it has no disk.
   - [x] **3.2 Linux starts without complaints.** It knows the date (`vm/rtc.c`) and the CPU's speed, finds a 16550A serial port, and restarts after `Unable to mount root fs`. `vm/tests_devices.c` tests each device alone.
   - [x] **3.3 A shell you can use.** `tools/make-initramfs.ps1` packs the files. Arrows, Ctrl+C, colors, `vi` and `poweroff` work. Ctrl+Alt+C closes the VM, even if the guest is stuck. `vm/tests_console.c` tests the keys in a real console. The lesson is `docs/lessons/03-linux.md`.
@@ -17,9 +17,9 @@
   - [x] **3.4 Alpine with neofetch.** The initramfs is now Alpine's small system ("minirootfs"), bash, the original neofetch script and our `initramfs/` folder. `neofetch` takes less than a second.
   - [x] **3.5 A network card.** `vm/netcard.c` is a virtio card at a memory address, and `vm/network.c` is the other end of the cable: it answers ARP and `ping` as 10.0.2.2. The guest is 10.0.2.15. `vm/tests_network.c` tests both alone. The lesson is `docs/lessons/04-network.md`.
   - [x] **3.6 Addresses and names.** The guest gets its address by DHCP (`vm/dhcp.c`). Its UDP packets go to the internet through Windows sockets (`vm/nat.c`), and questions about names go to the DNS server that Windows uses. `vm/tests_nat.c` tests all three. The lesson is `docs/lessons/05-internet.md`.
-  - [ ] **3.7 Real connections.** TCP through the same NAT. It's the hardest one. Add an `ssh` client. Tests: `wget` from a small server in `test.ps1`. The user tries `ssh` and `apk add`. First remove the `no-network` line from `initramfs/init`.
+  - [x] **3.7 Real connections.** `vm/tcp.c` is TCP for the guest, and `vm/nat_tcp.c` connects it to Windows sockets. `wget`, `apk add` and `ssh` (OpenSSH) work. `--share-port` lets the guest use one port of this PC. `vm/tests_tcp.c` tests TCP alone, `vm/tests_nat_tcp.c` with a real server, and `test.ps1` moves 20 MB to the guest and 5 MB back. The lesson is `docs/lessons/06-tcp.md`.
 
-**Next:** step 3.7. The user tried step 3.3 with the real keyboard, and it works well.
+**Next:** the user tries `ssh` and `apk add`, as the lesson says. Then plan stage 4 for the user to approve.
 
 
 ## Stages
@@ -29,7 +29,7 @@
 | 0 | Setup and hypervisor check | - | We know whether this Windows can run a hypervisor | Done: it can |
 | 1 | LC-3 virtual machine | Own programs, 2048, Rogue | The user can play 2048 | Done |
 | 2 | First real hypervisor | KodasOS, a small OS we write | It prints, reads the keyboard and keeps time | Done |
-| 3 | Hardware for Linux, network | Linux with BusyBox, Alpine's kernel | Commands and `ssh` work in a Linux shell | |
+| 3 | Hardware for Linux, network | Linux with BusyBox, Alpine's kernel | Commands and `ssh` work in a Linux shell | Built, the user has to try it |
 | 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | |
 | 5 | More complete PC hardware | ReactOS, Windows 2000 or XP | Windows installs and reaches the desktop | |
 | 6 | The app: VM list, settings, UEFI | Alpine, Debian, Debian with a desktop | Debian is installed using only the app | |
@@ -56,15 +56,19 @@ None.
 - WHP doesn't tell the guest the CPU's speed either (`cpuid` 0x15 and 0x16 are 0). WHP's `ProcessorClockFrequency` knows it: 2592007152 Hz. Linux can't measure it with the PIT, probably because each question stops the VM and takes too long. So `hypervisor.c` answers `cpuid` 0x15 with that number.
 - For a device at a memory address, WHP doesn't say what the instruction does. `WinHvEmulation`, which is part of Windows, does the instruction's work. So we don't decode instructions ourselves.
 - The network card's driver comes from Alpine's `initramfs-virt` (10 MB), not from the package `linux-virt` (42 MB). It has `virtio_net`, `failover`, `net_failover` and `af_packet`.
-- The network card takes no packets while the guest has no free buffer: they're lost, as in a real network. TCP (step 3.7) has to send them again, or wait.
+- The network card takes no packets while the guest has no free buffer: they're lost, as in a real network. TCP sends them again, when the guest says something or after half a second.
 - NAT keeps 64 UDP conversations, and forgets the quietest one when it needs room. An answer of more than 1472 bytes is lost, because we don't join or split packets. Normal DNS answers are shorter.
-- The guest can reach the internet and the home network, but not 127.0.0.1 or other ports of 10.0.2.2. The test of step 3.7 needs a way to reach a server on this PC.
+- The guest can reach the internet and the home network, but not 127.0.0.1. Of 10.0.2.2 it can only use port 53 (names) and the one of `--share-port`.
+- The guest's TCP connection ends in our program, and Windows makes another one. Passing on the packets themselves would need a driver in Windows.
+- TCP keeps up to 64 connections, and refuses more. One that the guest left, but whose server never says goodbye, uses a place until the VM closes. If that becomes a problem, close the quiet ones after some time.
+- TCP has no window scaling, so at most 64 KB are on the way to or from the guest. That's enough, because the guest is so near.
+- Windows tries for 2 seconds before it says that a port of this PC is closed.
+- BusyBox's `wget --post-file` sends a file only up to its first 0 byte. A test that uploads needs text.
 - `ping` only works to 10.0.2.2. Other addresses don't answer.
 - `test.ps1` needs internet now. It asks for `dns.msftncsi.com`, which Windows uses to check its own connection, so its address never changes.
 - `vm-tests.exe` only starts from `test.ps1`, because that's where the path to AddressSanitizer is set.
 - If a VM is open, `build.ps1` can't replace `vm.exe`. Rename the open one instead of closing the user's VM.
 - Alpine's kernel has no `earlyprintk`. Use `earlycon` to see early messages.
-- Without a network, `apk` waits 10 seconds for it each time, and neofetch calls `apk`. So `initramfs/init` turns its network off.
 - neofetch comes from its author's GitHub, version 7.1.0. Alpine 3.25 only has `fastfetch`, which is similar.
 - The Linux files aren't in Git. `get-linux.ps1` checks their hashes. If Alpine deletes one, keep the copy in `linux/` or change the version.
 - The guest's clock stops while the PC is suspended, so it doesn't have to catch up with hours of ticks.

@@ -35,12 +35,13 @@ static uint64_t read_number(size_t address, size_t size)
     return value;
 }
 
-static void keep_packet(void *context, const uint8_t *packet, size_t size)
+static bool keep_packet(void *context, const uint8_t *packet, size_t size)
 {
     (void)context;
     memcpy(sent, packet, size);
     sent_size = size;
     sent_count++;
+    return true;
 }
 
 static void write_card(uint64_t offset, uint32_t value)

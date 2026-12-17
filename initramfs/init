@@ -17,10 +17,6 @@ ip link set eth0 up
 # 3 tries of 1 second.
 udhcpc -i eth0 -q -n -t 3 -T 1 > /dev/null 2>&1
 
-# apk installs programs from the internet with TCP, which our network doesn't have yet.
-# Without this, apk waits 10 seconds for it each time. neofetch uses apk to count the programs.
-echo no-network > /etc/apk/config
-
 dmesg -n 1 # from now on, only show very serious messages from Linux
 
 # "exec" replaces this script with init, which keeps number 1. init then reads

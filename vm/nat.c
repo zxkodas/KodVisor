@@ -1,3 +1,4 @@
+// The NAT itself, and UDP. The part for TCP is in nat_tcp.c.
 #include "nat.h"
 
 #include <winsock2.h> // must come before windows.h
@@ -23,11 +24,12 @@ static void CALLBACK something_arrived(void *context, BOOLEAN timed_out)
     nat->wake(nat->context);
 }
 
-bool nat_create(Nat *nat, void *context, void (*wake)(void *context),
+bool nat_create(Nat *nat, Tcp *tcp, void *context, void (*wake)(void *context),
                 void (*to_guest)(void *context, const Conversation *who,
                                  const uint8_t *data, size_t size))
 {
-    *nat = (Nat){.context = context, .wake = wake, .to_guest = to_guest};
+    *nat = (Nat){.tcp = tcp, .context = context, .wake = wake, .to_guest = to_guest};
+    tcp->close_socket = nat_close_socket;
     WSADATA facts;
     nat->started = WSAStartup(MAKEWORD(2, 2), &facts) == 0;
     if (!nat->started) return false;
@@ -65,9 +67,16 @@ static uint32_t dns_server(void)
     return ntohl(address.s_addr);
 }
 
+// The gateway is our program, so its address means nothing to Windows.
+uint32_t nat_real_ip(const Conversation *who)
+{
+    if (who->ip != GATEWAY_IP) return who->ip;
+    return who->port == DNS_PORT ? dns_server() : INADDR_LOOPBACK; // 127.0.0.1, this PC
+}
+
 static bool open_socket(Nat *nat, const Conversation *who, SOCKET *result)
 {
-    uint32_t ip = who->ip == GATEWAY_IP ? dns_server() : who->ip;
+    uint32_t ip = nat_real_ip(who);
     if (!ip) return false;
     SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); // "DGRAM" means UDP
     if (s == INVALID_SOCKET) return false;
@@ -137,8 +146,9 @@ static void receive(Nat *nat, const NatEntry *entry)
 void nat_update(Nat *nat)
 {
     // Erase the note before reading. If something arrives in the middle, it's noted again.
-    if (!nat->arrived || !InterlockedExchange(&nat->arrived, 0)) return;
-    for (int i = 0; i < NAT_MAX; i++) {
+    bool arrived = nat->arrived && InterlockedExchange(&nat->arrived, 0);
+    for (int i = 0; arrived && i < NAT_MAX; i++) {
         if (nat->entries[i].open) receive(nat, &nat->entries[i]);
     }
+    nat_update_tcp(nat, arrived);
 }
