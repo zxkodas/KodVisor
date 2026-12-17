@@ -41,7 +41,6 @@ function Add-Text($path, $name, $mode) {
 # Alpine's files. Windows can't store Linux's links and permissions, so we don't unpack
 # them here. tar can copy from one archive to another, and it knows cpio.
 $packages = @(Get-ChildItem $Linux -Filter 'alpine-minirootfs-*.tar.gz') + @(Get-ChildItem $Linux -Filter '*.apk')
-$packages = $packages | Where-Object Name -notlike 'busybox-static*' # an older version of this used it
 $alpine = "$Out.alpine"
 # The files that start with a dot, such as .PKGINFO, only describe the package.
 & "$env:SystemRoot\System32\tar.exe" -cf $alpine --format newc --exclude '.[A-Z]*' --exclude '.p*-*' @($packages | ForEach-Object { '@' + $_.FullName })
