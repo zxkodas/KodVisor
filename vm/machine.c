@@ -2,8 +2,6 @@
 // needs something, do it, and run it again.
 #include "machine.h"
 
-#include "boot.h"
-
 #include <stdio.h>
 
 // Called from other threads. The guest stops, so the main loop can give it the tick
@@ -111,11 +109,10 @@ static void set_alarm(Machine *machine)
     if (machine->pit.next_tick != PIT_NEVER) alarm_set(&machine->alarm, machine->pit.next_tick);
 }
 
-MachineResult machine_run(Machine *machine, HvStop *last)
+MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
 {
     Hypervisor *hv = &machine->hv;
-    HvStart start = boot_prepare(hv->memory, hv->memory_size);
-    if (!hv_start_64bit(hv, &start)) return MACHINE_FAILED;
+    if (!hv_start_64bit(hv, start)) return MACHINE_FAILED;
 
     *last = (HvStop){0};
     bool halted = false;

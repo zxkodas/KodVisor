@@ -31,7 +31,9 @@ if ($LASTEXITCODE -ne 0) { $failed = $true }
 # Runs a guest and compares everything it printed. A guest that gets stuck would
 # never end by itself, so it has 10 seconds. "typed" is what the keyboard sends, all at
 # once. Also remembers when each line came.
-function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '') {
+# With "until", nothing is compared: the test passes as soon as a line has that text, and
+# the VM is closed.
+function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '', $until = '') {
     $info = New-Object Diagnostics.ProcessStartInfo "$build\vm.exe", "`"$file`""
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
@@ -53,6 +55,11 @@ function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '') {
         }
         if ($null -eq $next.Result) { break } # it ended
         $lines += $next.Result
+        if ($until -and $next.Result.Contains($until)) {
+            $process.Kill()
+            Write-Host "ok      $name"
+            return
+        }
         $script:lineTimes[$next.Result] = $clock.Elapsed.TotalSeconds
     }
     $process.WaitForExit()
@@ -118,6 +125,15 @@ $big.SetLength(63MB + 1)
 $big.Close()
 Test-Guest 'too big file' "$build\big.bin" "$build\big.bin is too big for the guest's memory" 2
 Remove-Item "$build\big.bin"
+
+$kernel = Join-Path $PSScriptRoot 'linux\vmlinuz-virt'
+if (Test-Path $kernel) {
+    # This error is the right result for now: Linux started, and it has no disk yet.
+    Test-Guest 'Linux starts' $kernel -until 'Unable to mount root fs'
+} else {
+    Write-Host 'FAILED  Linux is missing. Run tools\get-linux.ps1 to download it.'
+    $failed = $true
+}
 
 if ($failed) { Write-Host 'TESTS FAILED'; exit 1 }
 Write-Host 'ALL TESTS PASSED'

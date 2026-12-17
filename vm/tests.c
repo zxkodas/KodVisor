@@ -2,6 +2,7 @@
 // test.ps1 tests the complete VM.
 #include "boot.h"
 #include "devices.h"
+#include "linux.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -208,6 +209,64 @@ static void test_boot(void)
     CHECK(read64(memory, start.gdt + start.code_selector) >> 53 & 1, 1); // 64-bit code
 }
 
+static void write_number(uint8_t *to, uint64_t value, size_t size)
+{
+    memcpy(to, &value, size);
+}
+
+static void test_linux(void)
+{
+    static uint8_t memory[4 * BOOT_PAGE_SIZE];
+    static uint8_t kernel[3 * 512];
+    const uint8_t initramfs[] = "disk";
+    CHECK(linux_is_kernel(kernel, sizeof(kernel)), false);
+
+    // A fake kernel with 2 old blocks and 1 block of code.
+    memcpy(kernel + 0x202, "HdrS", 4);
+    kernel[0x1F1] = 1;    // old blocks, without the first one
+    kernel[0x201] = 0x62; // the header ends at 0x264
+    kernel[0x236] = 1;    // it can start in 64-bit mode
+    write_number(kernel + 0x206, 0x20F, 2);    // version
+    write_number(kernel + 0x238, 10, 4);       // longest command line
+    write_number(kernel + 0x258, 0x200000, 8); // where it wants to be
+    write_number(kernel + 0x260, 0x100000, 4); // the space it needs
+    kernel[1024] = 0x90;
+    CHECK(linux_is_kernel(kernel, sizeof(kernel)), true);
+    CHECK(linux_is_kernel(kernel, 0x210), false); // cut off
+
+    HvStart start = boot_prepare(memory, sizeof(memory));
+    CHECK(start.code_selector, 0x10); // Linux demands these two
+    CHECK(start.data_selector, 0x18);
+    CHECK(linux_load(memory, sizeof(memory), kernel, sizeof(kernel),
+                     initramfs, sizeof(initramfs), "options", &start) == NULL, true);
+    CHECK(start.entry, 0x200200);
+    CHECK(memory[0x200000], 0x90);
+
+    const uint8_t *facts = memory + start.argument;
+    CHECK(linux_is_kernel(facts, 0x1000), true); // the header was copied
+    CHECK(strcmp((char *)memory + (uint32_t)read64(facts, 0x228), "options"), 0);
+    CHECK((uint32_t)read64(facts, 0x218), 0x7FF000); // the last page
+    CHECK((uint32_t)read64(facts, 0x21C), sizeof(initramfs));
+    CHECK(memcmp(memory + 0x7FF000, initramfs, sizeof(initramfs)), 0);
+    CHECK(facts[0x1E8], 2); // two pieces of RAM, and the old PC area between them
+    CHECK(read64(facts, 0x2D0 + 8), 0x9FC00);
+    CHECK(read64(facts, 0x2E4), 0x100000);
+    CHECK(read64(facts, 0x2E4 + 8), 0x700000);
+
+    // What doesn't fit is refused, instead of written outside the memory.
+    CHECK(linux_load(memory, sizeof(memory), kernel, sizeof(kernel), NULL, 0,
+                     "too long options", &start) != NULL, true);
+    CHECK(linux_load(memory, sizeof(memory), kernel, sizeof(kernel), initramfs, 0x500001,
+                     "", &start) != NULL, true);
+    CHECK(linux_load(memory, sizeof(memory), kernel, 1024, NULL, 0, "", &start) != NULL, true);
+    write_number(kernel + 0x260, 0x600001, 4);
+    CHECK(linux_load(memory, sizeof(memory), kernel, sizeof(kernel), NULL, 0,
+                     "", &start) != NULL, true);
+    write_number(kernel + 0x258, UINT64_MAX, 8);
+    CHECK(linux_load(memory, sizeof(memory), kernel, sizeof(kernel), NULL, 0,
+                     "", &start) != NULL, true);
+}
+
 int main(void)
 {
     test_serial();
@@ -216,6 +275,7 @@ int main(void)
     test_second_pic();
     test_pit();
     test_boot();
+    test_linux();
 
     if (failures) {
         printf("FAILED  vm: %d of %d checks\n", failures, checks);

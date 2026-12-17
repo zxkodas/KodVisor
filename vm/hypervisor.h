@@ -21,6 +21,7 @@ typedef struct {
 typedef struct {
     uint64_t entry;       // the first instruction
     uint64_t stack;       // the stack grows down from here
+    uint64_t argument;    // goes in RSI, where Linux looks for facts about the PC
     uint64_t page_tables;
     uint64_t gdt;
     uint16_t gdt_size;    // in bytes

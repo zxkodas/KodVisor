@@ -35,17 +35,20 @@ HvStart boot_prepare(uint8_t *memory, size_t memory_size)
 
     // The GDT lists the kinds of memory a program may use. It mattered in 32-bit
     // days. Now the CPU only needs one entry for code and one for data.
-    write64(memory, GDT_ADDRESS + 0x00, 0); // the first entry must be empty
-    write64(memory, GDT_ADDRESS + 0x08, 0x00AF9B000000FFFF); // 64-bit code
-    write64(memory, GDT_ADDRESS + 0x10, 0x00CF93000000FFFF); // data
+    // The first entry must be empty. We skip the second too, because Linux wants code
+    // at 0x10 and data at 0x18.
+    write64(memory, GDT_ADDRESS + 0x00, 0);
+    write64(memory, GDT_ADDRESS + 0x08, 0);
+    write64(memory, GDT_ADDRESS + 0x10, 0x00AF9B000000FFFF); // 64-bit code
+    write64(memory, GDT_ADDRESS + 0x18, 0x00CF93000000FFFF); // data
 
     return (HvStart){
         .entry = BOOT_GUEST_ADDRESS,
         .stack = STACK_TOP,
         .page_tables = PAGE_MAP_ADDRESS,
         .gdt = GDT_ADDRESS,
-        .gdt_size = 0x18,
-        .code_selector = 0x08, // a selector is the position of an entry in the GDT
-        .data_selector = 0x10,
+        .gdt_size = 0x20,
+        .code_selector = 0x10, // a selector is the position of an entry in the GDT
+        .data_selector = 0x18,
     };
 }

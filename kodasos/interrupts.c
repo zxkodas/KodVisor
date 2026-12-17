@@ -10,7 +10,7 @@
 #define PIC_DONE 0x20
 
 #define FIRST_VECTOR 32 // the CPU keeps 0 to 31 for its own errors
-#define CODE_SELECTOR 8 // the code entry of the GDT. It must match vm/boot.c
+#define CODE_SELECTOR 0x10 // the code entry of the GDT. It must match vm/boot.c
 
 // The IDT is the table where the CPU looks up which function to run for each vector.
 // The address of the function is split into three, for historical reasons.

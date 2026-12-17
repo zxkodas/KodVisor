@@ -33,8 +33,8 @@ bool machine_create(Machine *machine, size_t memory_size,
 void machine_destroy(Machine *machine);
 void machine_wake(Machine *machine);
 
-// Runs the guest that was loaded at BOOT_GUEST_ADDRESS until it ends.
+// Runs the guest that is in memory until it ends. "start" says where it begins.
 // "last" says where and why it stopped.
-MachineResult machine_run(Machine *machine, HvStop *last);
+MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last);
 
 #endif

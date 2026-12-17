@@ -10,6 +10,13 @@
 #define CPU 0 // our VMs have one CPU, number 0
 #define INTERRUPTS_ENABLED 0x200 // a bit of RFLAGS, the register with the state of the CPU
 
+// The instruction cpuid tells a program what its CPU can do. Answer 1 is a list of yes
+// or no bits. Windows gives the guest good answers, except for these two.
+#define CPUID_ABILITIES 1
+#define ABILITY_LAPIC (1u << 9)    // in RDX: a newer interrupt controller. We don't have it
+#define ABILITY_IN_A_VM (1u << 31) // in RCX: "you are in a VM". Linux then leaves alone
+                                   // the parts of a CPU that a VM doesn't have
+
 // Each WHP function returns an HRESULT: a number that is negative on failure.
 // This remembers the first failure, so callers can write "return ok(...)".
 static bool ok(Hypervisor *hv, const char *step, HRESULT result)
@@ -39,6 +46,17 @@ bool hv_create(Hypervisor *hv, size_t memory_size)
     result = WHvSetPartitionProperty(hv->vm, WHvPartitionPropertyCodeProcessorCount,
                                      &cpu_count, sizeof(cpu_count));
     if (!ok(hv, "choosing the number of CPUs", result)) return false;
+
+    // Stop at cpuid, but only for the answer that we correct. See correct_abilities.
+    WHV_PARTITION_PROPERTY stops = {.ExtendedVmExits = {.X64CpuidExit = 1}};
+    result = WHvSetPartitionProperty(hv->vm, WHvPartitionPropertyCodeExtendedVmExits,
+                                     &stops, sizeof(stops));
+    if (!ok(hv, "asking to stop at cpuid", result)) return false;
+    const UINT32 answers[] = {CPUID_ABILITIES};
+    result = WHvSetPartitionProperty(hv->vm, WHvPartitionPropertyCodeCpuidExitList,
+                                     answers, sizeof(answers));
+    if (!ok(hv, "choosing when to stop at cpuid", result)) return false;
+
     if (!ok(hv, "setting up the VM", WHvSetupPartition(hv->vm))) return false;
 
     // The guest's RAM is normal memory of our program that the VM can also use.
@@ -81,7 +99,7 @@ bool hv_start_64bit(Hypervisor *hv, const HvStart *start)
         WHvX64RegisterFs, WHvX64RegisterGs, WHvX64RegisterSs,
         WHvX64RegisterTr, WHvX64RegisterGdtr,
         WHvX64RegisterCr3, WHvX64RegisterCr4, WHvX64RegisterEfer, WHvX64RegisterCr0,
-        WHvX64RegisterRip, WHvX64RegisterRsp, WHvX64RegisterRflags
+        WHvX64RegisterRip, WHvX64RegisterRsp, WHvX64RegisterRsi, WHvX64RegisterRflags
     };
     const WHV_REGISTER_VALUE values[] = {
         code, data, data,
@@ -91,7 +109,7 @@ bool hv_start_64bit(Hypervisor *hv, const HvStart *start)
         {.Reg64 = 0x620},      // big page tables, and SSE: the fast math C compilers use
         {.Reg64 = 0x500},      // 64-bit mode: requested and active
         {.Reg64 = 0x80010033}, // protected mode, page tables, and the math unit
-        {.Reg64 = start->entry}, {.Reg64 = start->stack},
+        {.Reg64 = start->entry}, {.Reg64 = start->stack}, {.Reg64 = start->argument},
         {.Reg64 = 2}           // bit 1 is always on. Interrupts start disabled
     };
     C_ASSERT(ARRAYSIZE(names) == ARRAYSIZE(values));
@@ -99,11 +117,33 @@ bool hv_start_64bit(Hypervisor *hv, const HvStart *start)
               WHvSetVirtualProcessorRegisters(hv->vm, CPU, names, ARRAYSIZE(names), values));
 }
 
+// Answers cpuid with what Windows would have said, except for the bits we correct.
+static bool correct_abilities(Hypervisor *hv, const WHV_RUN_VP_EXIT_CONTEXT *context)
+{
+    const WHV_X64_CPUID_ACCESS_CONTEXT *cpuid = &context->CpuidAccess;
+    const WHV_REGISTER_NAME names[] = {
+        WHvX64RegisterRip,
+        WHvX64RegisterRax, WHvX64RegisterRbx, WHvX64RegisterRcx, WHvX64RegisterRdx
+    };
+    const WHV_REGISTER_VALUE values[] = {
+        {.Reg64 = context->VpContext.Rip + context->VpContext.InstructionLength},
+        {.Reg64 = cpuid->DefaultResultRax}, {.Reg64 = cpuid->DefaultResultRbx},
+        {.Reg64 = cpuid->DefaultResultRcx | ABILITY_IN_A_VM},
+        {.Reg64 = cpuid->DefaultResultRdx & ~(UINT64)ABILITY_LAPIC}
+    };
+    return ok(hv, "answering cpuid",
+              WHvSetVirtualProcessorRegisters(hv->vm, CPU, names, ARRAYSIZE(names), values));
+}
+
 bool hv_run(Hypervisor *hv, HvStop *stop)
 {
     WHV_RUN_VP_EXIT_CONTEXT context = {0};
-    HRESULT result = WHvRunVirtualProcessor(hv->vm, CPU, &context, sizeof(context));
-    if (!ok(hv, "running the guest", result)) return false;
+    for (;;) {
+        HRESULT result = WHvRunVirtualProcessor(hv->vm, CPU, &context, sizeof(context));
+        if (!ok(hv, "running the guest", result)) return false;
+        if (context.ExitReason != WHvRunVpExitReasonX64Cpuid) break;
+        if (!correct_abilities(hv, &context)) return false; // nobody else needs to know
+    }
 
     *stop = (HvStop){
         .reason = HV_STOP_UNKNOWN,

@@ -2,11 +2,25 @@
 // it what you type.
 #include "boot.h"
 #include "keyboard.h"
+#include "linux.h"
 #include "machine.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
-#define MEMORY_SIZE (64 * 1024 * 1024) // 64 MiB
+#define SMALL_MEMORY (64 * 1024 * 1024)  // 64 MiB, plenty for KodasOS
+#define LINUX_MEMORY (256 * 1024 * 1024) // 256 MiB
+
+// Options for Linux:
+// console=ttyS0  use the first serial port as the screen and keyboard
+// earlycon=...   print there from the very start, before the normal driver is ready
+#define LINUX_OPTIONS "console=ttyS0 earlycon=uart8250,io,0x3f8"
+
+typedef struct {
+    uint8_t *bytes;
+    size_t size;
+} File;
 
 static void write_char(void *context, char c)
 {
@@ -24,23 +38,52 @@ static void key_pressed(void *context)
     machine_wake(context);
 }
 
-static bool load_file(Machine *machine, const char *path)
+// Reads a whole file into memory. Use free(file->bytes) afterwards.
+static bool read_file(const char *path, File *file)
 {
-    FILE *file = fopen(path, "rb");
-    if (!file) {
+    FILE *stream = fopen(path, "rb");
+    if (!stream) {
         printf("Can't open %s\n", path);
         return false;
     }
-    size_t space = machine->hv.memory_size - BOOT_GUEST_ADDRESS;
-    size_t size = fread(machine->hv.memory + BOOT_GUEST_ADDRESS, 1, space, file);
-    bool failed = ferror(file) != 0;
-    bool too_big = !failed && fgetc(file) != EOF;
-    fclose(file);
+    // The position of the end is the size.
+    long size = fseek(stream, 0, SEEK_END) == 0 ? ftell(stream) : -1;
+    rewind(stream);
+    if (size > 0) file->bytes = malloc(size);
+    if (file->bytes) file->size = fread(file->bytes, 1, size, stream);
+    fclose(stream);
 
-    if (failed) printf("Can't read %s\n", path);
-    else if (too_big) printf("%s is too big for the guest's memory\n", path);
-    else if (size == 0) printf("%s is empty\n", path);
-    return !failed && !too_big && size > 0;
+    if (size == 0) printf("%s is empty\n", path);
+    else if (size < 0 || file->size != (size_t)size) printf("Can't read %s\n", path);
+    else return true;
+    return false;
+}
+
+// Puts the guest in the VM's memory. "initramfs" is empty if there is none.
+static bool load_guest(Machine *machine, const char *path, const File *guest,
+                       const File *initramfs, HvStart *start)
+{
+    uint8_t *memory = machine->hv.memory;
+    size_t memory_size = machine->hv.memory_size;
+    *start = boot_prepare(memory, memory_size);
+
+    if (linux_is_kernel(guest->bytes, guest->size)) {
+        const char *problem = linux_load(memory, memory_size, guest->bytes, guest->size,
+                                         initramfs->bytes, initramfs->size,
+                                         LINUX_OPTIONS, start);
+        if (problem) printf("Can't start %s: %s\n", path, problem);
+        return !problem;
+    }
+    if (initramfs->size) {
+        printf("%s isn't a Linux kernel, so it can't use a second file\n", path);
+        return false;
+    }
+    if (guest->size > memory_size - BOOT_GUEST_ADDRESS) {
+        printf("%s is too big for the guest's memory\n", path);
+        return false;
+    }
+    memcpy(memory + BOOT_GUEST_ADDRESS, guest->bytes, guest->size);
+    return true;
 }
 
 static void explain_crash(const HvStop *stop)
@@ -62,10 +105,10 @@ static void explain_crash(const HvStop *stop)
 }
 
 // Runs the guest and says how it ended. Returns the exit code for the program.
-static int run(Machine *machine)
+static int run(Machine *machine, const HvStart *start)
 {
     HvStop last;
-    switch (machine_run(machine, &last)) {
+    switch (machine_run(machine, start, &last)) {
     case MACHINE_OFF:
         printf("\n[the guest turned itself off]\n");
         return 0;
@@ -80,24 +123,33 @@ static int run(Machine *machine)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
-        printf("Usage: vm guest.bin\n");
+    if (argc != 2 && argc != 3) {
+        printf("Usage: vm guest.bin\n"
+               "       vm linux-kernel [initramfs]\n");
         return 2;
     }
     // Normally C may keep text for a while before it shows it. A prompt would come
     // too late, so turn that off.
     setvbuf(stdout, NULL, _IONBF, 0);
 
+    File guest = {0}, initramfs = {0};
+    if (!read_file(argv[1], &guest)) return 2;
+    if (argc == 3 && !read_file(argv[2], &initramfs)) return 2;
+    size_t memory_size = linux_is_kernel(guest.bytes, guest.size) ? LINUX_MEMORY : SMALL_MEMORY;
+
     Machine machine;
     Keyboard keyboard = {0};
+    HvStart start;
     int exit_code = 2;
-    if (!machine_create(&machine, MEMORY_SIZE, &keyboard, write_char, read_key)) {
+    if (!machine_create(&machine, memory_size, &keyboard, write_char, read_key)) {
         printf("Can't create the VM: %s\n", machine.hv.error);
-    } else if (load_file(&machine, argv[1])) {
-        if (keyboard_create(&keyboard, &machine, key_pressed)) exit_code = run(&machine);
+    } else if (load_guest(&machine, argv[1], &guest, &initramfs, &start)) {
+        if (keyboard_create(&keyboard, &machine, key_pressed)) exit_code = run(&machine, &start);
         else printf("Can't use the keyboard\n");
     }
     keyboard_destroy(&keyboard); // first, because its thread uses the machine
     machine_destroy(&machine);
+    free(guest.bytes);
+    free(initramfs.bytes);
     return exit_code;
 }
