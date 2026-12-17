@@ -9,12 +9,17 @@
   - [x] **2.2 It keeps time.** The timer interrupts the guest 100 times per second (`vm/pit.c`, `vm/pic.c`). An idle guest uses no CPU. Late ticks arrive afterwards. `test.ps1` compares the guest with the real clock.
   - [x] **2.3 It reads the keyboard.** A prompt with the commands `help`, `echo`, `time`, `wait`, `test` and `exit`. Ctrl+C closes the VM. The lesson is `docs/lessons/02-hypervisor.md`.
 
-- [ ] **Stage 3:** Linux in our VM. All steps are done and tested. Only the user's own try is missing.
+- [ ] **Stage 3:** Linux in our VM. The shell works, and the network comes next.
   - [x] **3.1 Linux says its first words.** `tools/get-linux.ps1` downloads the kernel, and `vm/linux.c` loads it. Try it with `build\vm.exe linux\vmlinuz-virt`. It already starts completely and stops because it has no disk.
   - [x] **3.2 Linux starts without complaints.** It knows the date (`vm/rtc.c`) and the CPU's speed, finds a 16550A serial port, and restarts after `Unable to mount root fs`. `vm/tests_devices.c` tests each device alone.
   - [x] **3.3 A shell you can use.** `tools/make-initramfs.ps1` packs BusyBox and our `initramfs/` folder. Arrows, Ctrl+C, colors, `vi` and `poweroff` work. Ctrl+Alt+C closes the VM, even if the guest is stuck. `vm/tests_console.c` tests the keys in a real console. The lesson is `docs/lessons/03-linux.md`.
+  - The user asked for the network now, instead of in stage 6, to use `ssh`, and for neofetch in the VM.
+  - [ ] **3.4 Alpine with neofetch.** Replace the BusyBox-only initramfs with Alpine's small system ("minirootfs"), plus bash and the original neofetch script. Alpine 3.25 doesn't have neofetch, because its author stopped in 2024. `get-linux.ps1` gets the new files, after the user agrees to the download. `make-initramfs.ps1` must unpack several packages and keep their links. Test: `neofetch` runs and names Alpine.
+  - [ ] **3.5 A network card.** A virtio card through virtio-mmio, which the kernel has built in. So we don't need PCI. The guest must be able to use a device by its memory address, which `hypervisor.c` now treats as a crash. The card's driver (`virtio_net`) is only in the package `linux-virt`, 42 MB. Test: Linux can `ping` our program.
+  - [ ] **3.6 Addresses and names.** DHCP, UDP and DNS, translated to normal Windows connections (NAT), without third-party libraries. Test: the guest finds the address of a name.
+  - [ ] **3.7 Real connections.** TCP through the same NAT. It's the hardest one. Add an `ssh` client. Tests: `wget` from a small server in `test.ps1`. The user tries `ssh` and `apk add`.
 
-**Next:** the user tries Linux, with `top` and `vi` too: `build\vm.exe linux\vmlinuz-virt build\initramfs.cpio`. If it works, mark stage 3 as done here and in the table, and write a short plan for stage 4.
+**Next:** step 3.4. The user hasn't said yet how Linux, `top` and `vi` worked on the real keyboard (step 3.3), so ask.
 
 
 ## Stages
@@ -24,10 +29,10 @@
 | 0 | Setup and hypervisor check | - | We know whether this Windows can run a hypervisor | Done: it can |
 | 1 | LC-3 virtual machine | Own programs, 2048, Rogue | The user can play 2048 | Done |
 | 2 | First real hypervisor | KodasOS, a small OS we write | It prints, reads the keyboard and keeps time | Done |
-| 3 | Hardware for Linux | Linux with BusyBox, Alpine's kernel | Commands work in a Linux shell | Tests pass, the user has to try it |
+| 3 | Hardware for Linux, network | Linux with BusyBox, Alpine's kernel | Commands and `ssh` work in a Linux shell | |
 | 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | |
 | 5 | More complete PC hardware | ReactOS, Windows 2000 or XP | Windows installs and reaches the desktop | |
-| 6 | The app: VM list, settings, network, UEFI | Alpine, Debian, Debian with a desktop | Debian is installed using only the app | |
+| 6 | The app: VM list, settings, UEFI | Alpine, Debian, Debian with a desktop | Debian is installed using only the app | |
 | 7 | Modern Windows | Windows 10, Windows 11 as a bonus | Windows 10 installs and is usable | |
 
 ## Known problems
