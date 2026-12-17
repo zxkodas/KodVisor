@@ -7,8 +7,8 @@
 #include <stdint.h>
 
 // --- Serial port ---
-// Sends text one character at a time. Old PCs had it as a socket on the back.
-// Today it's the simplest way for a guest to talk to us.
+// Sends and receives text one character at a time. Old PCs had it as a socket on the
+// back. Today it's the simplest way to talk with a guest.
 
 #define SERIAL_PORT 0x3F8   // where every PC has its first serial port
 #define SERIAL_PORT_COUNT 8 // it uses 8 ports in a row, one per setting
@@ -17,6 +17,10 @@ typedef struct {
     void *context; // passed to write_char
     void (*write_char)(void *context, char c);
     uint8_t line_control; // how characters are sent. Bit 7 also changes what port 0 and 1 do
+    uint8_t input;        // the character that arrived
+    bool has_input;       // the guest hasn't read it yet
+    bool call_on_input;   // the guest wants an interrupt when one arrives
+    bool must_call;       // an interrupt is due
 } Serial;
 
 void serial_init(Serial *serial, void *context, void (*write_char)(void *context, char c));
@@ -24,6 +28,13 @@ void serial_init(Serial *serial, void *context, void (*write_char)(void *context
 // "offset" is the port minus SERIAL_PORT.
 void serial_write(Serial *serial, uint16_t offset, uint8_t value);
 uint8_t serial_read(Serial *serial, uint16_t offset);
+
+// A character arrives. The port holds only one, so check serial_can_receive first.
+bool serial_can_receive(const Serial *serial);
+void serial_receive(Serial *serial, char c);
+
+// Returns true once for each interrupt that is due.
+bool serial_take_call(Serial *serial);
 
 // --- PIC: the interrupt controller ---
 // An interrupt is how a device says "I need you" to the CPU. The CPU leaves what it
@@ -36,6 +47,7 @@ uint8_t serial_read(Serial *serial, uint16_t offset);
 #define PIC_PORT_COUNT 2 // for each chip
 
 #define IRQ_TIMER 0
+#define IRQ_SERIAL 4
 
 // In waiting, in_service and mask, each bit is one line.
 typedef struct {

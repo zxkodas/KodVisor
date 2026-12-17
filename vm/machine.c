@@ -6,8 +6,8 @@
 
 #include <stdio.h>
 
-// Called from the alarm's thread. The guest stops, so the main loop can give it the
-// tick that is due.
+// Called from other threads. The guest stops, so the main loop can give it the tick
+// or the key that is due.
 static void stop_guest(void *context)
 {
     Machine *machine = context;
@@ -15,9 +15,12 @@ static void stop_guest(void *context)
 }
 
 bool machine_create(Machine *machine, size_t memory_size,
-                    void *context, void (*write_char)(void *context, char c))
+                    void *context, void (*write_char)(void *context, char c),
+                    bool (*read_key)(void *context, char *key))
 {
     *machine = (Machine){0}; // so machine_destroy is safe even if something fails here
+    machine->context = context;
+    machine->read_key = read_key;
     serial_init(&machine->serial, context, write_char);
     pic_init(&machine->pic);
     pit_init(&machine->pit);
@@ -33,6 +36,11 @@ void machine_destroy(Machine *machine)
 {
     alarm_destroy(&machine->alarm); // first, because its thread uses the hypervisor
     hv_destroy(&machine->hv);
+}
+
+void machine_wake(Machine *machine)
+{
+    alarm_ring(&machine->alarm);
 }
 
 static bool owns(uint16_t port, uint16_t first, uint16_t count)
@@ -71,6 +79,16 @@ static uint32_t use_port(Machine *machine, const HvStop *stop)
     return 0xFFFFFFFF;
 }
 
+// Gives the guest a key, if there is one and it has read the previous one.
+static void update_serial(Machine *machine)
+{
+    char key;
+    if (serial_can_receive(&machine->serial) && machine->read_key(machine->context, &key)) {
+        serial_receive(&machine->serial, key);
+    }
+    if (serial_take_call(&machine->serial)) pic_raise(&machine->pic, IRQ_SERIAL);
+}
+
 // The PIC can only remember one call from the timer. If the guest hasn't taken it
 // yet, the next tick stays in the PIT until it does. So late ticks aren't lost.
 static void update_timer(Machine *machine)
@@ -102,6 +120,7 @@ MachineResult machine_run(Machine *machine, HvStop *last)
     *last = (HvStop){0};
     bool halted = false;
     for (;;) {
+        update_serial(machine);
         if (pic_has_interrupt(&machine->pic)) {
             if (last->can_interrupt) {
                 if (!hv_interrupt(hv, pic_take_interrupt(&machine->pic))) return MACHINE_FAILED;

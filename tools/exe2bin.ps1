@@ -1,4 +1,4 @@
-# Turns the mini OS from an .exe into a plain copy of how its memory should look.
+# Turns KodasOS from an .exe into a plain copy of how its memory should look.
 # Normally Windows does this when it starts a program. Our VM has no Windows inside,
 # so we do it here, and then the VM only has to copy the file into memory.
 param([Parameter(Mandatory)][string]$In, [Parameter(Mandatory)][string]$Out)

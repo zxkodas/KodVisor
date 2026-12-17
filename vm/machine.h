@@ -12,6 +12,8 @@ typedef struct {
     Pic pic;
     Pit pit;
     Alarm alarm; // rings when the next tick is due
+    void *context; // passed to read_key
+    bool (*read_key)(void *context, char *key);
 } Machine;
 
 typedef enum {
@@ -21,11 +23,15 @@ typedef enum {
 } MachineResult;
 
 // write_char receives everything the guest prints.
+// read_key gives the next key and returns true, or returns false if there is none. It
+// must not wait. When a new key comes, call machine_wake, which any thread can do.
 // If this returns false, machine->hv.error says why. The machine must stay where it is
 // in memory, because the alarm thread uses it.
 bool machine_create(Machine *machine, size_t memory_size,
-                    void *context, void (*write_char)(void *context, char c));
+                    void *context, void (*write_char)(void *context, char c),
+                    bool (*read_key)(void *context, char *key));
 void machine_destroy(Machine *machine);
+void machine_wake(Machine *machine);
 
 // Runs the guest that was loaded at BOOT_GUEST_ADDRESS until it ends.
 // "last" says where and why it stopped.

@@ -29,13 +29,18 @@ if ($LASTEXITCODE -eq 0) {
 if ($LASTEXITCODE -ne 0) { $failed = $true }
 
 # Runs a guest and compares everything it printed. A guest that gets stuck would
-# never end by itself, so it has 10 seconds. Also remembers when each line came.
-function Test-Guest($name, $file, $expectedText, $expectedCode) {
+# never end by itself, so it has 10 seconds. "typed" is what the keyboard sends, all at
+# once. Also remembers when each line came.
+function Test-Guest($name, $file, $expectedText, $expectedCode, $typed = '') {
     $info = New-Object Diagnostics.ProcessStartInfo "$build\vm.exe", "`"$file`""
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
+    $info.RedirectStandardInput = $true
     $process = [Diagnostics.Process]::Start($info)
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $bytes = [Text.Encoding]::ASCII.GetBytes($typed)
+    $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+    $process.StandardInput.BaseStream.Close()
     $script:lineTimes = @{}
     $lines = @()
     while ($true) {
@@ -75,9 +80,21 @@ function Test-OneSecond($name, $from, $to) {
 $sleeping = 'Sleeping for 1 second...'
 $working  = 'Working for 1 second...'
 $ignoring = 'Ignoring the timer for half a second...'
-Test-Guest 'mini OS runs' "$build\minios.bin" (@(
-    'Hello from the mini OS!', 'I run in 64-bit mode.', $sleeping, $working, $ignoring,
-    'No tick was lost.', '', '[the guest turned itself off]') -join "`n") 0
+# "wait" goes first, because PowerShell is slow to read the first lines, and that would
+# spoil the times. All the keys come while it waits, so this also checks that none is
+# lost while the guest isn't reading.
+$hello = "Hello from KodasOS! I run in 64-bit mode.`nType help to see what I can do."
+$erase = "`b `b"
+$long  = 'x' * 74 # with "echo ", that fills the 79 characters of a line
+Test-Guest 'KodasOS obeys' "$build\kodasos.bin" (@(
+    $hello, '> wait 1', '> test', $sleeping, $working, $ignoring, 'No tick was lost.',
+    "> echo hellp${erase}o  you", 'hello  you',
+    "> ab${erase}${erase}echo", '', # one Backspace too many does nothing
+    '> ', '> echoes', "I don't know that command. Try help.",
+    '> wait', 'Write it like this: wait 3. The maximum is 3600 seconds.',
+    '> wait 3601', 'Write it like this: wait 3. The maximum is 3600 seconds.',
+    "> echo $long", $long, '> exit', '', '[the guest turned itself off]') -join "`n") 0 (
+    "wait 1`rtest`recho hellp`bo  you`rab`b`b`becho`r`rechoes`r`nwait`nwait 3601`recho ${long}yz`rexit`r")
 Test-OneSecond 'time while asleep' $sleeping $working
 Test-OneSecond 'time while busy' $working $ignoring
 # The guest works for 1.5 seconds in total. If our program didn't rest while the

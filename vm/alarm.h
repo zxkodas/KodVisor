@@ -21,13 +21,16 @@ typedef struct {
 // notice a pause instead of having to catch up with hours of ticks.
 uint64_t alarm_now(void);
 
-// "ring" is called from the alarm's thread, so it must be safe to call at any moment.
+// "ring" is called from another thread, so it must be safe to call at any moment.
 bool alarm_create(Alarm *alarm, void *context, void (*ring)(void *context));
 void alarm_destroy(Alarm *alarm);
 
 // Rings once at this time, or right now if it has passed. Replaces the previous time.
 // It may ring a bit early, so look at the clock and set it again if needed.
 void alarm_set(Alarm *alarm, uint64_t time);
+
+// Rings right now. Any thread can call this.
+void alarm_ring(Alarm *alarm);
 
 // Sleeps until the alarm rings. If it already rang since the last call, returns
 // immediately.

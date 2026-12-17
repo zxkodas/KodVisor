@@ -45,6 +45,34 @@ static void test_serial(void)
     CHECK(strcmp(screen, "Hi"), 0);
 }
 
+static void test_serial_input(void)
+{
+    Serial serial;
+    serial_init(&serial, NULL, write_char);
+
+    CHECK(serial_read(&serial, 5) & 1, 0); // nothing arrived
+    serial_receive(&serial, 'a');
+    CHECK(serial_can_receive(&serial), false); // only one fits
+    CHECK(serial_read(&serial, 5) & 1, 1);
+    CHECK(serial_take_call(&serial), false); // the guest didn't ask for interrupts
+    serial_write(&serial, 1, 1);             // now it does, and 'a' is still there
+    CHECK(serial_take_call(&serial), true);
+    CHECK(serial_take_call(&serial), false); // only once
+    CHECK(serial_read(&serial, 0), 'a');
+    CHECK(serial_read(&serial, 5) & 1, 0);
+    CHECK(serial_can_receive(&serial), true);
+
+    serial_write(&serial, 3, 0x80); // speed mode: port 1 is part of the speed now
+    serial_write(&serial, 1, 0);
+    serial_write(&serial, 3, 0x03);
+    serial_receive(&serial, 'b');
+    CHECK(serial_take_call(&serial), true); // so interrupts are still on
+    serial_write(&serial, 1, 0);
+    serial_read(&serial, 0);
+    serial_receive(&serial, 'c');
+    CHECK(serial_take_call(&serial), false);
+}
+
 // Does the setup that every PC does: IRQ 0 gets vector 32, and IRQ 8 gets vector 40.
 static void set_up_pic(Pic *pic)
 {
@@ -183,6 +211,7 @@ static void test_boot(void)
 int main(void)
 {
     test_serial();
+    test_serial_input();
     test_pic();
     test_second_pic();
     test_pit();

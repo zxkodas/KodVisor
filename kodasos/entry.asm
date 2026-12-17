@@ -1,8 +1,9 @@
-; The parts of the mini OS that can't be C. This is assembly: one line is one CPU
+; The parts of KodasOS that can't be C. This is assembly: one line is one CPU
 ; instruction.
 
 EXTERN kernel_main:PROC             ; in kernel.c
 EXTERN timer_tick:PROC              ; in time.c
+EXTERN key_arrived:PROC             ; in terminal.c
 
 .code
 
@@ -19,12 +20,15 @@ off:
     jmp  off
 start ENDP
 
-; The CPU jumps here when the timer interrupts. It can happen between any two
+; The CPU jumps here when a device interrupts. It can happen between any two
 ; instructions, and the interrupted code doesn't know about it. So every register
 ; must end as it began. The CPU itself only saves the ones it needs to come back.
 ; C functions restore some registers, but may change these ones. xmm0 to xmm5 are
 ; the SSE registers, for fast math. C also uses them to copy memory.
-timer_interrupt PROC
+;
+; This is a macro: a text that the assembler pastes wherever we write INTERRUPT.
+INTERRUPT MACRO name, c_function
+name PROC
     push rax
     push rcx
     push rdx
@@ -32,7 +36,7 @@ timer_interrupt PROC
     push r9
     push r10
     push r11
-    sub  rsp, 128                   ; 32 bytes for timer_tick, and 6 registers of 16
+    sub  rsp, 128                   ; 32 bytes for c_function, and 6 registers of 16
     movaps [rsp + 32], xmm0
     movaps [rsp + 48], xmm1
     movaps [rsp + 64], xmm2
@@ -40,7 +44,7 @@ timer_interrupt PROC
     movaps [rsp + 96], xmm4
     movaps [rsp + 112], xmm5
     cld                             ; C expects memory to be copied forwards
-    call timer_tick
+    call c_function
     movaps xmm5, [rsp + 112]
     movaps xmm4, [rsp + 96]
     movaps xmm3, [rsp + 80]
@@ -56,7 +60,11 @@ timer_interrupt PROC
     pop  rcx
     pop  rax
     iretq                           ; go back to the interrupted code
-timer_interrupt ENDP
+name ENDP
+ENDM
+
+INTERRUPT timer_interrupt, timer_tick
+INTERRUPT key_interrupt, key_arrived
 
 ; Enables interrupts and sleeps until one comes. After sti, the CPU waits for one more
 ; instruction before it accepts an interrupt. So none can come before hlt, when it

@@ -6,7 +6,7 @@
 
 #define TICKS_PER_SECOND 100
 
-// Sets up interrupts and starts the timer.
+// Starts the timer. Interrupts must be set up first.
 void time_start(void);
 
 // How many ticks have passed since time_start.

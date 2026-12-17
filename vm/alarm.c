@@ -12,13 +12,18 @@ uint64_t alarm_now(void)
     return time * NANOSECONDS_PER_UNIT;
 }
 
+void alarm_ring(Alarm *alarm)
+{
+    SetEvent(alarm->rang);       // wakes the main thread if it's in alarm_wait
+    alarm->ring(alarm->context); // and this is for when it's somewhere else
+}
+
 static DWORD WINAPI run_thread(void *parameter)
 {
     Alarm *alarm = parameter;
     const HANDLE events[] = {alarm->quit, alarm->timer};
     while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
-        SetEvent(alarm->rang);       // wakes the main thread if it's in alarm_wait
-        alarm->ring(alarm->context); // and this is for when it's somewhere else
+        alarm_ring(alarm);
     }
     return 0;
 }

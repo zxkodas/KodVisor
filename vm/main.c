@@ -1,5 +1,7 @@
-// The program you start: loads a guest from a file and shows what it prints.
+// The program you start: loads a guest from a file, shows what it prints, and gives
+// it what you type.
 #include "boot.h"
+#include "keyboard.h"
 #include "machine.h"
 
 #include <stdio.h>
@@ -10,9 +12,16 @@ static void write_char(void *context, char c)
 {
     (void)context;
     putchar(c);
-    // When the output goes to another program, Windows keeps the text until there is a
-    // lot of it. Send each line when it ends, so the other program sees it in time.
-    if (c == '\n') fflush(stdout);
+}
+
+static bool read_key(void *context, char *key)
+{
+    return keyboard_take(context, key);
+}
+
+static void key_pressed(void *context)
+{
+    machine_wake(context);
 }
 
 static bool load_file(Machine *machine, const char *path)
@@ -52,33 +61,43 @@ static void explain_crash(const HvStop *stop)
     }
 }
 
+// Runs the guest and says how it ended. Returns the exit code for the program.
+static int run(Machine *machine)
+{
+    HvStop last;
+    switch (machine_run(machine, &last)) {
+    case MACHINE_OFF:
+        printf("\n[the guest turned itself off]\n");
+        return 0;
+    case MACHINE_CRASHED:
+        explain_crash(&last);
+        return 1;
+    default:
+        printf("\n[the VM failed: %s]\n", machine->hv.error);
+        return 2;
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
         printf("Usage: vm guest.bin\n");
         return 2;
     }
+    // Normally C may keep text for a while before it shows it. A prompt would come
+    // too late, so turn that off.
+    setvbuf(stdout, NULL, _IONBF, 0);
 
     Machine machine;
+    Keyboard keyboard = {0};
     int exit_code = 2;
-    if (!machine_create(&machine, MEMORY_SIZE, NULL, write_char)) {
+    if (!machine_create(&machine, MEMORY_SIZE, &keyboard, write_char, read_key)) {
         printf("Can't create the VM: %s\n", machine.hv.error);
     } else if (load_file(&machine, argv[1])) {
-        HvStop last;
-        switch (machine_run(&machine, &last)) {
-        case MACHINE_OFF:
-            printf("\n[the guest turned itself off]\n");
-            exit_code = 0;
-            break;
-        case MACHINE_CRASHED:
-            explain_crash(&last);
-            exit_code = 1;
-            break;
-        case MACHINE_FAILED:
-            printf("\n[the VM failed: %s]\n", machine.hv.error);
-            break;
-        }
+        if (keyboard_create(&keyboard, &machine, key_pressed)) exit_code = run(&machine);
+        else printf("Can't use the keyboard\n");
     }
+    keyboard_destroy(&keyboard); // first, because its thread uses the machine
     machine_destroy(&machine);
     return exit_code;
 }
