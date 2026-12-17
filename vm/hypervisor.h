@@ -96,7 +96,7 @@ bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t s
 bool hv_remove_memory(Hypervisor *hv, uint64_t address, size_t size);
 
 // Puts the CPU in the state that it has when you turn on a PC. It starts in the ROM, which
-// must end at 4 GiB.
+// must end at 4 GiB. It doesn't matter what the CPU was doing before, so this also restarts it.
 bool hv_start_bios(Hypervisor *hv);
 
 // Puts the CPU in 64-bit mode, ready to run the first instruction.

@@ -19,7 +19,7 @@ typedef struct {
     Pic pic;
     Pit pit;
     Rtc rtc;
-    Disk disk; // see bios_add_disk
+    Disk disks[DISK_CABLES]; // see bios_add_disk
     Settings settings; // empty if there is no BIOS
     Vga vga;
     KeyboardChip keyboard;
@@ -29,6 +29,7 @@ typedef struct {
     Nat nat;         // and what the network is connected to
     bool has_bios; // see bios.h
     bool has_screen;
+    bool has_local_time; // the RTC shows this PC's time zone. Otherwise it shows UTC
     volatile bool close; // the user asked for it. "volatile": another thread changes it
     Alarm alarm; // rings when the next tick is due
     void *context; // passed to read_key
@@ -52,6 +53,12 @@ bool machine_create(Machine *machine, size_t memory_size,
                     void *context, void (*write_char)(void *context, char c),
                     bool (*read_key)(void *context, char *key));
 void machine_destroy(Machine *machine);
+
+// Makes the PC new: an empty memory, and devices that know nothing. The disks keep their data,
+// and the RTC its memory, because it has a battery. Only call it while the machine isn't
+// running. The guest is gone too, so use bios_restart, which brings the BIOS back.
+void machine_reset(Machine *machine);
+
 void machine_wake(Machine *machine);
 
 // Makes a picture of the guest's screen. Any thread can call it. See vga_draw.

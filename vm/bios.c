@@ -11,9 +11,10 @@
 #define MAP_IS_RAM 1
 
 // Where SeaBIOS looks, in the memory of the RTC, for how to number the cylinders and heads of
-// a disk. 1 is the way that all newer PCs use, so disks from other PCs and VMs work here.
+// a disk. It has 2 bits for each of 4 disks. 1 is the way that all newer PCs use, so disks from
+// other PCs and VMs work here.
 #define RTC_DISK_NUMBERS 0x39
-#define MODERN_NUMBERS 1
+#define MODERN_NUMBERS 0x55 // 01 01 01 01
 
 // Tells SeaBIOS what it can't find out alone. The names are SeaBIOS's.
 static bool add_settings(Machine *machine, bool uses_terminal)
@@ -46,20 +47,28 @@ static bool add_settings(Machine *machine, bool uses_terminal)
         && settings_add(settings, "etc/boot-fail-wait", &never, sizeof(never));
 }
 
+// The end of the BIOS is also in the first 1 MiB, because 16-bit programs can't reach more. That
+// copy is in normal memory: SeaBIOS keeps its variables between its code. On a real PC it first
+// has to unlock that memory.
+static void copy_to_low_memory(Machine *machine)
+{
+    const Hypervisor *hv = &machine->hv;
+    memcpy(hv->memory + END_OF_1_MIB - LOW_COPY_SIZE, hv->rom + hv->rom_size - LOW_COPY_SIZE,
+           LOW_COPY_SIZE);
+}
+
 const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool uses_terminal)
 {
     if (size < LOW_COPY_SIZE || size > MAX_SIZE || size % PAGE_SIZE != 0) {
         return "this isn't a BIOS";
     }
     // The BIOS is in two places, as in a real PC. The whole of it is in the ROM, at the end
-    // of 4 GiB, where the CPU starts. Its end is also in the first 1 MiB, because 16-bit
-    // programs can't reach more. That copy is in normal memory: SeaBIOS keeps its
-    // variables between its code. On a real PC it first has to unlock that memory.
+    // of 4 GiB, where the CPU starts.
     if (!hv_add_rom(&machine->hv, END_OF_4_GIB - size, bios, size)) return machine->hv.error;
-    memcpy(machine->hv.memory + END_OF_1_MIB - LOW_COPY_SIZE, bios + size - LOW_COPY_SIZE,
-           LOW_COPY_SIZE);
+    copy_to_low_memory(machine);
     if (!add_settings(machine, uses_terminal)) return "there's no room for its settings";
     machine->has_bios = true;
+    machine->has_local_time = true; // DOS and Windows expect that. Linux prefers UTC
     return NULL;
 }
 
@@ -80,7 +89,15 @@ const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t siz
 
 void bios_add_disk(Machine *machine, const DiskStorage *storage)
 {
-    disk_init(&machine->disk, storage);
+    Disk *disk = machine->disks;
+    while (disk->storage.sector_count) disk++; // the first cable that is empty
+    disk_init(disk, storage);
     rtc_write(&machine->rtc, 0, RTC_DISK_NUMBERS); // choose the position
     rtc_write(&machine->rtc, 1, MODERN_NUMBERS);
+}
+
+void bios_restart(Machine *machine)
+{
+    machine_reset(machine);
+    copy_to_low_memory(machine); // a new one, because the old variables say "already started"
 }

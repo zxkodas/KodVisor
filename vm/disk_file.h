@@ -15,4 +15,8 @@ typedef struct {
 const char *disk_file_open(DiskFile *file, const char *path, DiskStorage *storage);
 void disk_file_close(DiskFile *file); // also works if it was never open
 
+// Makes a file for a new disk, full of zeros. Windows only uses space for the parts that the
+// guest writes. Never replaces a file that exists. Returns NULL, or what went wrong.
+const char *disk_file_create(const char *path, uint64_t size);
+
 #endif

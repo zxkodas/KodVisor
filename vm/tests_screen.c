@@ -4,6 +4,7 @@
 #include "tests.h"
 #include "window.h"
 
+#include <stdlib.h>
 #include <string.h>
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -18,6 +19,7 @@ uint32_t *screen_pixels;
 static uint8_t program[0x10000]; // the one of the graphics card, which has the font
 static const uint8_t *font;      // 16 bytes for each letter
 static HDC canvas; // what we draw there ends up in "screen_pixels"
+static bool is_visible; // the windows are on the user's desktop
 
 // Finds the font by the shape of the letter A.
 static bool find_font(const char *path)
@@ -104,8 +106,10 @@ HWND screen_wait_for_window(void)
 bool screen_prepare(const char *font_path)
 {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE); // or sizes are wrong
-    HDESK desktop = CreateDesktopA(DESKTOP, NULL, NULL, 0, GENERIC_ALL, NULL);
-    if (desktop && SetThreadDesktop(desktop) && find_font(font_path) && make_canvas()) return true;
+    is_visible = getenv("VM_TESTS_VISIBLE") != NULL;
+    HDESK desktop = is_visible ? NULL : CreateDesktopA(DESKTOP, NULL, NULL, 0, GENERIC_ALL, NULL);
+    if ((is_visible || (desktop && SetThreadDesktop(desktop))) && find_font(font_path)
+        && make_canvas()) return true;
     printf("FAILED  the window test can't start\n");
     return false;
 }
@@ -114,7 +118,7 @@ bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATI
 {
     char command[2048];
     snprintf(command, sizeof(command), "\"%s\" %s", vm_path, options);
-    STARTUPINFOA startup = {.cb = sizeof(startup), .lpDesktop = DESKTOP};
+    STARTUPINFOA startup = {.cb = sizeof(startup), .lpDesktop = is_visible ? NULL : DESKTOP};
     // It gets a console that nobody sees, so its text doesn't mix with ours.
     BOOL started = CreateProcessA(NULL, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL,
                                   &startup, process);

@@ -211,9 +211,10 @@ static void move_on(Disk *disk)
     else disk->status = STATUS_READY; // the guest has everything, so there's nothing to tell
 }
 
-static bool is_second_disk(const Disk *disk)
+// Is the disk that the guest talks to really there?
+static bool is_there(const Disk *disk)
 {
-    return (disk->registers[DEVICE] & SECOND_DISK) != 0;
+    return disk->storage.sector_count && !(disk->registers[DEVICE] & SECOND_DISK);
 }
 
 void disk_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value)
@@ -229,7 +230,7 @@ void disk_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value)
     disk->control &= ~CONTROL_READ_PREVIOUS;
     if (offset == STATUS_OR_COMMAND) {
         disk->is_calling = false;
-        if (!is_second_disk(disk)) start_command(disk, (uint8_t)value);
+        if (is_there(disk)) start_command(disk, (uint8_t)value);
         return;
     }
     disk->previous[offset] = disk->registers[offset];
@@ -247,7 +248,7 @@ uint32_t disk_read(Disk *disk, uint16_t offset, uint8_t size)
         }
         return value;
     }
-    if (is_second_disk(disk)) return 0; // it doesn't exist
+    if (!is_there(disk)) return 0;
     switch (offset) {
     case ERROR_OR_FEATURES:
         return disk->error;
@@ -271,7 +272,7 @@ void disk_write_control(Disk *disk, uint8_t value)
 uint8_t disk_read_control(const Disk *disk)
 {
     // The same as the normal status, but the guest can look without taking the call.
-    return is_second_disk(disk) ? 0 : disk->status;
+    return is_there(disk) ? disk->status : 0;
 }
 
 bool disk_take_call(Disk *disk)

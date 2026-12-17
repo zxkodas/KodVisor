@@ -153,8 +153,30 @@ bool hv_start_64bit(Hypervisor *hv, const HvStart *start)
               WHvSetVirtualProcessorRegisters(hv->vm, CPU, names, ARRAYSIZE(names), values));
 }
 
+// Clears what a guest before a restart may have left in the CPU. Windows doesn't let us replace
+// the CPU with a new one. Some special registers stay as they are, such as those for fast math.
+// Systems set those before they use them.
+static bool clear_cpu(Hypervisor *hv)
+{
+    static const WHV_REGISTER_NAME names[] = {
+        WHvX64RegisterRax, WHvX64RegisterRbx, WHvX64RegisterRcx, WHvX64RegisterRdx,
+        WHvX64RegisterRsi, WHvX64RegisterRdi, WHvX64RegisterRbp, WHvX64RegisterRsp,
+        WHvX64RegisterR8, WHvX64RegisterR9, WHvX64RegisterR10, WHvX64RegisterR11,
+        WHvX64RegisterR12, WHvX64RegisterR13, WHvX64RegisterR14, WHvX64RegisterR15,
+        WHvX64RegisterDr7, // stops at chosen addresses, for programs that search bugs
+        // An interrupt that was about to start, and what hv_stop_when_ready asked for.
+        WHvRegisterPendingInterruption, WHvRegisterInterruptState,
+        WHvX64RegisterDeliverabilityNotifications
+    };
+    const WHV_REGISTER_VALUE zeros[ARRAYSIZE(names)] = {0};
+    return ok(hv, "clearing the CPU",
+              WHvSetVirtualProcessorRegisters(hv->vm, CPU, names, ARRAYSIZE(names), zeros));
+}
+
 bool hv_start_bios(Hypervisor *hv)
 {
+    if (!clear_cpu(hv)) return false;
+
     // In 16-bit mode, an address has two parts: a segment, which is the start of a 64 KiB
     // piece of memory, and a position in it. "Base" is that start. Normally it's the
     // selector times 16, but Intel made an exception for the very first instruction: this base

@@ -1,5 +1,6 @@
 // Starts FreeDOS from a hard disk and uses it like a person: with the keyboard and the screen.
-// It writes two files, closes the VM, starts it again, and looks whether they're still there.
+// It writes files on two disks, restarts the PC from inside, closes the VM and starts it again.
+// The files have to be there each time.
 #include "tests.h"
 #include "tests_screen.h"
 
@@ -45,15 +46,74 @@ static void write_files(HWND window)
     type(window, "dir second.com", "SECOND   COM        87,772");
 }
 
-// The second time, F5 starts DOS without anything else.
-static void find_files(HWND window)
+// F5 starts DOS without anything else. Then it only knows the programs in C:\.
+static bool start_simple_dos(HWND window)
 {
-    if (!screen_expect(window, "FreeDOS kernel")) return;
+    if (!screen_expect(window, "FreeDOS kernel")) return false;
     fake_key(window, VK_F5, 0x3F, false, true);
     fake_key(window, VK_F5, 0x3F, false, false);
-    if (!screen_expect(window, "C:\\>")) return;
-    type(window, "type kept.txt", "The disk kept this.");
-    type(window, "second /c echo The copy works.", "The copy works.");
+    return screen_expect(window, "C:\\>");
+}
+
+static bool restart(HWND window)
+{
+    return type(window, "c:\\freedos\\bin\\fdapm warmboot", "Booting from Hard Disk...")
+        && start_simple_dos(window);
+}
+
+// DOS takes the time from the RTC when it starts. It has to be the one of this time zone.
+static void check_time(HWND window)
+{
+    SYSTEMTIME now;
+    for (GetLocalTime(&now); now.wSecond < 5 || now.wSecond > 50; GetLocalTime(&now)) {
+        Sleep(1000); // so the minute doesn't change while we ask
+    }
+    char expected[64];
+    snprintf(expected, sizeof(expected), "Current time is %2d:%02d:",
+             now.wHour % 12 ? now.wHour % 12 : 12, now.wMinute);
+    type(window, "time /d", expected);
+}
+
+static void check_first_disk(HWND window)
+{
+    type(window, "type c:\\kept.txt", "The disk kept this.");
+    type(window, "c:\\second /c echo The copy works.", "The copy works.");
+}
+
+static void check_second_disk(HWND window)
+{
+    type(window, "type d:\\kept.txt", "The other disk kept this.");
+    type(window, "d:\\third /c echo The other copy works.", "The other copy works.");
+}
+
+// The second disk is empty. DOS needs a partition there, which is a part of a disk with its own
+// letter. It only sees a new one after a restart.
+static void use_second_disk(HWND window)
+{
+    if (!type(window, "fdisk /auto 2", "C:\\>") || !restart(window)) return;
+    check_first_disk(window);
+    if (!type(window, "c:\\freedos\\bin\\format d: /q /v:second", "Proceed with Format (YES/NO)?")) return;
+    fake_text(window, "yes\r");
+    if (!screen_expect(window, "QuickFormat complete.")) return;
+    type(window, "echo The other disk kept this.> d:\\kept.txt", "C:\\>");
+    type(window, "copy second.com d:\\third.com", "second.com =>> d:\\third.com");
+    if (!restart(window)) return;
+    check_first_disk(window);
+    check_second_disk(window);
+}
+
+static void first_run(HWND window)
+{
+    write_files(window);
+    if (!failures) check_time(window);
+    if (!failures) use_second_disk(window);
+}
+
+static void second_run(HWND window)
+{
+    if (!start_simple_dos(window)) return;
+    check_first_disk(window);
+    check_second_disk(window);
 }
 
 static void with_vm(void (*steps)(HWND window))
@@ -68,14 +128,15 @@ static void with_vm(void (*steps)(HWND window))
 
 int main(int argc, char **argv)
 {
-    if (argc != 5) return 2; // vm.exe, the BIOS, the graphics card's program, and the disk
+    // vm.exe, the BIOS, the graphics card's program, the disk with FreeDOS, and an empty one
+    if (argc != 6) return 2;
     if (!screen_prepare(argv[3])) return 1;
     vm_path = argv[1];
-    snprintf(options, sizeof(options), "--disk \"%s\" --screen \"%s\" --bios \"%s\"",
-             argv[4], argv[3], argv[2]);
-    with_vm(write_files);
-    if (!failures) with_vm(find_files);
+    snprintf(options, sizeof(options), "--disk \"%s\" --disk \"%s\" --screen \"%s\" --bios \"%s\"",
+             argv[4], argv[5], argv[3], argv[2]);
+    with_vm(first_run);
+    if (!failures) with_vm(second_run);
     if (failures) return 1;
-    printf("ok      FreeDOS keeps its files: %d checks\n", checks);
+    printf("ok      FreeDOS restarts, and both disks keep their files: %d checks\n", checks);
     return 0;
 }

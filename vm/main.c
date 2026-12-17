@@ -16,6 +16,9 @@
 #define SMALL_MEMORY (64 * 1024 * 1024)  // 64 MiB, plenty for KodasOS and the BIOS
 #define LINUX_MEMORY (256 * 1024 * 1024) // 256 MiB
 
+#define MIB (1024 * 1024)
+#define MAX_DISK_SIZE (2 * 1024 * 1024) // in MiB. Old systems can't use more than 2 TiB
+
 // Options for Linux:
 // console=ttyS0  use the first serial port as the screen and keyboard
 // earlycon=...   print there from the very start, before the normal driver is ready
@@ -187,12 +190,34 @@ static void explain_crash(const HvStop *stop)
     }
 }
 
+// Does the PC start again now? Without a BIOS it doesn't, because nobody in the PC could start
+// the guest again. With one, a crash is also a reason: a real CPU that can't go on restarts the
+// PC. Some programs even crash on purpose for that.
+static bool must_restart(const Machine *machine, MachineResult result, const HvStop *last)
+{
+    if (!machine->has_bios) return false;
+    if (result == MACHINE_RESTARTED) {
+        printf("\n[the guest restarts]\n");
+        return true;
+    }
+    if (result == MACHINE_CRASHED && last->reason == HV_STOP_CRASH) {
+        printf("\n[the guest crashed near address 0x%llX, so the PC restarts]\n",
+               (unsigned long long)last->address);
+        return true;
+    }
+    return false;
+}
+
 // Runs the guest and says how it ended. Returns the exit code for the program.
 static int run(Machine *machine, const HvStart *start)
 {
     HvStop last;
     DWORD old_mode = console_use_codes();
     MachineResult result = machine_run(machine, start, &last);
+    while (must_restart(machine, result, &last)) {
+        bios_restart(machine);
+        result = machine_run(machine, NULL, &last);
+    }
     console_restore(old_mode);
     switch (result) {
     case MACHINE_OFF:
@@ -218,20 +243,35 @@ static int show_help(void)
     printf("Usage: vm [options] guest.bin\n"
            "       vm [options] linux-kernel [initramfs]\n"
            "       vm [options] --bios bios.bin\n"
+           "       vm --new-disk disk.img 500\n"
            "--bios bios.bin    starts like a real PC, with this BIOS\n"
            "--screen vga.bin   adds a screen, in a window, with this program for its graphics\n"
            "                   card. It needs --bios\n"
            "--disk disk.img    adds a hard disk, which is this file. The guest changes it. It\n"
-           "                   needs --bios\n"
+           "                   needs --bios. Use it twice for two disks. The first one starts\n"
+           "--new-disk         makes the file for an empty disk, of 500 MB here, and ends\n"
            "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
            "Ctrl+Alt+C in the terminal closes the VM.\n");
     return 2;
 }
 
+static int make_disk(const char *path, const char *size_text)
+{
+    int size = atoi(size_text); // 0 if it isn't a number
+    if (size < 1 || size > MAX_DISK_SIZE) return show_help();
+    const char *problem = disk_file_create(path, (uint64_t)size * MIB);
+    if (problem) printf("Can't make %s: %s\n", path, problem);
+    else printf("%s is now an empty disk of %d MB\n", path, size);
+    return problem ? 2 : 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 4 && strcmp(argv[1], "--new-disk") == 0) return make_disk(argv[2], argv[3]);
+
     int shared_port = 0;
-    const char *bios_path = NULL, *screen_path = NULL, *disk_path = NULL;
+    const char *bios_path = NULL, *screen_path = NULL, *disk_paths[DISK_CABLES];
+    int disk_count = 0;
     int next = 1; // the next argument to look at
     for (; next + 1 < argc && strncmp(argv[next], "--", 2) == 0; next += 2) {
         const char *value = argv[next + 1];
@@ -243,14 +283,15 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[next], "--screen") == 0) {
             screen_path = value;
         } else if (strcmp(argv[next], "--disk") == 0) {
-            disk_path = value;
+            if (disk_count == DISK_CABLES) return show_help();
+            disk_paths[disk_count++] = value;
         } else {
             return show_help();
         }
     }
     int files = argc - next;
     if (bios_path ? files != 0 : files != 1 && files != 2) return show_help();
-    if ((screen_path || disk_path) && !bios_path) return show_help();
+    if ((screen_path || disk_count) && !bios_path) return show_help();
 
     // Normally C may keep text for a while before it shows it. A prompt would come
     // too late, so turn that off.
@@ -266,7 +307,7 @@ int main(int argc, char **argv)
     Machine machine;
     static Keyboard keyboard; // "static" because they're big. They start with zeros
     static Window window;
-    DiskFile disk = {0};
+    DiskFile disks[DISK_CABLES] = {0};
     HvStart start;
     int exit_code = 2;
     if (!machine_create(&machine, is_linux ? LINUX_MEMORY : SMALL_MEMORY, &keyboard,
@@ -274,7 +315,9 @@ int main(int argc, char **argv)
         printf("Can't create the VM: %s\n", machine.hv.error);
     } else if (bios_path ? load_bios(&machine, guest_path, &guest, screen_path != NULL)
                          : load_guest(&machine, guest_path, &guest, &initramfs, &start)) {
-        if (disk_path && !add_disk(&machine, &disk, disk_path)) {
+        int added = 0;
+        while (added < disk_count && add_disk(&machine, &disks[added], disk_paths[added])) added++;
+        if (added < disk_count) {
             // add_disk said why
         } else if (screen_path && !add_screen(&machine, &window, screen_path, &screen)) {
             // add_screen said why
@@ -288,7 +331,7 @@ int main(int argc, char **argv)
     window_destroy(&window); // first these two, because their threads use the machine
     keyboard_destroy(&keyboard);
     machine_destroy(&machine);
-    disk_file_close(&disk);
+    for (int i = 0; i < DISK_CABLES; i++) disk_file_close(&disks[i]);
     free(guest.bytes);
     free(initramfs.bytes);
     free(screen.bytes);

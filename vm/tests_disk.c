@@ -231,6 +231,37 @@ static void test_file(void)
     CHECK(strcmp(disk_file_open(&file, path, &storage), "this isn't a disk"), 0);
     remove(path);
     CHECK(strcmp(disk_file_open(&file, path, &storage), "can't open it"), 0);
+
+    // An empty disk of 5 GiB. Its last sector is past the 4 GiB that fit in 32 bits.
+    const uint64_t count = 10 * 1024 * 1024;
+    CHECK(disk_file_create(path, count * SECTOR_SIZE) == NULL, true);
+    CHECK(strcmp(disk_file_create(path, SECTOR_SIZE), "that file already exists"), 0);
+    CHECK(disk_file_open(&file, path, &storage) == NULL, true);
+    CHECK(storage.sector_count, count);
+    CHECK(storage.read(storage.context, count - 1, bytes), true);
+    CHECK(bytes[0] == 0 && bytes[511] == 0, true);
+    memset(bytes, 7, sizeof(bytes));
+    CHECK(storage.write(storage.context, count - 1, bytes), true);
+    CHECK(storage.read(storage.context, count - 1 - 8 * 1024 * 1024, bytes), true); // 4 GiB before
+    CHECK(bytes[0], 0);
+    disk_file_close(&file);
+    remove(path);
+    CHECK(strcmp(disk_file_create("Z:\\no\\such\\folder.img", SECTOR_SIZE), "can't create it"), 0);
+}
+
+// A cable without a disk must not look like one that has it.
+static void test_empty_cable(void)
+{
+    static Disk disk;
+    disk_write(&disk, COUNT, 1, 0x55);
+    CHECK(disk_read(&disk, COUNT, 1), 0);
+    disk_write(&disk, STATUS, 1, 0xEC);
+    CHECK(disk_read(&disk, STATUS, 1), 0);
+    CHECK(disk_read(&disk, DATA, 2), 0);
+    disk_write_control(&disk, 0x04);
+    disk_write_control(&disk, 0);
+    CHECK(disk_read_control(&disk), 0);
+    CHECK(disk_take_call(&disk), false);
 }
 
 void test_disk(void)
@@ -244,4 +275,5 @@ void test_disk(void)
     test_moving(&disk);
     test_mistakes(&disk);
     test_file();
+    test_empty_cable();
 }

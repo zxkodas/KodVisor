@@ -4,6 +4,7 @@
 #include "bus.h"
 
 #include <stdio.h>
+#include <string.h>
 #include <windows.h>
 
 // Called from other threads. The guest stops, so the main loop can give it the tick
@@ -62,6 +63,17 @@ static void world_calls(void *context) // from another thread
     machine_wake(context);
 }
 
+// Puts the devices in the state that they have when the PC gets power.
+static void init_devices(Machine *machine)
+{
+    uint8_t *memory = machine->hv.memory;
+    pic_init(&machine->pic);
+    pit_init(&machine->pit);
+    keyboard_chip_init(&machine->keyboard);
+    vga_init(&machine->vga, memory + VGA_TEXT_ADDRESS);
+    netcard_init(&machine->card, memory, machine->hv.memory_size, machine, guest_sent);
+}
+
 bool machine_create(Machine *machine, size_t memory_size,
                     void *context, void (*write_char)(void *context, char c),
                     bool (*read_key)(void *context, char *key))
@@ -70,15 +82,11 @@ bool machine_create(Machine *machine, size_t memory_size,
     machine->context = context;
     machine->read_key = read_key;
     serial_init(&machine->serial, context, write_char);
-    pic_init(&machine->pic);
-    pit_init(&machine->pit);
     rtc_init(&machine->rtc);
-    keyboard_chip_init(&machine->keyboard);
     settings_init(&machine->settings);
     network_init(&machine->network, machine, send_to_guest, send_to_world);
     if (!hv_create(&machine->hv, memory_size, machine, bus_use_address, bus_use_port)) return false;
-    vga_init(&machine->vga, machine->hv.memory + VGA_TEXT_ADDRESS);
-    netcard_init(&machine->card, machine->hv.memory, memory_size, machine, guest_sent);
+    init_devices(machine);
     if (!alarm_create(&machine->alarm, machine, stop_guest)) {
         snprintf(machine->hv.error, sizeof(machine->hv.error), "starting the alarm failed");
         return false;
@@ -98,6 +106,21 @@ void machine_destroy(Machine *machine)
     alarm_destroy(&machine->alarm);
     hv_destroy(&machine->hv);
     settings_destroy(&machine->settings);
+}
+
+void machine_reset(Machine *machine)
+{
+    bus_lock(machine); // the window may be drawing right now
+    memset(machine->hv.memory, 0, machine->hv.memory_size);
+    init_devices(machine);
+    bus_unlock(machine);
+    serial_init(&machine->serial, machine->serial.context, machine->serial.write_char);
+    for (int i = 0; i < DISK_CABLES; i++) {
+        DiskStorage storage = machine->disks[i].storage;
+        if (storage.sector_count) disk_init(&machine->disks[i], &storage);
+    }
+    // The network isn't part of the PC, so it doesn't restart. Its old connections get no more
+    // answers from the guest, and end.
 }
 
 void machine_wake(Machine *machine)
@@ -134,10 +157,13 @@ static void update_keyboard(Machine *machine)
     else if (!has_output) pic_cancel(&machine->pic, IRQ_KEYBOARD); // it found the byte alone
 }
 
-static void update_disk(Machine *machine)
+static void update_disks(Machine *machine)
 {
-    if (disk_take_call(&machine->disk)) pic_raise(&machine->pic, IRQ_DISK);
-    else if (!machine->disk.line) pic_cancel(&machine->pic, IRQ_DISK); // the guest saw it alone
+    for (int i = 0; i < DISK_CABLES; i++) {
+        Disk *disk = &machine->disks[i];
+        if (disk_take_call(disk)) pic_raise(&machine->pic, IRQ_DISK + i);
+        else if (!disk->line) pic_cancel(&machine->pic, IRQ_DISK + i); // the guest saw it alone
+    }
 }
 
 // The PIC can only remember one call from the timer. If the guest hasn't taken it
@@ -179,7 +205,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
         if (machine->close) return MACHINE_CLOSED;
         update_serial(machine);
         update_keyboard(machine);
-        update_disk(machine);
+        update_disks(machine);
         nat_update(&machine->nat);
         tcp_update(&machine->network.tcp, alarm_now()); // after the NAT, which gives it data
         if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);

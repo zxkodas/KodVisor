@@ -13,7 +13,9 @@
 
 extern uint32_t *screen_pixels; // the last picture that was read
 
-// Goes to another desktop, where nobody sees the windows. Call this first. "font_path" is the
+// Goes to another desktop, where nobody sees the windows. If the environment variable
+// VM_TESTS_VISIBLE is set, it stays in the normal one, so you can watch. Then close your own VMs
+// first, and don't touch the windows of the tests. Call this first. "font_path" is the
 // file with the program of the graphics card. Prints what went wrong and returns false.
 bool screen_prepare(const char *font_path);
 

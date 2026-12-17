@@ -201,6 +201,27 @@ Set-Tiny 0xFF00 (
 Test-Guest 'our own BIOS starts' @('--bios', "$build\tiny-bios.bin") "HelloQEMU`n[the guest turned itself off]" 0
 Test-Guest 'a file that is not a BIOS' @('--bios', "$build\crash.bin") "Can't start $build\crash.bin: this isn't a BIOS" 2
 
+# A BIOS that counts in the memory of the RTC, which must survive a restart, and looks at a byte
+# of RAM, which must be 0 again. The first time, it restarts with the keyboard chip. The second
+# time, it crashes: without a table of functions for interrupts, the CPU can't go on.
+$tiny = New-Object byte[] 256KB
+Set-Tiny 0xFFF0 (0xE9, 0x0D, 0xFF)
+Set-Tiny 0xFF00 (
+    0xB0, 0x40, 0xE6, 0x70, 0xE4, 0x71, # mov al, 0x40; out 0x70, al; in al, 0x71
+    0x40, 0x88, 0xC4, 0xE6, 0x71,       # inc ax; mov ah, al; out 0x71, al
+    0x04, 0x30, 0xBA, 0xF8, 0x03, 0xEE, # add al, '0'; mov dx, 0x3F8; out dx, al
+    0xA0, 0x00, 0x50, 0x04, 0x30, 0xEE, # mov al, [0x5000]; add al, '0'; out dx, al
+    0xC6, 0x06, 0x00, 0x50, 7,          # mov byte [0x5000], 7
+    0x80, 0xFC, 2, 0x72, 3, 0x74, 7,    # cmp ah, 2; jb restart; je crash
+    0xF4,                               # hlt
+    0xB0, 0xFE, 0xE6, 0x64, 0xEB, 0xFE, # restart: mov al, 0xFE; out 0x64, al; jmp $
+    0x2E, 0x0F, 0x01, 0x1E, 0x80, 0xFF, # crash: lidt cs:[0xFF80]. There are only zeros
+    0xCC)                               # int3
+[IO.File]::WriteAllBytes("$build\tiny-restart.bin", $tiny)
+Test-Guest 'a PC restarts' @('--bios', "$build\tiny-restart.bin") (@('10', '[the guest restarts]', '20',
+    '[the guest crashed near address 0xFFFFFF30, so the PC restarts]', '30',
+    '[the guest turned itself off]') -join "`n") 0
+
 $bios = Join-Path $PSScriptRoot 'pc\bios-256k.bin'
 if (Test-Path $bios) {
     Test-Steps 'SeaBIOS starts, and rests' @('--bios', $bios) {
@@ -238,9 +259,14 @@ if ((Test-Path $bios) -and (Test-Path $dosZip)) {
     $zip = [IO.Compression.ZipFile]::OpenRead($dosZip)
     try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('FD14LITE.img'), $disk, $true) }
     finally { $zip.Dispose() }
-    & "$build\vm-tests-dos.exe" "$build\vm.exe" $bios (Join-Path $PSScriptRoot 'pc\vgabios.bin') $disk
+    # More than 504 MB, because bigger disks need other numbers for their cylinders and heads.
+    $empty = "$build\tests-empty.img"
+    if (Test-Path $empty) { Remove-Item $empty }
+    Test-Guest 'an empty disk is made' @('--new-disk', $empty, 1000) "$empty is now an empty disk of 1000 MB" 0
+    Test-Guest 'a disk is never replaced' @('--new-disk', $empty, 1) "Can't make ${empty}: that file already exists" 2
+    & "$build\vm-tests-dos.exe" "$build\vm.exe" $bios (Join-Path $PSScriptRoot 'pc\vgabios.bin') $disk $empty
     if ($LASTEXITCODE -ne 0) { $failed = $true }
-    Remove-Item $disk
+    Remove-Item $disk, $empty
 } else {
     Write-Host 'FAILED  FreeDOS is missing. Run tools\get-pc.ps1 to download it.'
     $failed = $true

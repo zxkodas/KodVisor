@@ -84,11 +84,38 @@ static bool owns(uint16_t port, uint16_t first, uint16_t count)
 }
 
 // The date and time, in nanoseconds since 1970.
-static uint64_t date_now(void)
+static uint64_t date_now(bool is_local)
 {
     struct timespec now;
     timespec_get(&now, TIME_UTC);
+    if (is_local) {
+        // The RTC only understands UTC. So we take the date and hour of this time zone, and
+        // find the moment when UTC shows the same.
+        struct tm *date = localtime(&now.tv_sec);
+        now.tv_sec = _mkgmtime(date);
+    }
     return now.tv_sec * 1000000000ull + now.tv_nsec;
+}
+
+// The ports of the two cables for disks. Returns false if this port isn't one of them.
+static bool use_disk(Machine *machine, uint16_t port, uint8_t size, bool is_write,
+                     uint32_t written, uint32_t *answer)
+{
+    for (int i = 0; i < DISK_CABLES; i++) {
+        Disk *disk = &machine->disks[i];
+        uint16_t first = (uint16_t)(DISK_PORT - i * DISK_NEXT_CABLE);
+        if (owns(port, first, DISK_PORT_COUNT)) {
+            if (is_write) disk_write(disk, port - first, size, written);
+            else *answer = disk_read(disk, port - first, size);
+            return true;
+        }
+        if (port == DISK_CONTROL_PORT - i * DISK_NEXT_CABLE) {
+            if (is_write) disk_write_control(disk, (uint8_t)written);
+            else *answer = disk_read_control(disk);
+            return true;
+        }
+    }
+    return false;
 }
 
 // Finds the device that owns a port. Returns its answer if the guest is reading.
@@ -128,25 +155,16 @@ uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write,
     }
     if (owns(port, RTC_PORT, RTC_PORT_COUNT)) {
         uint16_t offset = port - RTC_PORT;
-        if (!is_write) return rtc_read(&machine->rtc, offset, date_now());
+        if (!is_write) return rtc_read(&machine->rtc, offset, date_now(machine->has_local_time));
         rtc_write(&machine->rtc, offset, value);
         return 0;
     }
     if (port == KEYBOARD_DATA_PORT || port == KEYBOARD_COMMAND_PORT) {
         return use_keyboard(machine, port, is_write, value);
     }
-    if (machine->disk.storage.sector_count) {
-        if (owns(port, DISK_PORT, DISK_PORT_COUNT)) {
-            uint16_t offset = port - DISK_PORT;
-            if (!is_write) return disk_read(&machine->disk, offset, size);
-            disk_write(&machine->disk, offset, size, written);
-            return 0;
-        }
-        if (port == DISK_CONTROL_PORT) {
-            if (!is_write) return disk_read_control(&machine->disk);
-            disk_write_control(&machine->disk, value);
-            return 0;
-        }
+    uint32_t disk_answer = 0;
+    if (machine->has_bios && use_disk(machine, port, size, is_write, written, &disk_answer)) {
+        return disk_answer;
     }
     if (machine->has_bios && owns(port, SETTINGS_PORT, SETTINGS_PORT_COUNT)) {
         uint16_t offset = port - SETTINGS_PORT;

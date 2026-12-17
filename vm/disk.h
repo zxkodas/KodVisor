@@ -9,9 +9,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// A PC has two cables for disks, with these ports. Each cable can have two disks, but ours only
+// have one.
+#define DISK_CABLES 2
 #define DISK_PORT 0x1F0 // where every PC has its first disk
 #define DISK_PORT_COUNT 8
 #define DISK_CONTROL_PORT 0x3F6
+#define DISK_NEXT_CABLE 0x80 // the second cable has its ports this much lower
 #define SECTOR_SIZE 512
 
 // Where the sectors are kept. Both functions return false if it didn't work. They're never
@@ -24,7 +28,7 @@ typedef struct {
 } DiskStorage;
 
 typedef struct {
-    DiskStorage storage; // sector_count is 0 if there is no disk
+    DiskStorage storage; // sector_count is 0 if the cable is empty
     // What the guest wrote to each port. Big numbers don't fit in one byte, so the guest
     // writes to the same port twice, and the disk remembers both.
     uint8_t registers[DISK_PORT_COUNT];
@@ -42,13 +46,14 @@ typedef struct {
     bool line;       // the wire to the PIC is on
 } Disk;
 
+// Also use this when the PC restarts. An empty cable doesn't need it: zeros are enough.
 void disk_init(Disk *disk, const DiskStorage *storage);
 
-// "offset" is the port minus DISK_PORT. Only the first port moves more than 1 byte.
+// "offset" is the port minus the cable's first port. Only the first port moves more than 1 byte.
 void disk_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value);
 uint32_t disk_read(Disk *disk, uint16_t offset, uint8_t size);
 
-// For DISK_CONTROL_PORT.
+// For the cable's control port.
 void disk_write_control(Disk *disk, uint8_t value);
 uint8_t disk_read_control(const Disk *disk);
 

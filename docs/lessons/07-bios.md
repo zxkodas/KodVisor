@@ -46,7 +46,7 @@ The first command downloads SeaBIOS. The last one clears the terminal, as a PC d
 
 Then look for `etc/boot-fail-wait` in [bios.c](../../vm/bios.c). It's a time in milliseconds. Change `UINT32_MAX` to `5000`, build, and run it again. What does SeaBIOS say now?
 
-After 5 seconds, our program says that the guest crashed. It's right: SeaBIOS crashes the CPU *on purpose*, because a real PC restarts when that happens. Our VM will learn to restart in step 4.5. Change the number back afterwards.
+After 5 seconds, SeaBIOS restarts the PC, and everything begins again. [Lesson 8](08-disks.md) explains how. Change the number back afterwards.
 
 ## What comes next
 

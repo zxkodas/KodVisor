@@ -24,12 +24,12 @@
   - [x] **4.2 A window.** `vm/vga.c` is the graphics card (VGA), in text mode, and `vm/window.c` shows its picture. Try it with `build\vm.exe --screen pc\vgabios.bin --bios pc\bios-256k.bin`. `vm/tests_vga.c` checks the pixels of a known text. `vm/tests_window.c` starts SeaBIOS on a hidden desktop and reads its text from the window.
   - [x] **4.3 The keyboard.** `vm/keyboard_chip.c` is the PC's keyboard chip (ports 0x60 and 0x64, IRQ 1), and the window gives it the keys. Start the BIOS with its window and press Esc: the boot menu opens. It's empty until there is a disk. `vm/tests_keyboard.c` tests the chip alone, and `vm/tests_window.c` the window's keys and the menu. Finding the device for a port or an address moved from `vm/machine.c` to `vm/bus.c`.
   - [x] **4.4 A hard disk.** `vm/disk.c` is an IDE disk, and `vm/disk_file.c` keeps it in a file of this PC. FreeDOS starts, and `dir` works. Try it with `build\vm.exe --disk pc\FD14LITE.img --screen pc\vgabios.bin --bios pc\bios-256k.bin`. It opens the FreeDOS installer: choose English, and then "No - Return to DOS". `vm/tests_disk.c` tests the disk alone. `vm/tests_dos.c` writes files in FreeDOS, closes the VM, starts it again and uses them. `vm/tests_screen.c` has what the tests with a window share.
-  - [ ] **4.5 Your own FreeDOS.** Empty disks, two disks at once, real restarts, and local time. The user installs FreeDOS on an empty disk. Test: the VM restarts by itself, and both disks keep their data.
+  - [x] **4.5 Your own FreeDOS.** `vm.exe --new-disk file.img 500` makes an empty disk, and `--disk` works twice. The guest can restart the PC, and with a BIOS the clock shows local time. FreeDOS was installed on an empty disk, and starts alone from it. The lesson shows how: `docs/lessons/08-disks.md`. `vm/tests_dos.c` prepares an empty disk, restarts twice from inside and closes the VM, and both disks keep their files. `test.ps1` restarts a tiny BIOS of our own.
   - [ ] **4.6 Graphics.** High-resolution modes, and a floppy disk that the BIOS keeps in memory. KolibriOS shows its desktop. Test: the desktop's size and colors. Downloads: `kolibrios-0.7.7.0+8930-d50642c-img.7z`, 1,334,524 bytes, from <https://builds.kolibrios.org/en_US/>, and `7zr.exe` 26.06, 600,064 bytes, from <https://github.com/ip7z/7zip/releases/tag/26.06>. If that build of KolibriOS is gone, ask the user before using another.
   - [ ] **4.7 The mouse.** A PS/2 mouse, which is part of the keyboard chip. The user uses KolibriOS. Test: fake movements and clicks arrive, and a click opens the menu.
   - Lessons: after 4.1, 4.5 and 4.7. Left for stage 5: PCI, CD drives and the older graphics modes.
 
-**Next:** step 4.5. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** step 4.6. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -46,7 +46,7 @@
 
 ## Known problems
 
-None.
+- **`shutdown` crashes in the installed FreeDOS**, if it started with JEMMEX, its memory driver, which is the normal menu option. It stops with `JemmEx: exception 06`, after `Disks stopped`. Without JEMMEX (option 5, `fdapm poweroff`), the VM turns off. We don't know the reason. A guess: SeaBIOS has no ACPI port to turn the PC off, so it only halts the CPU, and JEMMEX doesn't let it. Closing the window is safe. Look at it again when the PC gets ACPI.
 
 ## Facts about this PC
 
@@ -71,10 +71,10 @@ None.
 - With a screen, the addresses 0xA0000 to 0xB7FFF aren't RAM, so the graphics card notices when the guest writes the font. The text, from 0xB8000, stays normal RAM. So nobody tells us when it changes, and the window compares it 30 times per second. That costs almost nothing.
 - `vgabios.bin` stops if nobody answers at the ports 0x1CE and 0x1CF, which are for high resolutions. For now they only say their version, and that the card has 256 KiB. Step 4.6 needs the rest.
 - The graphics card doesn't have these yet: graphics modes (the window is black), the black and white mode at 0xB0000, two fonts at once, and double size for 40 columns and 200 lines.
-- SeaBIOS restarts the PC by making the CPU crash on purpose, if the keyboard chip doesn't do it. So with a BIOS, `HV_STOP_CRASH` has to mean "restart" in step 4.5. For now it's shown as a crash.
-- The disk only moves data through its port (no DMA), and needs sector numbers, not cylinders and heads. There's one disk, the first on the first cable. It refuses the command to empty its buffers, because SeaBIOS never uses it. Linux and Windows will need it in stage 5.
-- The disk isn't the slow part: it moves about 4 MB per second, and starting FreeDOS reads 0.6 MB. FreeDOS needs about 13 seconds for its menu because it sleeps for 7, and its CD driver searches for 4.5. That driver may be faster if the second cable (0x170) exists but is empty. Try it in step 4.5.
-- A DOS prompt uses a whole CPU thread, because DOS asks for a key again and again. FreeDOS can rest with `IDLEHALT=1` in `FDCONFIG.SYS`, or with its program FDAPM. Neither is tried yet.
+- SeaBIOS restarts the PC by making the CPU crash on purpose, if the keyboard chip doesn't do it. So with a BIOS, `HV_STOP_CRASH` means "restart".
+- The disk only moves data through its port (no DMA), and needs sector numbers, not cylinders and heads. Each of the two cables has room for one disk. It refuses the command to empty its buffers, because SeaBIOS never uses it. Linux and Windows will need it in stage 5.
+- The disk isn't the slow part: it moves about 4 MB per second, and starting FreeDOS reads 0.6 MB. FreeDOS needs about 13 seconds for its menu because it sleeps for 7, and its CD driver searches for 4.5. Now the second cable (0x170) answers that it's empty, and the menu comes after 11 seconds.
+- A DOS prompt uses a whole CPU thread, because DOS asks for a key again and again. The installed FreeDOS starts FDAPM, and then it rests: it uses less than 1% of a thread.
 - A BIOS remembers only 15 keys that nobody has read. A test that types has to wait a bit after each one (`fake_text`).
 - The tests always use a clean copy of the FreeDOS disk. The one in `pc/` is the user's. To get a clean one, delete it and run `tools\get-pc.ps1`.
 - With a BIOS, an address without a device answers with all bits on. Without one, it still stops the VM and is explained.
@@ -100,8 +100,11 @@ None.
 - The Linux files aren't in Git. `get-linux.ps1` checks their hashes. If Alpine deletes one, keep the copy in `linux/` or change the version.
 - The guest's clock stops while the PC is suspended, so it doesn't have to catch up with hours of ticks.
 - The PIT doesn't have the "read back" command. The RTC doesn't interrupt, and ignores a guest that changes the date. The serial port says it has buffers, but holds one character. No guest needs more yet.
-- The RTC gives the time in UTC, as Linux expects. Windows and DOS guests expect local time, so that will be an option in a later stage.
-- A restart only closes the VM for now.
+- The RTC gives local time with a BIOS, for DOS and Windows, and UTC without one, for Linux. A Linux that starts from a disk will need a choice (stage 6).
+- A restart without a BIOS closes the VM, because nobody in the PC could start the guest again.
+- WHP can't create a CPU again after deleting it (error 0x80070057). So a restart writes all its registers instead.
+- The FreeDOS installer can't prepare an empty second disk: its RAM disk takes the letter `D:`. `fdisk /auto 2` and `reboot` before it solve that.
+- With `VM_TESTS_VISIBLE=1`, the tests with a window show it on the normal desktop. Windows of other VMs must be closed then.
 - The console is read as key events, not as text, so we don't change its input settings. Windows still catches Ctrl+C, and we pass it to the guest. We do turn on codes for the output, and restore the setting at the end.
 - If 65536 characters wait for a stuck guest, new keys are lost. Waiting for room would make Ctrl+Alt+C stop working.
 - Linux needs `tsc=reliable`. Without it, it never trusts the CPU's clock, stays in its simplest timer mode and wakes up 1000 times per second. An idle guest used 10% of a CPU.
