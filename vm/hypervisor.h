@@ -15,14 +15,24 @@
 typedef bool (*HvUseDevice)(void *context, uint64_t address, uint8_t size, bool is_write,
                             uint64_t *value);
 
+// Called when the guest moves a whole block between a port and its memory, once for each
+// piece of 1, 2 or 4 bytes. Returns the answer if the guest is reading. Simple uses of a port
+// don't come here: for those, hv_run returns HV_STOP_IO.
+typedef uint32_t (*HvUsePort)(void *context, uint16_t port, uint8_t size, bool is_write,
+                              uint32_t value);
+
 typedef struct {
     void *vm;        // the handle Windows gave us for this VM
     uint8_t *memory; // the guest's RAM: guest address 0 is memory[0]
     size_t memory_size;
+    uint8_t *rom; // memory that the guest can't change, or NULL. See hv_add_rom
+    uint64_t rom_address;
+    size_t rom_size;
     uint64_t clock_speed; // of the CPU, in cycles per second
     void *emulator;       // the part of Windows that does the work of one instruction
-    void *context;        // passed to use_device
+    void *context;        // passed to use_device and use_port
     HvUseDevice use_device;
+    HvUsePort use_port;
     char error[128]; // what went wrong, after a function returned false
 } Hypervisor;
 
@@ -42,7 +52,7 @@ typedef struct {
 // The guest runs by itself until it needs something from us. Then it stops.
 typedef enum {
     HV_STOP_IO,         // it talked to a device through a port
-    HV_STOP_DEVICE,     // it talked to a device at a memory address. That's already done
+    HV_STOP_DEVICE,     // it talked to a device in another way. That's already done
     HV_STOP_HALT,       // it ran hlt: "I have nothing to do"
     HV_STOP_CRASH,      // it made a mistake it couldn't handle
     HV_STOP_BAD_MEMORY, // it used an address where there is no RAM and no device
@@ -53,7 +63,8 @@ typedef enum {
 
 typedef struct {
     HvStopReason reason;
-    uint64_t rip;             // address of the instruction where it stopped
+    uint64_t rip;             // the instruction where it stopped
+    uint64_t address;         // where that is in memory. In 16-bit mode it isn't the same
     uint32_t code;            // the hypervisor's own number for the reason
     // Would the CPU take an interrupt here? The guest can disable them, for example
     // while it changes something that its interrupt code also uses.
@@ -69,8 +80,18 @@ typedef struct {
 } HvStop;
 
 // Creates a VM with one CPU. memory_size must be a multiple of 4096.
-bool hv_create(Hypervisor *hv, size_t memory_size, void *context, HvUseDevice use_device);
+bool hv_create(Hypervisor *hv, size_t memory_size, void *context, HvUseDevice use_device,
+               HvUsePort use_port);
 void hv_destroy(Hypervisor *hv);
+
+// Copies these bytes to a place that the guest can read and run, but not change. Real PCs
+// have a chip for that, called ROM. There can be only one. Both numbers must be multiples
+// of 4096.
+bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t size);
+
+// Puts the CPU in the state that it has when you turn on a PC. It starts in the ROM, which
+// must end at 4 GiB.
+bool hv_start_bios(Hypervisor *hv);
 
 // Puts the CPU in 64-bit mode, ready to run the first instruction.
 bool hv_start_64bit(Hypervisor *hv, const HvStart *start);

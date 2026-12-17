@@ -23,7 +23,12 @@ static bool use_address(void *context, uint64_t address, uint8_t size, bool is_w
                         uint64_t *value)
 {
     Machine *machine = context;
-    if (address < NETCARD_ADDRESS || address >= NETCARD_ADDRESS + NETCARD_SIZE) return false;
+    if (address < NETCARD_ADDRESS || address >= NETCARD_ADDRESS + NETCARD_SIZE) {
+        // Nothing is here. A BIOS tries such addresses on purpose, to find devices, and
+        // real PCs answer with all bits on. KodasOS and Linux don't, so for them it's a bug.
+        if (!is_write) *value = UINT64_MAX;
+        return machine->has_bios;
+    }
     uint64_t offset = address - NETCARD_ADDRESS;
     if (is_write) netcard_write(&machine->card, offset, size, (uint32_t)*value);
     else *value = netcard_read(&machine->card, offset, size);
@@ -61,6 +66,76 @@ static void world_calls(void *context) // from another thread
     machine_wake(context);
 }
 
+static bool owns(uint16_t port, uint16_t first, uint16_t count)
+{
+    return port >= first && port < first + count;
+}
+
+// The date and time, in nanoseconds since 1970.
+static uint64_t date_now(void)
+{
+    struct timespec now;
+    timespec_get(&now, TIME_UTC);
+    return now.tv_sec * 1000000000ull + now.tv_nsec;
+}
+
+// Finds the device that owns a port. Returns its answer if the guest is reading.
+static uint32_t use_port(void *context, uint16_t port, uint8_t size, bool is_write,
+                         uint32_t written)
+{
+    (void)size;
+    Machine *machine = context;
+    uint8_t value = (uint8_t)written;
+
+    if (owns(port, SERIAL_PORT, SERIAL_PORT_COUNT)) {
+        uint16_t offset = port - SERIAL_PORT;
+        if (!is_write) return serial_read(&machine->serial, offset);
+        serial_write(&machine->serial, offset, value);
+        return 0;
+    }
+    if (owns(port, PIC_MAIN_PORT, PIC_PORT_COUNT)) {
+        uint16_t offset = port - PIC_MAIN_PORT;
+        if (!is_write) return pic_read(&machine->pic.main, offset);
+        pic_write(&machine->pic.main, offset, value);
+        return 0;
+    }
+    if (owns(port, PIC_SECOND_PORT, PIC_PORT_COUNT)) {
+        uint16_t offset = port - PIC_SECOND_PORT;
+        if (!is_write) return pic_read(&machine->pic.second, offset);
+        pic_write(&machine->pic.second, offset, value);
+        return 0;
+    }
+    if (owns(port, PIT_PORT, PIT_PORT_COUNT)) {
+        uint16_t offset = port - PIT_PORT;
+        if (!is_write) return pit_read(&machine->pit, offset, alarm_now());
+        pit_write(&machine->pit, offset, value, alarm_now());
+        return 0;
+    }
+    if (port == PIT_CONTROL_PORT) {
+        if (!is_write) return pit_read_control(&machine->pit, alarm_now());
+        pit_write_control(&machine->pit, value, alarm_now());
+        return 0;
+    }
+    if (owns(port, RTC_PORT, RTC_PORT_COUNT)) {
+        uint16_t offset = port - RTC_PORT;
+        if (!is_write) return rtc_read(&machine->rtc, offset, date_now());
+        rtc_write(&machine->rtc, offset, value);
+        return 0;
+    }
+    if (machine->has_bios && owns(port, SETTINGS_PORT, SETTINGS_PORT_COUNT)) {
+        uint16_t offset = port - SETTINGS_PORT;
+        if (!is_write) return settings_read(&machine->settings, offset);
+        settings_write(&machine->settings, offset, written);
+        return 0;
+    }
+    if (port == KEYBOARD_COMMAND_PORT && is_write && value == RESTART) {
+        machine->restart = true;
+        return 0;
+    }
+    // No device here. Real PCs ignore the write, and answer reads with all bits on.
+    return 0xFFFFFFFF;
+}
+
 bool machine_create(Machine *machine, size_t memory_size,
                     void *context, void (*write_char)(void *context, char c),
                     bool (*read_key)(void *context, char *key))
@@ -72,8 +147,9 @@ bool machine_create(Machine *machine, size_t memory_size,
     pic_init(&machine->pic);
     pit_init(&machine->pit);
     rtc_init(&machine->rtc);
+    settings_init(&machine->settings);
     network_init(&machine->network, machine, send_to_guest, send_to_world);
-    if (!hv_create(&machine->hv, memory_size, machine, use_address)) return false;
+    if (!hv_create(&machine->hv, memory_size, machine, use_address, use_port)) return false;
     netcard_init(&machine->card, machine->hv.memory, memory_size, machine, guest_sent);
     if (!alarm_create(&machine->alarm, machine, stop_guest)) {
         snprintf(machine->hv.error, sizeof(machine->hv.error), "starting the alarm failed");
@@ -93,6 +169,7 @@ void machine_destroy(Machine *machine)
     nat_destroy(&machine->nat);
     alarm_destroy(&machine->alarm);
     hv_destroy(&machine->hv);
+    settings_destroy(&machine->settings);
 }
 
 void machine_wake(Machine *machine)
@@ -104,67 +181,6 @@ void machine_close(Machine *machine)
 {
     machine->close = true;
     machine_wake(machine); // so the main loop notices
-}
-
-static bool owns(uint16_t port, uint16_t first, uint16_t count)
-{
-    return port >= first && port < first + count;
-}
-
-// The date and time, in nanoseconds since 1970.
-static uint64_t date_now(void)
-{
-    struct timespec now;
-    timespec_get(&now, TIME_UTC);
-    return now.tv_sec * 1000000000ull + now.tv_nsec;
-}
-
-// Finds the device that owns a port. Returns its answer if the guest is reading.
-static uint32_t use_port(Machine *machine, const HvStop *stop)
-{
-    uint8_t value = (uint8_t)stop->value;
-
-    if (owns(stop->port, SERIAL_PORT, SERIAL_PORT_COUNT)) {
-        uint16_t offset = stop->port - SERIAL_PORT;
-        if (!stop->is_write) return serial_read(&machine->serial, offset);
-        serial_write(&machine->serial, offset, value);
-        return 0;
-    }
-    if (owns(stop->port, PIC_MAIN_PORT, PIC_PORT_COUNT)) {
-        uint16_t offset = stop->port - PIC_MAIN_PORT;
-        if (!stop->is_write) return pic_read(&machine->pic.main, offset);
-        pic_write(&machine->pic.main, offset, value);
-        return 0;
-    }
-    if (owns(stop->port, PIC_SECOND_PORT, PIC_PORT_COUNT)) {
-        uint16_t offset = stop->port - PIC_SECOND_PORT;
-        if (!stop->is_write) return pic_read(&machine->pic.second, offset);
-        pic_write(&machine->pic.second, offset, value);
-        return 0;
-    }
-    if (owns(stop->port, PIT_PORT, PIT_PORT_COUNT)) {
-        uint16_t offset = stop->port - PIT_PORT;
-        if (!stop->is_write) return pit_read(&machine->pit, offset, alarm_now());
-        pit_write(&machine->pit, offset, value, alarm_now());
-        return 0;
-    }
-    if (stop->port == PIT_CONTROL_PORT) {
-        if (!stop->is_write) return pit_read_control(&machine->pit, alarm_now());
-        pit_write_control(&machine->pit, value, alarm_now());
-        return 0;
-    }
-    if (owns(stop->port, RTC_PORT, RTC_PORT_COUNT)) {
-        uint16_t offset = stop->port - RTC_PORT;
-        if (!stop->is_write) return rtc_read(&machine->rtc, offset, date_now());
-        rtc_write(&machine->rtc, offset, value);
-        return 0;
-    }
-    if (stop->port == KEYBOARD_COMMAND_PORT && stop->is_write && value == RESTART) {
-        machine->restart = true;
-        return 0;
-    }
-    // No device here. Real PCs ignore the write, and answer reads with all bits on.
-    return 0xFFFFFFFF;
 }
 
 // Gives the guest a key, if there is one and it has read the previous one.
@@ -208,7 +224,7 @@ static void set_alarm(Machine *machine)
 MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
 {
     Hypervisor *hv = &machine->hv;
-    if (!hv_start_64bit(hv, start)) return MACHINE_FAILED;
+    if (!(start ? hv_start_64bit(hv, start) : hv_start_bios(hv))) return MACHINE_FAILED;
 
     *last = (HvStop){0};
     bool halted = false;
@@ -239,17 +255,20 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
         update_timer(machine);
 
         switch (last->reason) {
-        case HV_STOP_IO:
-            if (!hv_finish_io(hv, last, use_port(machine, last))) return MACHINE_FAILED;
+        case HV_STOP_IO: {
+            uint32_t answer = use_port(machine, last->port, last->size, last->is_write,
+                                       last->value);
+            if (!hv_finish_io(hv, last, answer)) return MACHINE_FAILED;
             if (machine->restart) return MACHINE_RESTARTED;
             break;
+        }
         case HV_STOP_HALT:
             // A halted CPU sleeps until an interrupt wakes it. With interrupts
             // disabled it would sleep forever: the guest is off.
             if (!last->can_interrupt) return MACHINE_OFF;
             halted = true;
             break;
-        case HV_STOP_DEVICE: // use_address did it already
+        case HV_STOP_DEVICE: // use_address or use_port did it already
         case HV_STOP_READY:
         case HV_STOP_ASKED:
             break; // the work is at the top of the loop

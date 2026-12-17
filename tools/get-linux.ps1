@@ -1,12 +1,8 @@
 # Downloads the Linux files that stage 3 uses into the linux folder, about 29 MB.
 # They come from Alpine, a small Linux. Files that are already there are kept.
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue' # the progress bar makes downloads much slower
-[Net.ServicePointManager]::SecurityProtocol = 'Tls12'
 $folder = Join-Path (Split-Path $PSScriptRoot) 'linux'
 $alpine = 'https://dl-cdn.alpinelinux.org/alpine/v3.25'
 
-# The hash is like a fingerprint of the file. If one byte changes, the hash changes too.
 # Alpine replaces these files when it updates. Then the hash won't match, and that's
 # good: our tests are made for exactly these versions.
 $files = @(
@@ -50,17 +46,4 @@ $files = @(
        Hash = 'CD33045F0CFE152DB2A32CA01E3EBBA5416110586B5DA48FEB743B58558CC417' }
 )
 
-New-Item -ItemType Directory -Force $folder | Out-Null
-foreach ($file in $files) {
-    $path = Join-Path $folder $file.Name
-    if (-not (Test-Path $path)) {
-        Invoke-WebRequest $file.From -OutFile "$path.new" -UseBasicParsing
-        $hash = (Get-FileHash "$path.new" -Algorithm SHA256).Hash
-        if ($hash -ne $file.Hash) {
-            Remove-Item "$path.new"
-            throw "$($file.Name) is not the file we expected. Its hash is $hash."
-        }
-        Move-Item "$path.new" $path
-    }
-    Write-Host "ok      $($file.Name)"
-}
+& (Join-Path $PSScriptRoot 'download.ps1') $folder $files

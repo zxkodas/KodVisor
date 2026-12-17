@@ -19,8 +19,17 @@
   - [x] **3.6 Addresses and names.** The guest gets its address by DHCP (`vm/dhcp.c`). Its UDP packets go to the internet through Windows sockets (`vm/nat.c`), and questions about names go to the DNS server that Windows uses. `vm/tests_nat.c` tests all three. The lesson is `docs/lessons/05-internet.md`.
   - [x] **3.7 Real connections.** `vm/tcp.c` is TCP for the guest, and `vm/nat_tcp.c` connects it to Windows sockets. `wget`, `apk add` and `ssh` (OpenSSH) work. `--share-port` lets the guest use one port of this PC. `vm/tests_tcp.c` tests TCP alone, `vm/tests_nat_tcp.c` with a real server, and `test.ps1` moves 20 MB to the guest and 5 MB back. The lesson is `docs/lessons/06-tcp.md`.
 
-**Next:** the user tries `ssh` and `apk add`, as the lesson says. Then plan stage 4 for the user to approve.
+- [ ] **Stage 4:** BIOS, disks, and a window with a screen. The user approved this plan, with its downloads, on 2026-12-17. Each download waits for its step: add it to `tools/get-pc.ps1` with its hash.
+  - [x] **4.1 The BIOS starts.** `tools/get-pc.ps1` downloads SeaBIOS into `pc/`, and `vm/bios.c` prepares the PC for it. The CPU starts in 16-bit mode. SeaBIOS prints to the terminal that it has no disk. Try it with `build\vm.exe --bios pc\bios-256k.bin`. `vm/tests_bios.c` tests the settings device. The lesson is `docs/lessons/07-bios.md`.
+  - [ ] **4.2 A window.** A Windows window, and a graphics card (VGA) that shows text. The BIOS's text appears in it. Test: a known text gives the right letters, colors and pixels. Download: `vgabios.bin`, 38,912 bytes, from the same folder as SeaBIOS.
+  - [ ] **4.3 The keyboard.** The PC's keyboard chip (ports 0x60 and 0x64, IRQ 1). The window's keys go to the guest. The BIOS boot menu opens with a key. Test: fake keys give the right codes, and the menu opens.
+  - [ ] **4.4 A hard disk.** An IDE disk, which is a file on the PC. FreeDOS starts, and `dir` works. Test: a file written in the VM is still there after closing it. Download: `FD14-LiteUSB.zip`, 17,671,175 bytes, from <https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/>. SHA-256: `857dcd2ebf9d3d094320154db5fb5b830acba6fb98f981a95a0ca7ab3350338b`.
+  - [ ] **4.5 Your own FreeDOS.** Empty disks, two disks at once, real restarts, and local time. The user installs FreeDOS on an empty disk. Test: the VM restarts by itself, and both disks keep their data.
+  - [ ] **4.6 Graphics.** High-resolution modes, and a floppy disk that the BIOS keeps in memory. KolibriOS shows its desktop. Test: the desktop's size and colors. Downloads: `kolibrios-0.7.7.0+8930-d50642c-img.7z`, 1,334,524 bytes, from <https://builds.kolibrios.org/en_US/>, and `7zr.exe` 26.06, 600,064 bytes, from <https://github.com/ip7z/7zip/releases/tag/26.06>. If that build of KolibriOS is gone, ask the user before using another.
+  - [ ] **4.7 The mouse.** A PS/2 mouse, which is part of the keyboard chip. The user uses KolibriOS. Test: fake movements and clicks arrive, and a click opens the menu.
+  - Lessons: after 4.1, 4.5 and 4.7. Left for stage 5: PCI, CD drives and the older graphics modes.
 
+**Next:** step 4.2. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -30,7 +39,7 @@
 | 1 | LC-3 virtual machine | Own programs, 2048, Rogue | The user can play 2048 | Done |
 | 2 | First real hypervisor | KodasOS, a small OS we write | It prints, reads the keyboard and keeps time | Done |
 | 3 | Hardware for Linux, network | Linux with BusyBox, Alpine's kernel | Commands and `ssh` work in a Linux shell | Built, the user has to try it |
-| 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | |
+| 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | Started |
 | 5 | More complete PC hardware | ReactOS, Windows 2000 or XP | Windows installs and reaches the desktop | |
 | 6 | The app: VM list, settings, UEFI | Alpine, Debian, Debian with a desktop | Debian is installed using only the app | |
 | 7 | Modern Windows | Windows 10, Windows 11 as a bonus | Windows 10 installs and is usable | |
@@ -51,6 +60,12 @@ None.
 - WHP can emulate each CPU's own interrupt controller (LAPIC). It doesn't emulate the PIC, the IOAPIC or the timer chip (PIT), so we'll write the ones we need.
 - WHP stops on an I/O instruction, not after it. Our code must move RIP (the address of the next instruction) forward itself.
 - WHP does move RIP past `hlt` by itself. We measured it.
+- **SeaBIOS works without PCI.** It then looks for IDE disks at the old ports (0x1F0, IRQ 14, and 0x170, IRQ 15), and the graphics memory of `vgabios.bin` is at 0xE0000000.
+- SeaBIOS learns about the PC from files in the settings device (`vm/settings.c`, QEMU's "fw_cfg"). More names that it knows: `vgaroms/...` for the graphics card's program, `floppyimg/...` for a floppy disk in memory, and `bootorder`. Number 0x0E, a 2-byte number, turns the boot menu on.
+- All of SeaBIOS has to be in low memory (0xC0000 to 0xFFFFF), not only the last 128 KiB. Normally it copies the rest itself, with a PCI chip.
+- With `etc/sercon-port`, SeaBIOS also shows its text on the serial port. In 4.2, decide whether to keep that, because tests can read it easily. It only shows text that goes through the BIOS: programs that write directly to the screen's memory don't appear.
+- SeaBIOS restarts the PC by making the CPU crash on purpose, if the keyboard chip doesn't do it. So with a BIOS, `HV_STOP_CRASH` has to mean "restart" in step 4.5. For now it's shown as a crash.
+- With a BIOS, an address without a device answers with all bits on. Without one, it still stops the VM and is explained.
 - **Linux uses our PIC and PIT, without a LAPIC, ACPI or PCI.** It accepts that. The LAPIC and IOAPIC wait until a guest needs them (stage 5 or 7).
 - WHP tells the guest that it has a LAPIC, and doesn't tell it that it's in a VM. `hypervisor.c` corrects both by stopping at `cpuid`. The simpler way, `CpuidResultList2`, doesn't exist in this Windows.
 - WHP doesn't tell the guest the CPU's speed either (`cpuid` 0x15 and 0x16 are 0). WHP's `ProcessorClockFrequency` knows it: 2592007152 Hz. Linux can't measure it with the PIT, probably because each question stops the VM and takes too long. So `hypervisor.c` answers `cpuid` 0x15 with that number.
@@ -79,6 +94,6 @@ None.
 - If 65536 characters wait for a stuck guest, new keys are lost. Waiting for room would make Ctrl+Alt+C stop working.
 - Linux needs `tsc=reliable`. Without it, it never trusts the CPU's clock, stays in its simplest timer mode and wakes up 1000 times per second. An idle guest used 10% of a CPU.
 - A test that fakes keys must give them scan codes. Otherwise Windows joins different keys into one.
-- Keep all WHP calls in one small file, so we can switch to Linux KVM later.
+- Keep all WHP calls in `hypervisor.c` and `hypervisor_emulator.c`, so we can switch to Linux KVM later.
 - C instead of Rust: same running speed, much faster builds on this CPU, and the guides use C.
 - The LC-3 follows <https://www.jmeiners.com/lc3-vm/>, but is split so that tests can use a fake keyboard and screen.

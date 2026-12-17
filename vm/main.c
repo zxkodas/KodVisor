@@ -1,5 +1,6 @@
 // The program you start: loads a guest from a file, shows what it prints, and gives
 // it what you type.
+#include "bios.h"
 #include "boot.h"
 #include "keyboard.h"
 #include "linux.h"
@@ -10,7 +11,7 @@
 #include <string.h>
 #include <windows.h>
 
-#define SMALL_MEMORY (64 * 1024 * 1024)  // 64 MiB, plenty for KodasOS
+#define SMALL_MEMORY (64 * 1024 * 1024)  // 64 MiB, plenty for KodasOS and the BIOS
 #define LINUX_MEMORY (256 * 1024 * 1024) // 256 MiB
 
 // Options for Linux:
@@ -124,9 +125,16 @@ static bool load_guest(Machine *machine, const char *path, const File *guest,
     return true;
 }
 
+static bool load_bios(Machine *machine, const char *path, const File *bios)
+{
+    const char *problem = bios_load(machine, bios->bytes, bios->size);
+    if (problem) printf("Can't start %s: %s\n", path, problem);
+    return !problem;
+}
+
 static void explain_crash(const HvStop *stop)
 {
-    unsigned long long address = stop->rip;
+    unsigned long long address = stop->address;
     switch (stop->reason) {
     case HV_STOP_CRASH:
         printf("\n[the guest crashed near address 0x%llX]\n", address);
@@ -168,41 +176,58 @@ static int run(Machine *machine, const HvStart *start)
     }
 }
 
+static int show_help(void)
+{
+    printf("Usage: vm [options] guest.bin\n"
+           "       vm [options] linux-kernel [initramfs]\n"
+           "       vm [options] --bios bios.bin\n"
+           "--bios bios.bin    starts like a real PC, with this BIOS\n"
+           "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
+           "Ctrl+Alt+C closes the VM.\n");
+    return 2;
+}
+
 int main(int argc, char **argv)
 {
     int shared_port = 0;
-    if (argc > 2 && strcmp(argv[1], "--share-port") == 0) {
-        shared_port = atoi(argv[2]);
-        if (shared_port < 1 || shared_port > 65535) argc = 0; // show the help
-        argc -= 2;
-        argv += 2;
+    const char *bios_path = NULL;
+    int next = 1; // the next argument to look at
+    for (; next + 1 < argc && strncmp(argv[next], "--", 2) == 0; next += 2) {
+        const char *value = argv[next + 1];
+        if (strcmp(argv[next], "--share-port") == 0) {
+            shared_port = atoi(value);
+            if (shared_port < 1 || shared_port > 65535) return show_help();
+        } else if (strcmp(argv[next], "--bios") == 0) {
+            bios_path = value;
+        } else {
+            return show_help();
+        }
     }
-    if (argc != 2 && argc != 3) {
-        printf("Usage: vm [options] guest.bin\n"
-               "       vm [options] linux-kernel [initramfs]\n"
-               "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
-               "Ctrl+Alt+C closes the VM.\n");
-        return 2;
-    }
+    int files = argc - next;
+    if (bios_path ? files != 0 : files != 1 && files != 2) return show_help();
+
     // Normally C may keep text for a while before it shows it. A prompt would come
     // too late, so turn that off.
     setvbuf(stdout, NULL, _IONBF, 0);
 
+    const char *guest_path = bios_path ? bios_path : argv[next];
     File guest = {0}, initramfs = {0};
-    if (!read_file(argv[1], &guest)) return 2;
-    if (argc == 3 && !read_file(argv[2], &initramfs)) return 2;
-    size_t memory_size = linux_is_kernel(guest.bytes, guest.size) ? LINUX_MEMORY : SMALL_MEMORY;
+    if (!read_file(guest_path, &guest)) return 2;
+    if (files == 2 && !read_file(argv[next + 1], &initramfs)) return 2;
+    bool is_linux = !bios_path && linux_is_kernel(guest.bytes, guest.size);
 
     Machine machine;
     static Keyboard keyboard; // "static" because it's big. It starts with zeros
     HvStart start;
     int exit_code = 2;
-    if (!machine_create(&machine, memory_size, &keyboard, write_char, read_key)) {
+    if (!machine_create(&machine, is_linux ? LINUX_MEMORY : SMALL_MEMORY, &keyboard,
+                        write_char, read_key)) {
         printf("Can't create the VM: %s\n", machine.hv.error);
-    } else if (load_guest(&machine, argv[1], &guest, &initramfs, &start)) {
+    } else if (bios_path ? load_bios(&machine, guest_path, &guest)
+                         : load_guest(&machine, guest_path, &guest, &initramfs, &start)) {
         if (keyboard_create(&keyboard, &machine, key_pressed, close_wanted)) {
             machine.network.shared_port = (uint16_t)shared_port;
-            exit_code = run(&machine, &start);
+            exit_code = run(&machine, bios_path ? NULL : &start);
         } else {
             printf("Can't use the keyboard\n");
         }

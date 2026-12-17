@@ -8,6 +8,7 @@
 #include "nat.h"
 #include "netcard.h"
 #include "network.h"
+#include "settings.h"
 
 typedef struct {
     Hypervisor hv;
@@ -15,9 +16,11 @@ typedef struct {
     Pic pic;
     Pit pit;
     Rtc rtc;
+    Settings settings; // empty if there is no BIOS
     NetCard card;
     Network network; // what the card is connected to
     Nat nat;         // and what the network is connected to
+    bool has_bios; // see bios.h
     bool restart; // the guest asked for it
     volatile bool close; // the user asked for it. "volatile": another thread changes it
     Alarm alarm; // rings when the next tick is due
@@ -47,7 +50,8 @@ void machine_wake(Machine *machine);
 // Ends machine_run, even if the guest is stuck. Any thread can call it.
 void machine_close(Machine *machine);
 
-// Runs the guest that is in memory until it ends. "start" says where it begins.
+// Runs the guest that is in memory until it ends. "start" says where it begins. NULL means
+// in the BIOS, as a real PC does.
 // "last" says where and why it stopped.
 MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last);
 

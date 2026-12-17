@@ -6,3 +6,6 @@ lc3/games/
 
 # Linux: tools/get-linux.ps1 downloads it
 linux/
+
+# SeaBIOS and the disks of stage 4: tools/get-pc.ps1 downloads them
+pc/

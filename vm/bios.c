@@ -1,0 +1,53 @@
+#include "bios.h"
+
+#include <string.h>
+
+#define END_OF_4_GIB 0x100000000ull
+#define END_OF_1_MIB 0x100000
+#define LOW_COPY_SIZE 0x40000 // 256 KiB, from 0xC0000
+#define MAX_SIZE 0x1000000    // 16 MiB
+#define PAGE_SIZE 0x1000      // the VM gets memory in pieces of this size
+
+#define MAP_IS_RAM 1
+
+// Tells SeaBIOS what it can't find out alone. The names are SeaBIOS's.
+static bool add_settings(Machine *machine)
+{
+    Settings *settings = &machine->settings;
+
+    // The memory map, a list of pieces of memory. Ours has one: all the RAM, from address 0.
+    // Each piece has an address and a size of 8 bytes, and a type of 4 bytes.
+    uint8_t map[20] = {0};
+    uint64_t size = machine->hv.memory_size;
+    uint32_t type = MAP_IS_RAM;
+    memcpy(map + 8, &size, sizeof(size));
+    memcpy(map + 16, &type, sizeof(type));
+
+    // SeaBIOS writes its text to the serial port, and takes keys from there, until our PC
+    // has a screen and a keyboard.
+    uint16_t text_port = SERIAL_PORT;
+
+    // Without a disk, wait forever instead of trying again every minute.
+    uint32_t never = UINT32_MAX;
+
+    return settings_add(settings, "etc/e820", map, sizeof(map))
+        && settings_add(settings, "etc/sercon-port", &text_port, sizeof(text_port))
+        && settings_add(settings, "etc/boot-fail-wait", &never, sizeof(never));
+}
+
+const char *bios_load(Machine *machine, const uint8_t *bios, size_t size)
+{
+    if (size < LOW_COPY_SIZE || size > MAX_SIZE || size % PAGE_SIZE != 0) {
+        return "this isn't a BIOS";
+    }
+    // The BIOS is in two places, as in a real PC. The whole of it is in the ROM, at the end
+    // of 4 GiB, where the CPU starts. Its end is also in the first 1 MiB, because 16-bit
+    // programs can't reach more. That copy is in normal memory: SeaBIOS keeps its
+    // variables between its code. On a real PC it first has to unlock that memory.
+    if (!hv_add_rom(&machine->hv, END_OF_4_GIB - size, bios, size)) return machine->hv.error;
+    memcpy(machine->hv.memory + END_OF_1_MIB - LOW_COPY_SIZE, bios + size - LOW_COPY_SIZE,
+           LOW_COPY_SIZE);
+    if (!add_settings(machine)) return "there's no room for its settings";
+    machine->has_bios = true;
+    return NULL;
+}

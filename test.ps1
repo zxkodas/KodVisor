@@ -178,6 +178,48 @@ $big.Close()
 Test-Guest 'too big file' "$build\big.bin" "$build\big.bin is too big for the guest's memory" 2
 Remove-Item "$build\big.bin"
 
+# A BIOS of 256 KiB with our own 16-bit program at its end. It tries to change the "H" of its
+# own text, which must not work. Then it prints the text, reads 4 letters from the settings
+# device and prints them too. It does all that with instructions that move a whole block.
+$tiny = New-Object byte[] 256KB
+# Puts bytes at a position in the last 64 KiB.
+function Set-Tiny($position, [byte[]]$bytes) { $bytes.CopyTo($tiny, $tiny.Length - 64KB + $position) }
+Set-Tiny 0xFFF0 (0xE9, 0x0D, 0xFF) # the CPU starts here: jump to 0xFF00
+Set-Tiny 0xFF80 ([Text.Encoding]::ASCII.GetBytes('Hello'))
+Set-Tiny 0xFF00 (
+    0x2E, 0xC6, 0x06, 0x80, 0xFF, 0x58, # mov byte cs:[0xFF80], 'X'
+    0xFC,                               # cld: blocks go upwards
+    0xBE, 0x80, 0xFF, 0xB9, 5, 0,       # mov si, 0xFF80; mov cx, 5
+    0xBA, 0xF8, 0x03, 0xF3, 0x2E, 0x6E, # mov dx, 0x3F8; rep outsb from cs:si
+    0x31, 0xC0, 0xBA, 0x10, 0x05, 0xEF, # xor ax, ax; mov dx, 0x510; out dx, ax
+    0x42, 0x31, 0xFF, 0xB9, 4, 0,       # inc dx; xor di, di; mov cx, 4
+    0xF3, 0x6C,                         # rep insb to es:di
+    0x31, 0xF6, 0xB9, 4, 0,             # xor si, si; mov cx, 4
+    0xBA, 0xF8, 0x03, 0xF3, 0x6E,       # mov dx, 0x3F8; rep outsb from ds:si
+    0xF4) # hlt
+[IO.File]::WriteAllBytes("$build\tiny-bios.bin", $tiny)
+Test-Guest 'our own BIOS starts' @('--bios', "$build\tiny-bios.bin") "HelloQEMU`n[the guest turned itself off]" 0
+Test-Guest 'a file that is not a BIOS' @('--bios', "$build\crash.bin") "Can't start $build\crash.bin: this isn't a BIOS" 2
+
+$bios = Join-Path $PSScriptRoot 'pc\bios-256k.bin'
+if (Test-Path $bios) {
+    Test-Steps 'SeaBIOS starts, and rests' @('--bios', $bios) {
+        Wait-Text 'SeaBIOS (version rel-1.17.0'
+        Wait-Text 'No bootable device.'
+        $before = $guest.Process.TotalProcessorTime.TotalSeconds
+        Start-Sleep 2
+        $guest.Process.Refresh()
+        $used = $guest.Process.TotalProcessorTime.TotalSeconds - $before
+        if ($used -gt 0.2) { throw "It doesn't rest: it used $used seconds of CPU in 2 seconds" }
+        if ($guest.Process.HasExited) { throw 'It ended' }
+        $guest.Process.Kill() # it waits for a disk forever
+        $guest.Process.WaitForExit()
+    }
+} else {
+    Write-Host 'FAILED  SeaBIOS is missing. Run tools\get-pc.ps1 to download it.'
+    $failed = $true
+}
+
 # Plays a web server: waits for one request and answers it. Returns what the guest sent after
 # the header of its request.
 function Receive-Request($listener, [byte[]]$answer) {

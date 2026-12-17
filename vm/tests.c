@@ -103,6 +103,7 @@ static void test_linux(void)
 int main(void)
 {
     test_devices();
+    test_bios();
     test_network();
     test_internet();
     test_tcp();

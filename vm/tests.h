@@ -18,6 +18,7 @@ extern int checks, failures;
     } while (0)
 
 void test_devices(void); // in tests_devices.c
+void test_bios(void); // in tests_bios.c
 void test_network(void); // in tests_network.c
 void test_internet(void); // in tests_nat.c
 void test_tcp(void); // in tests_tcp.c
