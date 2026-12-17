@@ -1,13 +1,20 @@
 // Answers one question: can this PC run our own hypervisor?
 // It creates a tiny virtual machine and lets the real CPU calculate 2 + 3 in it.
-#include <stddef.h>
-#include <stdbool.h>
+//
+// It uses Windows Hypervisor Platform (WHP), the part of Windows that lets a
+// normal program run guest code on the real CPU. WHP calls a virtual machine a
+// "partition". If this program doesn't start because WinHvPlatform.dll is
+// missing, turn on "Windows Hypervisor Platform" in Windows Features.
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "../hypervisor/aehd.h"
+#include <windows.h>
+#include <WinHvPlatform.h>
+#pragma comment(lib, "WinHvPlatform.lib") // tells the linker where the WHP functions are
 
 #define CODE_ADDRESS 0x1000
 #define MEMORY_SIZE 0x10000
+#define SERIAL_PORT 0x3F8
 
 static const uint8_t guest_code[] = {
     0xBA, 0xF8, 0x03, // mov dx, 0x3F8   the usual address of a serial port
@@ -17,83 +24,97 @@ static const uint8_t guest_code[] = {
     0xF4              // hlt             done
 };
 
-static bool order(HANDLE target, DWORD number, void *in, DWORD in_size, void *out, DWORD out_size)
+// Each WHP function returns an HRESULT: a number that is negative on failure.
+static int fail(const char *step, HRESULT result)
 {
-    DWORD returned = 0;
-    return DeviceIoControl(target, number, in, in_size, out, out_size, &returned, NULL) != 0;
-}
-
-static int fail(const char *step)
-{
-    printf("NO: %s failed (Windows error %lu).\n", step, GetLastError());
+    printf("NO: %s failed (Windows error 0x%08lX).\n", step, (unsigned long)result);
     return 1;
 }
 
 int main(void)
 {
-    HANDLE driver = CreateFileW(AEHD_DEVICE, GENERIC_READ | GENERIC_WRITE, 0, NULL,
-                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (driver == INVALID_HANDLE_VALUE) return fail("opening the AEHD driver");
-
-    int32_t version = 0;
-    if (!order(driver, AEHD_GET_API_VERSION, NULL, 0, &version, sizeof(version))) {
-        return fail("asking the driver's version");
-    }
-    printf("AEHD driver version %d.%d\n", version >> 16, version & 0xFFFF);
-
-    HANDLE vm = NULL;
-    if (!order(driver, AEHD_CREATE_VM, NULL, 0, &vm, sizeof(vm))) return fail("creating a VM");
-
-    // Intel CPUs need a little guest memory for themselves. These addresses are
-    // far above our guest's memory, so they never collide with it.
-    uint64_t tss = 0xFFFBD000, identity_map = 0xFFFBC000;
-    if (!order(vm, AEHD_SET_IDENTITY_MAP_ADDR, &identity_map, sizeof(identity_map), NULL, 0) ||
-        !order(vm, AEHD_SET_TSS_ADDR, &tss, sizeof(tss), NULL, 0)) {
-        return fail("preparing the VM");
+    WHV_CAPABILITY capability = {0};
+    HRESULT result = WHvGetCapability(WHvCapabilityCodeHypervisorPresent,
+                                      &capability, sizeof(capability), NULL);
+    if (FAILED(result)) return fail("asking Windows about its hypervisor", result);
+    if (!capability.HypervisorPresent) {
+        printf("NO: the Windows hypervisor is not running.\n");
+        return 1;
     }
 
+    WHV_PARTITION_HANDLE vm = NULL;
+    result = WHvCreatePartition(&vm);
+    if (FAILED(result)) return fail("creating a VM", result);
+
+    // WHP must know the number of CPUs before it sets the VM up.
+    WHV_PARTITION_PROPERTY cpu_count = {.ProcessorCount = 1};
+    result = WHvSetPartitionProperty(vm, WHvPartitionPropertyCodeProcessorCount,
+                                     &cpu_count, sizeof(cpu_count));
+    if (FAILED(result)) return fail("choosing the number of CPUs", result);
+    result = WHvSetupPartition(vm);
+    if (FAILED(result)) return fail("setting up the VM", result);
+
+    // The guest's memory is normal memory of our program that the VM can also use.
     uint8_t *memory = VirtualAlloc(NULL, MEMORY_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (!memory) return fail("getting memory");
+    if (!memory) return fail("getting memory", HRESULT_FROM_WIN32(GetLastError()));
     memcpy(memory + CODE_ADDRESS, guest_code, sizeof(guest_code));
-    AehdMemory region = {.guest_address = 0, .size = MEMORY_SIZE, .our_address = (uintptr_t)memory};
-    if (!order(vm, AEHD_SET_USER_MEMORY_REGION, &region, sizeof(region), NULL, 0)) {
-        return fail("giving memory to the VM");
-    }
+    result = WHvMapGpaRange(vm, memory, 0, MEMORY_SIZE,
+                            WHvMapGpaRangeFlagRead | WHvMapGpaRangeFlagWrite |
+                            WHvMapGpaRangeFlagExecute);
+    if (FAILED(result)) return fail("giving memory to the VM", result);
 
-    int32_t cpu_number = 0;
-    HANDLE cpu = NULL;
-    if (!order(vm, AEHD_CREATE_VCPU, &cpu_number, sizeof(cpu_number), &cpu, sizeof(cpu))) {
-        return fail("creating a virtual CPU");
-    }
-    AehdRun *run = NULL;
-    if (!order(cpu, AEHD_VCPU_MMAP, NULL, 0, &run, sizeof(run))) return fail("sharing the CPU's state");
+    result = WHvCreateVirtualProcessor(vm, 0, 0);
+    if (FAILED(result)) return fail("creating a virtual CPU", result);
 
-    AehdSregs sregs;
-    if (!order(cpu, AEHD_GET_SREGS, NULL, 0, &sregs, sizeof(sregs))) return fail("reading registers");
-    sregs.cs.base = 0;
-    sregs.cs.selector = 0;
-    AehdRegs regs = {.rax = 2, .rbx = 3, .rip = CODE_ADDRESS, .rflags = 2}; // bit 1 is always on
-    if (!order(cpu, AEHD_SET_SREGS, &sregs, sizeof(sregs), NULL, 0) ||
-        !order(cpu, AEHD_SET_REGS, &regs, sizeof(regs), NULL, 0)) {
-        return fail("setting registers");
-    }
+    // A new CPU starts where a BIOS would be. CS is the register that says where
+    // code begins, so we change it and leave its other settings alone.
+    const WHV_REGISTER_NAME cs_name = WHvX64RegisterCs;
+    WHV_REGISTER_VALUE cs;
+    result = WHvGetVirtualProcessorRegisters(vm, 0, &cs_name, 1, &cs);
+    if (FAILED(result)) return fail("reading registers", result);
+    cs.Segment.Base = 0;
+    cs.Segment.Selector = 0;
+
+    const WHV_REGISTER_NAME names[] = {
+        WHvX64RegisterCs, WHvX64RegisterRax, WHvX64RegisterRbx,
+        WHvX64RegisterRip, WHvX64RegisterRflags
+    };
+    const WHV_REGISTER_VALUE values[] = {
+        cs, {.Reg64 = 2}, {.Reg64 = 3},
+        {.Reg64 = CODE_ADDRESS}, {.Reg64 = 2} // bit 1 of RFLAGS is always on
+    };
+    result = WHvSetVirtualProcessorRegisters(vm, 0, names, ARRAYSIZE(names), values);
+    if (FAILED(result)) return fail("setting registers", result);
 
     char answer = 0;
     for (int stops = 0; stops < 100; stops++) {
-        if (!order(cpu, AEHD_RUN, NULL, 0, NULL, 0)) return fail("running the guest");
+        // The guest runs until it needs us. "stop" then says why it stopped.
+        WHV_RUN_VP_EXIT_CONTEXT stop;
+        result = WHvRunVirtualProcessor(vm, 0, &stop, sizeof(stop));
+        if (FAILED(result)) return fail("running the guest", result);
 
-        if (run->exit_reason == AEHD_EXIT_INTR) continue;
-        if (run->exit_reason == AEHD_EXIT_IO && run->io.is_out && run->io.port == 0x3F8) {
-            answer = *((char *)run + run->io.data_offset);
+        if (stop.ExitReason == WHvRunVpExitReasonX64IoPortAccess &&
+            stop.IoPortAccess.AccessInfo.IsWrite &&
+            stop.IoPortAccess.PortNumber == SERIAL_PORT) {
+            answer = (char)stop.IoPortAccess.Rax;
+
+            // WHP stops on the "out" instruction, not after it. We did its work,
+            // so move past it. Otherwise the guest would repeat it forever.
+            const WHV_REGISTER_NAME rip_name = WHvX64RegisterRip;
+            WHV_REGISTER_VALUE rip = {
+                .Reg64 = stop.VpContext.Rip + stop.VpContext.InstructionLength
+            };
+            result = WHvSetVirtualProcessorRegisters(vm, 0, &rip_name, 1, &rip);
+            if (FAILED(result)) return fail("moving to the next instruction", result);
             continue;
         }
-        if (run->exit_reason == AEHD_EXIT_HLT) {
+        if (stop.ExitReason == WHvRunVpExitReasonX64Halt) {
             printf("The guest says 2 + 3 = %c\n", answer);
             if (answer != '5') break;
             printf("YES: this PC can run our own hypervisor.\n");
             return 0; // Windows closes the VM when the program ends
         }
-        printf("The guest stopped for an unexpected reason: %u\n", run->exit_reason);
+        printf("The guest stopped for an unexpected reason: 0x%X\n", (unsigned)stop.ExitReason);
         break;
     }
     printf("NO: the guest did not finish correctly.\n");
