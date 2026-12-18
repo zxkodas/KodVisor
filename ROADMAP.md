@@ -29,7 +29,14 @@
   - [x] **4.7 The mouse.** `vm/mouse.c` is a PS/2 mouse with a wheel, behind the keyboard chip (IRQ 12). A click in the window gives the mouse to the guest, and Ctrl+Alt gives it back. Try it in KolibriOS. `vm/tests_mouse.c` tests the mouse alone, `vm/tests_window.c` the window's clicks and moves, and `vm/tests_kolibri.c` opens the menu with a click. The lesson is `docs/lessons/09-mouse.md`.
   - Left for stage 5: PCI, CD drives and the older graphics modes.
 
-**Next:** the user tries the mouse in KolibriOS, and then stage 4 is done. Stage 5 starts with a plan. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+- [ ] **Stage 5:** More complete PC hardware, for ReactOS and then Windows 2000 or XP. The user approved this plan on 2026-12-18. Before each download, ask the user, with the file, source and size. Add it to `tools/get-pc.ps1` with its hash.
+  - [ ] **5.1 PCI.** The PCI bus (ports 0xCF8 and 0xCFC), where the BIOS and the OS find the devices. The disk and the graphics card move onto it. SeaBIOS can then copy itself, so our special case for that goes away. A test lists the devices, and FreeDOS and KolibriOS still start.
+  - [ ] **5.2 A CD drive.** A CD drive on the second IDE cable (ATAPI), and `--cd file.iso`. SeaBIOS starts from it. A test reads sectors alone, and a small CD image starts. Download: a small bootable CD image, a few MB.
+  - [ ] **5.3 Older graphics modes.** The 16-color mode (640 x 480, 4 bits per pixel), which Windows setup and ReactOS use. Pixel checks for a known picture.
+  - [ ] **5.4 ReactOS.** What ReactOS needs while it installs: maybe the disk's command to empty its buffers, and DMA for speed. A test starts the installed ReactOS and checks its desktop. Download: ReactOS's boot CD from reactos.org, about 100 to 150 MB.
+  - [ ] **5.5 Windows 2000 or XP.** What's still missing, maybe ACPI to turn the PC off. The user brings their own CD image and key. This step is a guess, and gets a better plan after 5.4.
+
+**Next:** step 5.1. Stage 4 is done when the user has tried the mouse in KolibriOS. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
