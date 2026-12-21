@@ -16,6 +16,12 @@
 #define WRITE_SECTORS 0x30
 #define WRITE_SECTORS_LONG 0x34
 #define IDENTIFY 0xEC // "who are you?"
+// Commands with nothing to do here, which real disks accept. Systems send them while they start.
+#define RECALIBRATE 0x10        // move the heads to the start. Ours has no heads
+#define SET_GEOMETRY 0x91       // how many heads and sectors to pretend. We only use sector numbers
+#define FLUSH_CACHE 0xE7        // write what's waiting in the disk's memory. We write at once
+#define FLUSH_CACHE_LONG 0xEA
+#define SET_FEATURES 0xEF       // speeds, caches and such
 
 static void reset(Disk *disk)
 {
@@ -150,13 +156,20 @@ static void identify(Disk *disk)
     set_text(disk, 10, 20, "1"); // serial number
     set_text(disk, 23, 8, "1.0");
     set_text(disk, 27, 40, "VM disk");
+    // Several sectors per interrupt (READ MULTIPLE): no. Bit 15 must be on anyway.
+    set_word(disk, 47, 0x8000);
     set_word(disk, 49, 0x0200); // it knows sector numbers
+    set_word(disk, 53, 0x0002); // words 64 to 70 are filled
     set_word(disk, 60, short_count);
     set_word(disk, 61, short_count >> 16);
+    // The speeds when the CPU moves the data ("PIO modes"). Modes 0 to 2 always work, and 3 and
+    // 4 are here. A guest picks one with SET FEATURES. For us they're all the same.
+    set_word(disk, 64, 0x0003);
+    for (int i = 65; i <= 68; i++) set_word(disk, i, 120); // the fastest timing, in nanoseconds
     set_word(disk, 80, 0x0040); // it follows version 6 of the ATA rules
-    set_word(disk, 83, 0x4400); // it knows the long commands
+    set_word(disk, 83, 0x7400); // it knows the long commands and both FLUSH CACHE
     set_word(disk, 84, 0x4000);
-    set_word(disk, 86, 0x0400); // and they're on
+    set_word(disk, 86, 0x3400); // and they're on
     set_word(disk, 87, 0x4000);
     for (int i = 0; i < 4; i++) set_word(disk, 100 + i, count >> 16 * i);
     answer(disk, STATUS_DATA, 0);
@@ -184,6 +197,13 @@ static void start_command(Disk *disk, uint8_t command)
         break;
     case IDENTIFY:
         identify(disk);
+        break;
+    case RECALIBRATE:
+    case SET_GEOMETRY:
+    case FLUSH_CACHE:
+    case FLUSH_CACHE_LONG:
+    case SET_FEATURES:
+        answer(disk, 0, 0); // done
         break;
     default: // SeaBIOS tries a command for CD drives here, to see whether this is one
         fail(disk, ERROR_REFUSED);
@@ -273,5 +293,7 @@ bool disk_take_call(Disk *disk)
 {
     bool was_on = disk->line;
     disk->line = disk->is_calling && !(disk->control & CONTROL_NO_INTERRUPTS);
-    return disk->line && !was_on;
+    bool calls = disk->line && !was_on;
+    if (calls) disk->dma.status |= DISK_DMA_CALLED;
+    return calls;
 }

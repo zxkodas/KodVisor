@@ -34,10 +34,10 @@
   - Each open step names the model and effort for its session. Sonnet at medium effort is for a known device with clear tests. Opus at high effort is for plans and for hunting unknown problems.
   - [x] **5.2 A CD drive.** `vm/atapi.c` is a CD drive (ATAPI) on the second IDE cable, and `--cd file.iso` puts a disc in it, read-only. SeaBIOS starts from it (El Torito). `vm/tests_cd.c` sends each packet to the drive alone, and `test.ps1` boots a tiny CD that it makes itself (`New-BootCd`), alone and after an empty disk. So nothing was downloaded: ReactOS in 5.4 will be the first real CD. Not done yet: `MODE SENSE`, `GET CONFIGURATION`, `GET EVENT STATUS` and DMA. The lesson is `docs/lessons/11-cd.md`.
   - [x] **5.3 Older graphics modes.** `vm/vga_planar.c` has the 16-color modes (like 640 x 480 with 4 bits per pixel): the card's 4 planes of memory, the 4 ways to write, both ways to read, and the palette. `vm/tests_vga_planar.c` draws with each way and checks the pixels. Not here: the 4-color CGA modes and the 256-color mode 13h, which show black.
-  - [ ] **5.4 ReactOS.** (Opus, high) What ReactOS needs while it installs: maybe the disk's command to empty its buffers, and DMA for speed. A test starts the installed ReactOS and checks its desktop. Download: ReactOS's boot CD from reactos.org, about 100 to 150 MB.
+  - [x] **5.4 ReactOS.** ReactOS 0.4.15 installs from its CD (`pc\reactos.iso`, from `tools\get-pc.ps1`) onto `pc\reactos.img`, and starts to its desktop. It needed 256 MiB of memory, the RTC's periodic interrupt (`vm/rtc.c`), the bus master's ports in BAR 4 of the IDE chip (`vm/disk_dma.c`, without DMA moves yet), and SET FEATURES and FLUSH CACHE in `vm/disk.c`. A guest that tries out the graphics card's BAR no longer takes the BIOS away (`vm/bus.c`). `vm/tests_reactos.c` starts a copy of the installed disk and checks the desktop. The lesson, with the install steps, is `docs/lessons/12-reactos.md`.
   - [ ] **5.5 Windows 2000 or XP.** (Opus, high) What's still missing, maybe ACPI to turn the PC off. The user brings their own CD image and key. This step is a guess, and gets a better plan after 5.4.
 
-**Next:** step 5.4, on Opus at high effort. Stage 4 is done when the user has tried the mouse in KolibriOS. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** step 5.5, on Opus at high effort. Try ReactOS yourself first: `build\vm.exe --disk pc\reactos.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin`. Stage 4 is done when the user has tried the mouse in KolibriOS. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -56,6 +56,7 @@
 
 - **FreeDOS sometimes freezes**, and it's rare. Once, it stopped getting typed keys at the prompt, after a restart. Another time it stopped in `fdapm warmboot`, at `Resetting DOS filesystem and BIOS disk handler...`: new keys did nothing, and the VM used about 56% of a CPU thread. That one came in 1 of 3 long runs, each with 8 starts and 25 commands per start. We don't know the reason. Both look as if the guest stops getting interrupts, but that's only a guess. If `vm-tests-dos.exe` fails once, run it again.
 - **`shutdown` crashes in the installed FreeDOS**, if it started with JEMMEX, its memory driver, which is the normal menu option. It stops with `JemmEx: exception 06`, after `Disks stopped`. Without JEMMEX (option 5, `fdapm poweroff`), the VM turns off. We don't know the reason. A guess: SeaBIOS has no ACPI port to turn the PC off, so it only halts the CPU, and JEMMEX doesn't let it. Closing the window is safe. Look at it again when the PC gets ACPI.
+- **The first ReactOS install once stopped at 92% of the copy** (file `explorer_old.exe`), with the VM using a whole CPU thread and the disk no longer written. The install after it, with the same code, went through. We don't know the reason. If it comes back: press Tab+K in the window to enter ReactOS's debugger, but it reads commands only from the serial port, so start `vm.exe` with its input from another program.
 
 ## Facts about this PC
 
@@ -71,7 +72,11 @@
 - WHP does move RIP past `hlt` by itself. We measured it.
 - **SeaBIOS uses PCI** when port 0xCF8 answers. Then it looks for disks only on PCI, through the IDE function. That one says that both cables keep their old ports and IRQs (0x1F0, IRQ 14, and 0x170, IRQ 15). Without a BIOS, nobody answers at the PCI ports, so Linux and KodasOS don't see PCI.
 - The graphics card's pixels are hidden until the BIOS turns on its memory in the PCI table. SeaBIOS puts them just below 4 GiB (QEMU's card gets 0xFD000000). If a guest chooses an address that is already used, they stay hidden. SeaBIOS starts the card's program from the settings file `pci1234,1111.rom`, so the program knows which PCI device it belongs to.
-- The guest can't see the PCI devices' own ROMs (position 0x30 is 0), and the IDE function has no BAR for DMA yet. Port 0xCF9, which can restart some PCs, isn't there.
+- The guest can't see the PCI devices' own ROMs (position 0x30 is 0). Port 0xCF9, which can restart some PCs, isn't there.
+- The IDE function has the bus master's 16 ports in BAR 4. ReactOS's driver (UniATA) only looks at the second cable when they're there. They keep their values and say when a cable called the CPU, but they move nothing: the disks say that they can't do DMA.
+- When a guest tries out the graphics card's BAR with all 1s, its address covers the BIOS. Then the pixels stay hidden, as for any address over the RAM or the BIOS. Otherwise taking them away later took the BIOS too, and a restart found nothing at 0xFFFFFFF0.
+- Every guest that starts with a BIOS gets 256 MiB of memory. ReactOS's setup needs more than 64.
+- ReactOS's CD writes a debug log to the serial port. Its debugger (`kdb:>`) reads commands from there too: `bt`, `disasm 0x... L 20`. The release has no names for the addresses.
 - SeaBIOS learns about the PC from files in the settings device (`vm/settings.c`, QEMU's "fw_cfg"). More names that it knows: `vgaroms/...` for the graphics card's program, `floppyimg/...` for a floppy disk in memory, and `bootorder`. `etc/show-boot-menu` turns the boot menu on. It waits 2.5 seconds for Esc (`etc/boot-menu-wait`, in milliseconds).
 - At the start, only the last 128 KiB of SeaBIOS are below 1 MiB, as in QEMU. SeaBIOS unlocks that memory with the PAM bytes of the host bridge and copies the rest itself. In our PC that memory is always normal RAM, also after SeaBIOS "locks" it again, so the guest can still write there.
 - **With a screen, SeaBIOS doesn't use the serial port** (`etc/sercon-port`) for its text and keys. The window has both now, the tests read its pixels and send it keys, and the guest's programs may want the port for themselves. Without a screen, SeaBIOS still uses the terminal.
@@ -90,10 +95,11 @@
 - SeaBIOS copies the floppy disk to the guest's memory, so what the guest writes there is gone after a restart. The file never changes. There's no floppy drive, so a system that looks for one itself finds nothing. KolibriOS doesn't need it, because it reads its disk through the BIOS.
 - **Windows refuses an interrupt while the CPU waits for one more instruction**, as after `sti`. So `hv_interrupt` first ends that wait, and then gives the interrupt. The other order failed if the guest used a port right after `sti`.
 - SeaBIOS restarts the PC by making the CPU crash on purpose, if the keyboard chip doesn't do it. So with a BIOS, `HV_STOP_CRASH` means "restart".
-- The disk only moves data through its port (no DMA), and needs sector numbers, not cylinders and heads. Each of the two cables has room for one disk. It refuses the command to empty its buffers, because SeaBIOS never uses it. Linux and Windows will need it in stage 5.
+- The disk only moves data through its port (no DMA), and needs sector numbers, not cylinders and heads. Each of the two cables has room for one disk. It accepts FLUSH CACHE, SET FEATURES, RECALIBRATE and SET GEOMETRY, and does nothing for them. It refuses SET MULTIPLE, and IDENTIFY says so. Without DMA, ReactOS copies its files in about 5 minutes.
 - The disk isn't the slow part: it moves about 4 MB per second, and starting FreeDOS reads 0.6 MB. FreeDOS needs about 13 seconds for its menu because it sleeps for 7, and its CD driver searches for 4.5. Now the second cable (0x170) answers that it's empty, and the menu comes after 11 seconds.
 - A DOS prompt uses a whole CPU thread, because DOS asks for a key again and again. The installed FreeDOS starts FDAPM, and then it rests: it uses less than 1% of a thread.
 - A BIOS remembers only 15 keys that nobody has read. A test that types has to wait a bit after each one (`fake_text`).
+- The ReactOS test uses a copy of `pc\reactos.img`, which the user installs once (lesson 12). Without it, that test fails and says how to make it.
 - The tests always use a clean copy of the FreeDOS disk. The one in `pc/` is the user's. To get a clean one, delete it and run `tools\get-pc.ps1`.
 - With a BIOS, an address without a device answers with all bits on. Without one, it still stops the VM and is explained.
 - **Linux uses our PIC and PIT, without a LAPIC, ACPI or PCI.** It accepts that. The LAPIC and IOAPIC wait until a guest needs them (stage 5 or 7).
@@ -118,7 +124,7 @@
 - neofetch comes from its author's GitHub, version 7.1.0. Alpine 3.25 only has `fastfetch`, which is similar.
 - The Linux files aren't in Git. `get-linux.ps1` checks their hashes. If Alpine deletes one, keep the copy in `linux/` or change the version.
 - The guest's clock stops while the PC is suspended, so it doesn't have to catch up with hours of ticks.
-- The PIT doesn't have the "read back" command. The RTC doesn't interrupt, and ignores a guest that changes the date. The serial port says it has buffers, but holds one character. No guest needs more yet.
+- The PIT doesn't have the "read back" command. The RTC has the periodic interrupt (IRQ 8), but not the alarm or the one per second, and ignores a guest that changes the date. The serial port says it has buffers, but holds one character. No guest needs more yet.
 - The RTC gives local time with a BIOS, for DOS and Windows, and UTC without one, for Linux. A Linux that starts from a disk will need a choice (stage 6).
 - A restart without a BIOS closes the VM, because nobody in the PC could start the guest again.
 - WHP can't create a CPU again after deleting it (error 0x80070057). So a restart writes all its registers instead.

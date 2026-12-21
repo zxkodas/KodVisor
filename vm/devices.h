@@ -58,6 +58,7 @@ bool serial_take_call(Serial *serial);
 #define IRQ_KEYBOARD 1
 #define IRQ_SERIAL 4
 #define IRQ_NETWORK 5
+#define IRQ_RTC 8
 #define IRQ_MOUSE 12
 #define IRQ_DISK 14 // the first cable. The second one has 15
 
@@ -159,13 +160,25 @@ void pit_forget_late_ticks(Pit *pit, uint64_t now);
 typedef struct {
     uint8_t chosen; // the position that the guest will read or write
     uint8_t memory[RTC_MEMORY_SIZE];
+    uint8_t reasons;    // why it called the CPU. The guest reads them, and that clears them
+    uint64_t next_tick; // of the periodic interrupt. 0: not planned yet. PIT_NEVER: it's off
 } Rtc;
 
 void rtc_init(Rtc *rtc);
+// When the PC restarts. The memory stays, because of the battery, but the calls stop.
+void rtc_restart(Rtc *rtc);
 
 // "offset" is the port minus RTC_PORT. "now" is in nanoseconds since the start of 1970,
 // in UTC: the world's common time, without time zones.
 void rtc_write(Rtc *rtc, uint16_t offset, uint8_t value);
-uint8_t rtc_read(const Rtc *rtc, uint16_t offset, uint64_t now);
+uint8_t rtc_read(Rtc *rtc, uint16_t offset, uint64_t now);
+
+// The periodic interrupt: the chip can call the CPU again and again, up to 8192 times per second.
+// Systems like ReactOS and Windows use it to measure how fast the CPU is. Here "now" is the
+// time of the PIT, which doesn't jump like the date can.
+// When the next tick is due, or PIT_NEVER.
+uint64_t rtc_next_tick(const Rtc *rtc);
+// Returns true if a tick is due and the CPU must be called now.
+bool rtc_take_tick(Rtc *rtc, uint64_t now);
 
 #endif

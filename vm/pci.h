@@ -69,7 +69,11 @@ void pci_add_bar(PciFunction *function, int bar, uint32_t size, uint8_t bits);
 
 // What the PCI devices of a PC with an Intel 440FX chipset are, as in QEMU. Windows and ReactOS
 // know them well. The graphics card comes in pci_add_vga, because not every PC has one.
-void pci_add_chipset(Pci *pci);
+// Returns the IDE function. One of its BARs has the ports of the bus master (see disk_dma.c),
+// 8 for each cable.
+#define PCI_IDE_DMA_BAR 4
+#define PCI_IDE_DMA_PORT_COUNT 16
+PciFunction *pci_add_chipset(Pci *pci);
 PciFunction *pci_add_vga(Pci *pci, uint32_t pixels_size);
 
 // What a function's table says when the PC gets power: no addresses yet, and nothing allowed.
@@ -84,5 +88,7 @@ uint32_t pci_read(const Pci *pci, uint16_t offset, uint8_t size);
 
 // Where the memory of this BAR is, or 0 if the guest can't use it now.
 uint64_t pci_memory_address(const PciFunction *function, int bar);
+// The same for a BAR of ports: its first port, or 0.
+uint16_t pci_port_address(const PciFunction *function, int bar);
 
 #endif

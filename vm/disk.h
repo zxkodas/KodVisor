@@ -59,6 +59,12 @@ typedef struct {
         bool wants_packet;
         uint8_t sense_key, sense_code; // why the last command failed
     } cd;
+    // The cable's part of the bus master (see disk_dma.c).
+    struct {
+        uint8_t command;
+        uint8_t status;
+        uint32_t table; // where the list of memory pieces is
+    } dma;
 } Disk;
 
 // Also use this when the PC restarts. An empty cable doesn't need it: zeros are enough.
@@ -81,5 +87,14 @@ uint8_t disk_read_control(const Disk *disk);
 // Returns true once for each interrupt that is due. Afterwards, "line" says whether the disk
 // still wants it.
 bool disk_take_call(Disk *disk);
+
+// The bus master: a part of the PCI IDE chip that can move sectors to and from the memory by
+// itself ("DMA", direct memory access). Each cable has 8 of its ports. Ours can't move anything
+// yet, and the disks say so, but drivers need its ports anyway: its status says whether a cable
+// called the CPU. "offset" is the port minus the cable's first port of the bus master.
+#define DISK_DMA_PORT_COUNT 8
+#define DISK_DMA_CALLED 0x04 // in its status: the cable called the CPU
+void disk_dma_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value);
+uint32_t disk_dma_read(const Disk *disk, uint16_t offset, uint8_t size);
 
 #endif

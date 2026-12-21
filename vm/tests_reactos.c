@@ -1,0 +1,98 @@
+// Starts ReactOS from a hard disk where it is installed, and looks at its desktop: the size, the
+// taskbar, the background and the names of the icons. Then the VM has to rest, because ReactOS
+// has nothing to do. ReactOS needs the RTC's periodic interrupt, the bus master's ports and the
+// disk's settings commands to get this far.
+#include "tests.h"
+#include "tests_screen.h"
+
+#define DESKTOP_WIDTH 800
+#define DESKTOP_HEIGHT 600
+#define BOOT_TIME 180000 // milliseconds. It takes about 40 seconds
+
+#define TASKBAR 0x005087
+// The background is a picture that goes from one blue to another, so each row has its color.
+#define BACKGROUND_TOP 0x10478B    // at y = 10
+#define BACKGROUND_MIDDLE 0x0E3F79 // at y = 300
+
+static uint32_t pixel_at(int x, int y)
+{
+    return screen_pixels[y * DESKTOP_WIDTH + x] & 0xFFFFFF;
+}
+
+// Like screen_expect, with more patience: ReactOS starts many things before its desktop.
+static bool wait_for_desktop(HWND window)
+{
+    RECT size = {0};
+    ULONGLONG start = GetTickCount64();
+    while (size.right != DESKTOP_WIDTH || size.bottom != DESKTOP_HEIGHT) {
+        if (GetTickCount64() - start > BOOT_TIME) break;
+        Sleep(200);
+        GetClientRect(window, &size);
+    }
+    CHECK(size.right, DESKTOP_WIDTH);
+    CHECK(size.bottom, DESKTOP_HEIGHT);
+    if (size.right != DESKTOP_WIDTH || !screen_use_size(DESKTOP_WIDTH, DESKTOP_HEIGHT)) return false;
+    do {
+        screen_read(window);
+        if (pixel_at(400, 590) == TASKBAR) return true;
+        Sleep(200);
+    } while (GetTickCount64() - start < BOOT_TIME);
+    CHECK(pixel_at(400, 590), TASKBAR);
+    return false;
+}
+
+static bool is_white(uint32_t color)
+{
+    return (color & 0xFF) > 0xE0 && (color >> 8 & 0xFF) > 0xE0 && (color >> 16) > 0xE0;
+}
+
+static void check_desktop(HWND window)
+{
+    Sleep(5000); // the icons and the clock come last
+    screen_read(window);
+    int taskbar = 0;
+    for (int x = 60; x < 640; x++) taskbar += pixel_at(x, 590) == TASKBAR;
+    CHECK(taskbar > 560, true); // the whole row, maybe with a button for a window
+    CHECK(pixel_at(400, 10), BACKGROUND_TOP);
+    CHECK(pixel_at(700, 300), BACKGROUND_MIDDLE);
+    // The names under the icons on the left are white letters. Below them is the logo.
+    int letters = 0;
+    for (int y = 0; y < 320; y++) {
+        for (int x = 0; x < 80; x++) letters += is_white(pixel_at(x, y));
+    }
+    CHECK(letters > 200, true);
+    if (letters <= 200) printf("Only %d white pixels where the icons' names are\n", letters);
+}
+
+static void use_reactos(HWND window, HANDLE vm)
+{
+    if (!screen_expect(window, "Booting from Hard Disk...") || !wait_for_desktop(window)) return;
+    check_desktop(window);
+
+    // Nobody does anything, so ReactOS waits with the CPU halted, and our VM rests too.
+    uint64_t before = screen_time_used(vm);
+    Sleep(3000);
+    uint64_t used = screen_time_used(vm) - before;
+    if (used > 600) printf("It used %llu ms of CPU in 3 seconds\n", used);
+    CHECK(used <= 600, true);
+}
+
+int main(int argc, char **argv)
+{
+    // vm.exe, the BIOS, the graphics card's program and the disk
+    if (argc != 5) return 2;
+    if (!screen_prepare(argv[3])) return 1;
+    char options[1024];
+    snprintf(options, sizeof(options), "--disk \"%s\" --screen \"%s\" --bios \"%s\"",
+             argv[4], argv[3], argv[2]);
+    PROCESS_INFORMATION process;
+    if (screen_start_vm(argv[1], options, &process)) {
+        HWND window = screen_wait_for_window();
+        CHECK(window != NULL, true);
+        if (window) use_reactos(window, process.hProcess);
+        screen_end_vm(window, &process);
+    }
+    if (failures) return 1;
+    printf("ok      ReactOS starts from its disk and shows its desktop: %d checks\n", checks);
+    return 0;
+}

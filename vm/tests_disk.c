@@ -96,6 +96,10 @@ static void test_identify(Disk *disk)
     CHECK(words[100], FAKE_COUNT);
     CHECK(words[27], 'V' << 8 | 'M');
     CHECK(words[46], ' ' << 8 | ' ');
+    CHECK(words[47], 0x8000); // no READ MULTIPLE
+    CHECK(words[64], 3);      // PIO modes 3 and 4
+    CHECK(words[83], 0x7400); // long commands, FLUSH CACHE and FLUSH CACHE LONG
+    CHECK(words[86], 0x3400);
 
     // A disk of 1 TiB says its full size only where there is room for it.
     Disk big;
@@ -194,6 +198,44 @@ static void test_mistakes(Disk *disk)
     CHECK(disk_read(disk, STATUS, 1), HAS_DATA); // it works again
 }
 
+// Commands that systems send while they start. They change nothing here, but must work.
+static void test_settings(Disk *disk)
+{
+    // RECALIBRATE, SET GEOMETRY, FLUSH CACHE, FLUSH CACHE LONG, SET FEATURES
+    static const uint8_t accepted[] = {0x10, 0x91, 0xE7, 0xEA, 0xEF};
+    disk_read(disk, STATUS, 1);
+    disk_take_call(disk); // the guest answered the last call, so the line is off now
+    for (int i = 0; i < (int)sizeof(accepted); i++) {
+        command(disk, accepted[i], 0, 0);
+        CHECK(disk_take_call(disk), true);
+        CHECK(disk_read(disk, STATUS, 1), READY);
+        CHECK(disk_read(disk, ERROR_PORT, 1), 0);
+        CHECK(disk_take_call(disk), false);
+    }
+    command(disk, 0xC6, 0, 8); // SET MULTIPLE: ours can't, and IDENTIFY says so
+    CHECK(disk_read(disk, STATUS, 1), FAILED);
+}
+
+// The bus master's ports. Ours moves nothing yet, but its status says when the cable called.
+static void test_bus_master(Disk *disk)
+{
+    disk_dma_write(disk, 4, 4, 0x12345677);
+    CHECK(disk_dma_read(disk, 4, 4), 0x12345674); // the table starts at a multiple of 4
+    disk_dma_write(disk, 0, 1, 0xFF);
+    CHECK(disk_dma_read(disk, 0, 1), 0x09); // only "start" and "direction" exist
+    disk_dma_write(disk, 0, 1, 0);
+    CHECK(disk_dma_read(disk, 2, 1), 0x04); // the commands before called
+    disk_dma_write(disk, 2, 1, 0x64); // the BIOS: clear that, and both disks may move data alone
+    CHECK(disk_dma_read(disk, 2, 1), 0x60);
+    command(disk, 0xE7, 0, 0);
+    CHECK(disk_take_call(disk), true);
+    CHECK(disk_dma_read(disk, 2, 1), 0x64); // the cable called
+    disk_dma_write(disk, 2, 1, 0x64);       // writing a 1 there clears it
+    CHECK(disk_dma_read(disk, 2, 1), 0x60);
+    CHECK(disk_dma_read(disk, 0, 4), 0x00600000); // 4 ports at once
+    disk_read(disk, STATUS, 1);
+}
+
 static void test_file(void)
 {
     char path[512];
@@ -274,6 +316,8 @@ void test_disk(void)
     test_identify(&disk);
     test_moving(&disk);
     test_mistakes(&disk);
+    test_settings(&disk);
+    test_bus_master(&disk);
     test_file();
     test_empty_cable();
 }

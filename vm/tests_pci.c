@@ -53,7 +53,7 @@ static void list_devices(Pci *pci, char *list, size_t room)
 void test_pci(void)
 {
     static Pci pci;
-    pci_add_chipset(&pci);
+    PciFunction *ide = pci_add_chipset(&pci);
     PciFunction *vga = pci_add_vga(&pci, 16 * 1024 * 1024);
     char list[256];
     list_devices(&pci, list, sizeof(list));
@@ -91,6 +91,15 @@ void test_pci(void)
     write_at(&pci, 2, 0, PCI_COMMAND, 2, PCI_USES_PORTS | PCI_USES_MEMORY | 0x100);
     CHECK(read_at(&pci, 2, 0, PCI_COMMAND, 2), PCI_USES_PORTS | PCI_USES_MEMORY);
     CHECK(pci_memory_address(vga, 0), 0xFC000000);
+
+    // The bus master of the disks' chip needs 16 ports. Bit 0 says that they're ports.
+    const int dma_bar = PCI_BAR0 + PCI_IDE_DMA_BAR * 4;
+    write_at(&pci, 1, 1, dma_bar, 4, 0xFFFFFFFF);
+    CHECK(read_at(&pci, 1, 1, dma_bar, 4), 0xFFFFFFF1);
+    write_at(&pci, 1, 1, dma_bar, 4, 0xC000);
+    CHECK(pci_port_address(ide, PCI_IDE_DMA_BAR), 0); // the guest doesn't allow them yet
+    write_at(&pci, 1, 1, PCI_COMMAND, 2, PCI_USES_PORTS);
+    CHECK(pci_port_address(ide, PCI_IDE_DMA_BAR), 0xC000);
 
     // What the device is can't change. Its own settings and the IRQ can.
     write_at(&pci, 2, 0, PCI_VENDOR, 4, 0);

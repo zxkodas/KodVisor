@@ -61,7 +61,7 @@ Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsani
 # hypervisor and a window. Some tests are separate programs, which come below.
 $all = @(Get-ChildItem (Join-Path $root "vm\*.c") | ForEach-Object { "vm\$($_.Name)" })
 $whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_emulator', 'window', 'alarm', 'keyboard'
-$separate = 'tests_console', 'tests_window', 'tests_screen', 'tests_dos', 'tests_kolibri'
+$separate = 'tests_console', 'tests_window', 'tests_screen', 'tests_dos', 'tests_kolibri', 'tests_reactos'
 $notInTests = @($whole + $separate | ForEach-Object { "vm\$_.c" })
 Invoke-Compile 'vm' (@($all -notlike 'vm\tests*') + 'vm\vm.rc') @('/O2')
 Invoke-Compile 'vm-tests' @($all | Where-Object { $notInTests -notcontains $_ }) @('/Od', '/Zi', '/fsanitize=address')
@@ -72,6 +72,7 @@ Invoke-Compile 'vm-tests-console' @('vm\tests_console.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-window' @('vm\tests_window.c', 'vm\tests_screen.c', 'vm\window.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-dos' @('vm\tests_dos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-kolibri' @('vm\tests_kolibri.c', 'vm\tests_screen.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-reactos' @('vm\tests_reactos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 
 # KodasOS runs without Windows. /GS- and /Zl leave out the parts of C that need
 # Windows or the C library. /BASE is the address where the VM loads it.

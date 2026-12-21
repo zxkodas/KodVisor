@@ -195,6 +195,18 @@ if ((Test-Path $bios) -and (Test-Path $floppy)) {
     Write-Result 'KolibriOS' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
 }
 
+# The user installs ReactOS once, as docs\lessons\12-reactos.md shows. The test works on a copy,
+# because closing the VM is like pulling the plug, and the disk in the pc folder is the user's.
+$reactos = Join-Path $PSScriptRoot 'pc\reactos.img'
+if ((Test-Path $bios) -and (Test-Path $reactos)) {
+    $copy = "$build\tests-reactos.img"
+    Copy-Item $reactos $copy
+    Invoke-TestProgram 'vm-tests-reactos' "$build\vm.exe" $bios $vgabios $copy
+    Remove-Item $copy
+} else {
+    Write-Result 'ReactOS' $false 'It is missing. Install it as docs\lessons\12-reactos.md shows.'
+}
+
 $kernel = Join-Path $PSScriptRoot 'linux\vmlinuz-virt'
 $initramfs = "$build\initramfs.cpio"
 if ((Test-Path $kernel) -and (Test-Path $initramfs)) {

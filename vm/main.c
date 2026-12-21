@@ -13,8 +13,9 @@
 #include <string.h>
 #include <windows.h>
 
-#define SMALL_MEMORY (64 * 1024 * 1024)  // 64 MiB, plenty for KodasOS and the BIOS
-#define LINUX_MEMORY (256 * 1024 * 1024) // 256 MiB
+#define SMALL_MEMORY (64 * 1024 * 1024) // 64 MiB, plenty for KodasOS
+// 256 MiB, for Linux and for the systems that the BIOS starts. ReactOS can't install with less
+#define BIG_MEMORY (256 * 1024 * 1024)
 
 #define MIB (1024 * 1024)
 #define MAX_DISK_SIZE (2 * 1024 * 1024) // in MiB. Old systems can't use more than 2 TiB
@@ -341,7 +342,7 @@ int main(int argc, char **argv)
     DiskFile disks[DISK_CABLES] = {0}, cd_file = {0};
     HvStart start;
     int exit_code = 2;
-    if (!machine_create(&machine, is_linux ? LINUX_MEMORY : SMALL_MEMORY, &keyboard,
+    if (!machine_create(&machine, is_linux || bios_path ? BIG_MEMORY : SMALL_MEMORY, &keyboard,
                         write_char, read_key)) {
         printf("Can't create the VM: %s\n", machine.hv.error);
     } else if (bios_path ? load_bios(&machine, guest_path, &guest, screen_path != NULL)

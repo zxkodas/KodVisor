@@ -50,15 +50,18 @@ void pci_add_bar(PciFunction *function, int bar, uint32_t size, uint8_t bits)
     function->table[PCI_BAR0 + bar * 4] = bits;
 }
 
-void pci_add_chipset(Pci *pci)
+PciFunction *pci_add_chipset(Pci *pci)
 {
     pci_add(pci, 0, 0, INTEL, HOST_BRIDGE, 0x060000); // class 6: bridge. 0: to the CPU
     PciFunction *isa = pci_add(pci, 1, 0, INTEL, ISA_BRIDGE, 0x060100); // 1: to the old devices
     isa->table[PCI_HEADER] = 0x80; // so the guest looks for function 1 too
-    // Class 1: storage. Subclass 1: IDE. Bit 7 of the last byte: it could move data itself
-    // (that comes in a later step). The other bits are 0: both cables keep their old ports and
-    // IRQs, so DOS still finds them.
-    pci_add(pci, 1, 1, INTEL, IDE, 0x010180);
+    // Class 1: storage. Subclass 1: IDE. Bit 7 of the last byte: it has a "bus master", which
+    // can move data itself. Its 16 ports are in BAR 4. ReactOS only looks at the second cable
+    // if they're there. The other bits are 0: both cables keep their old ports and IRQs, so DOS
+    // still finds them.
+    PciFunction *ide = pci_add(pci, 1, 1, INTEL, IDE, 0x010180);
+    pci_add_bar(ide, PCI_IDE_DMA_BAR, PCI_IDE_DMA_PORT_COUNT, PCI_BAR_PORTS);
+    return ide;
 }
 
 PciFunction *pci_add_vga(Pci *pci, uint32_t pixels_size)
@@ -164,4 +167,10 @@ uint64_t pci_memory_address(const PciFunction *function, int bar)
 {
     if (!(function->table[PCI_COMMAND] & PCI_USES_MEMORY)) return 0;
     return read32(function->table + PCI_BAR0 + bar * 4) & ~0xFu;
+}
+
+uint16_t pci_port_address(const PciFunction *function, int bar)
+{
+    if (!(function->table[PCI_COMMAND] & PCI_USES_PORTS)) return 0;
+    return (uint16_t)(read32(function->table + PCI_BAR0 + bar * 4) & ~0x3u);
 }

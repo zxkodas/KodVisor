@@ -10,7 +10,9 @@ New-Item -ItemType Directory -Force $folder | Out-Null
 foreach ($file in $files) {
     $path = Join-Path $folder $file.Name
     if (-not (Test-Path $path)) {
-        Invoke-WebRequest $file.From -OutFile "$path.new" -UseBasicParsing
+        # The user agent tells the server which program asks. SourceForge sends a web page to
+        # browsers and the file itself to download tools like Wget, so we say we are one.
+        Invoke-WebRequest $file.From -OutFile "$path.new" -UseBasicParsing -UserAgent 'Wget'
         # The hash is like a fingerprint of the file. If one byte changes, the hash changes too.
         $hash = (Get-FileHash "$path.new" -Algorithm SHA256).Hash
         if ($hash -ne $file.Hash) {

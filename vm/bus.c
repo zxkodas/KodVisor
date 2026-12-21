@@ -115,6 +115,16 @@ static bool use_disk(Machine *machine, uint16_t port, uint8_t size, bool is_writ
             return true;
         }
     }
+    // The bus master's ports are where the BIOS put them, if the guest allows them.
+    const PciFunction *ide = machine->ide_function;
+    uint16_t dma_port = ide ? pci_port_address(ide, PCI_IDE_DMA_BAR) : 0;
+    if (dma_port && owns(port, dma_port, PCI_IDE_DMA_PORT_COUNT)) {
+        int cable = (port - dma_port) / DISK_DMA_PORT_COUNT;
+        uint16_t offset = (port - dma_port) % DISK_DMA_PORT_COUNT;
+        if (is_write) disk_dma_write(&machine->disks[cable], offset, size, written);
+        else *answer = disk_dma_read(&machine->disks[cable], offset, size);
+        return true;
+    }
     return false;
 }
 
@@ -125,6 +135,15 @@ void bus_pci_changed(Machine *machine)
     // when the guest allows it. If the address can't be used, they stay hidden, as on a real PC
     // with a wrong address. The guest then finds nothing there, but our program goes on.
     uint64_t address = pci_memory_address(machine->vga_function, 0);
+    // To learn the size, a guest writes all 1s, and the address becomes the last 16 MiB under
+    // 4 GiB, where the BIOS is. ReactOS does that while the card answers. The pixels must not
+    // cover the BIOS or the RAM then: later, taking them away would take those away too.
+    const Hypervisor *hv = &machine->hv;
+    uint64_t end = address + hv->extra_size;
+    if (address < hv->memory_size || (address < hv->rom_address + hv->rom_size
+                                      && end > hv->rom_address)) {
+        address = 0;
+    }
     hv_move_memory(&machine->hv, address);
 }
 

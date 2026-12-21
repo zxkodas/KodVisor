@@ -24,6 +24,7 @@ typedef struct {
     Settings settings; // empty if there is no BIOS
     Pci pci;           // empty too
     PciFunction *vga_function; // the graphics card on it, or NULL
+    PciFunction *ide_function; // the disks' chip on it, or NULL
     Vga vga;
     KeyboardChip keyboard;
     void *lock; // an SRWLOCK of Windows. See bus_lock

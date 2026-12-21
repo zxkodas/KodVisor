@@ -343,6 +343,38 @@ static void test_rtc(void)
     CHECK(read_rtc(&rtc, 0x40, now), 0xAB);
 }
 
+// ReactOS turns the periodic interrupt on at 1024 Hz, and counts the calls.
+static void test_rtc_periodic(void)
+{
+    const uint64_t ms = 1000000, period = 976562; // 1/1024 of a second, in nanoseconds
+    Rtc rtc;
+    rtc_init(&rtc);
+    CHECK(rtc_next_tick(&rtc), PIT_NEVER); // off at first
+    CHECK(rtc_take_tick(&rtc, 0), false);
+    rtc_write(&rtc, 0, 0x0B);
+    rtc_write(&rtc, 1, 0x42); // on, with 24 hours
+    CHECK(rtc_take_tick(&rtc, 10 * ms), false); // this plans the first one
+    CHECK(rtc_next_tick(&rtc), 10 * ms + period);
+    CHECK(rtc_take_tick(&rtc, 10 * ms + period - 1), false);
+    CHECK(rtc_take_tick(&rtc, 11 * ms), true);
+    CHECK(rtc_take_tick(&rtc, 12 * ms), false); // nobody read the reasons, so no new call
+    CHECK(read_rtc(&rtc, 0x0C, 0), 0xC0);       // a call, for the periodic interrupt
+    CHECK(read_rtc(&rtc, 0x0C, 0), 0);          // reading cleared them
+    CHECK(rtc_take_tick(&rtc, 13 * ms), true);
+    read_rtc(&rtc, 0x0C, 0);
+    CHECK(rtc_take_tick(&rtc, 1000 * ms), true); // after a long pause, only one call
+    read_rtc(&rtc, 0x0C, 0);
+    CHECK(rtc_take_tick(&rtc, 1000 * ms + 1), false);
+
+    rtc_write(&rtc, 0, 0x0A);
+    rtc_write(&rtc, 1, 0x2F); // rate 15: 2 Hz
+    CHECK(rtc_take_tick(&rtc, 0), false);
+    CHECK(rtc_next_tick(&rtc), 500 * ms);
+    rtc_restart(&rtc); // turns it off, and keeps the rest
+    CHECK(rtc_next_tick(&rtc), PIT_NEVER);
+    CHECK(read_rtc(&rtc, 0x0B, 0), 0x02);
+}
+
 void test_devices(void)
 {
     test_serial();
@@ -356,4 +388,5 @@ void test_devices(void)
     test_pit_reading();
     test_pit_counter_2();
     test_rtc();
+    test_rtc_periodic();
 }

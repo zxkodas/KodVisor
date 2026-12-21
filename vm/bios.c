@@ -69,7 +69,7 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool u
     if (!hv_add_rom(&machine->hv, END_OF_4_GIB - size, bios, size)) return machine->hv.error;
     copy_to_low_memory(machine);
     if (!add_settings(machine, uses_terminal)) return "there's no room for its settings";
-    pci_add_chipset(&machine->pci);
+    machine->ide_function = pci_add_chipset(&machine->pci);
     machine->has_bios = true;
     machine->has_local_time = true; // DOS and Windows expect that. Linux prefers UTC
     return NULL;

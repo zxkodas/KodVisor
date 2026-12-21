@@ -17,6 +17,9 @@ $files = @(
     @{ Name = '7zr.exe' # 7-Zip 26.06, which opens that file. Windows can't. 0.6 MB
        From = 'https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe'
        Hash = 'E80DB2DAD715A6C5ADABE292D31ED54E11F4E9B99CA349827B50573B175891BC' }
+    @{ Name = 'reactos-bootcd.zip' # ReactOS 0.4.15, a free system like Windows: its install CD. 117 MB
+       From = 'https://downloads.sourceforge.net/project/reactos/ReactOS/0.4.15/ReactOS-0.4.15-release-1-gdbb43bbaeb2-x86-iso.zip'
+       Hash = '2BE97D87FD43C93185AA841C1742FE9265C58ABA0E517E20122DF19D9ADD1935' }
 )
 $pc = Join-Path (Split-Path $PSScriptRoot) 'pc'
 & (Join-Path $PSScriptRoot 'download.ps1') $pc $files
@@ -36,3 +39,12 @@ if (-not (Test-Path (Join-Path $pc 'kolibri.img'))) {
     if ($LASTEXITCODE -ne 0) { throw "7zr.exe can't open kolibrios-img.7z" }
 }
 Write-Host 'ok      kolibri.img'
+
+# The CD image is inside the zip. The VM only reads it, but it's big, so it's opened only once.
+$iso = 'ReactOS-0.4.15-release-1-gdbb43bbaeb2-x86.iso'
+if (-not (Test-Path (Join-Path $pc 'reactos.iso'))) {
+    & "$env:SystemRoot\System32\tar.exe" -xf (Join-Path $pc 'reactos-bootcd.zip') -C $pc $iso
+    if ($LASTEXITCODE -ne 0) { throw "Can't open reactos-bootcd.zip" }
+    Rename-Item (Join-Path $pc $iso) 'reactos.iso'
+}
+Write-Host 'ok      reactos.iso'

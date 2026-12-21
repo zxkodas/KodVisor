@@ -125,6 +125,7 @@ void machine_reset(Machine *machine)
     pci_reset(&machine->pci);
     bus_pci_changed(machine);
     serial_init(&machine->serial, machine->serial.context, machine->serial.write_char);
+    rtc_restart(&machine->rtc);
     for (int i = 0; i < DISK_CABLES; i++) {
         if (machine->disks[i].storage.sector_count) disk_restart(&machine->disks[i]);
     }
@@ -195,6 +196,8 @@ static void update_timer(Machine *machine)
     if (!pic_is_waiting(&machine->pic, IRQ_TIMER) && pit_take_tick(&machine->pit, now)) {
         pic_raise(&machine->pic, IRQ_TIMER);
     }
+    // The RTC needs no such care: it calls again only after the guest has answered.
+    if (rtc_take_tick(&machine->rtc, now)) pic_raise(&machine->pic, IRQ_RTC);
 }
 
 static void set_alarm(Machine *machine)
@@ -206,6 +209,9 @@ static void set_alarm(Machine *machine)
         uint64_t next_tick = pit_next_tick(&machine->pit);
         if (next_tick < next) next = next_tick;
     }
+    uint64_t rtc_tick = rtc_next_tick(&machine->rtc);
+    if (rtc_tick == 0) rtc_tick = alarm_now(); // just turned on: it plans its first tick now
+    if (rtc_tick < next) next = rtc_tick;
     if (next != PIT_NEVER) alarm_set(&machine->alarm, next);
 }
 
