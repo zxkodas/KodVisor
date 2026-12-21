@@ -1,0 +1,21 @@
+// The CD drive's side of a disk cable. A CD drive speaks ATAPI: it's the hard disk's connection
+// again, but the guest sends commands as "packets" of 12 bytes, the same ones that SCSI drives
+// understand. disk.c calls these when the cable has a CD drive (disk->is_cd).
+#ifndef ATAPI_H
+#define ATAPI_H
+
+#include "disk.h"
+
+#define CD_BLOCK_SIZE 2048 // a CD has bigger sectors than a disk. We call them blocks
+
+// After a reset, a drive says what it is with numbers in the registers. A CD drive says 0xEB14.
+void atapi_set_signature(Disk *disk);
+
+// The command that the guest wrote in the last register.
+void atapi_command(Disk *disk, uint8_t command);
+
+// The guest moves bytes through the data port: the packet goes in, and the answer comes out.
+void atapi_write_data(Disk *disk, uint8_t size, uint32_t value);
+uint32_t atapi_read_data(Disk *disk, uint8_t size);
+
+#endif

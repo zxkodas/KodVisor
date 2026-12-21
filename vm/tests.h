@@ -21,6 +21,7 @@ void test_devices(void); // in tests_devices.c
 void test_bios(void); // in tests_bios.c
 void test_pci(void); // in tests_pci.c
 void test_disk(void); // in tests_disk.c
+void test_cd(void); // in tests_cd.c
 void test_keyboard(void); // in tests_keyboard.c
 void test_mouse(void); // in tests_mouse.c
 void test_vga(void); // in tests_vga.c

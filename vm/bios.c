@@ -136,6 +136,14 @@ void bios_add_disk(Machine *machine, const DiskStorage *storage)
     rtc_write(&machine->rtc, 1, MODERN_NUMBERS);
 }
 
+const char *bios_add_cd(Machine *machine, const DiskStorage *storage)
+{
+    Disk *cd = &machine->disks[DISK_CABLES - 1];
+    if (cd->storage.sector_count) return "the second cable has a disk already";
+    disk_init_cd(cd, storage);
+    return NULL;
+}
+
 void bios_restart(Machine *machine)
 {
     machine_reset(machine);

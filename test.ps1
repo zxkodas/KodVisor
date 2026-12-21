@@ -149,6 +149,23 @@ if (Test-Path $bios) {
         "Can't use $build\missing.img: can't open it" 2
     Test-Guest 'a file that is not a disk' @('--disk', "$build\crash.bin", '--bios', $bios) `
         "Can't use $build\crash.bin: this isn't a disk" 2
+    Test-Guest 'a file that is not a CD' @('--cd', "$build\crash.bin", '--bios', $bios) `
+        "Can't use $build\crash.bin: this isn't a CD image" 2
+    # SeaBIOS finds the CD drive, reads its catalog and starts the program on it. With a hard
+    # disk that is empty, the BIOS finds nothing to start there and goes on to the CD.
+    New-BootCd "$build\boot.iso" 'Hello from the CD'
+    Test-Steps 'a CD starts' @('--cd', "$build\boot.iso", '--bios', $bios) {
+        Wait-Text 'Hello from the CD'
+        Wait-End 0
+    }
+    $empty = "$build\tests-cd-empty.img"
+    if (Test-Path $empty) { Remove-Item $empty }
+    & "$build\vm.exe" --new-disk $empty 10 | Out-Null
+    Test-Steps 'a CD starts after an empty disk' @('--disk', $empty, '--cd', "$build\boot.iso", '--bios', $bios) {
+        Wait-Text 'Hello from the CD'
+        Wait-End 0
+    }
+    Remove-Item $empty, "$build\boot.iso"
     Test-Guest 'a file that is not a floppy disk' @('--floppy', "$build\crash.bin", '--bios', $bios) `
         "Can't use $build\crash.bin: this isn't a floppy disk" 2
 } else {

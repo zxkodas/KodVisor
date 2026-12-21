@@ -24,6 +24,11 @@ const char *bios_add_floppy(Machine *machine, const uint8_t *bytes, size_t size)
 // the first one.
 void bios_add_disk(Machine *machine, const DiskStorage *storage);
 
+// Adds a CD drive, with a disc in it. It goes on the second cable, so a hard disk can only be on
+// the first. The BIOS starts from the CD if there's no hard disk with a system. Returns NULL, or
+// what went wrong.
+const char *bios_add_cd(Machine *machine, const DiskStorage *storage);
+
 // What the restart button of a PC does. Afterwards, machine_run starts the BIOS again.
 void bios_restart(Machine *machine);
 

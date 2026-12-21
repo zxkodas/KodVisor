@@ -106,6 +106,7 @@ int main(void)
     test_bios();
     test_pci();
     test_disk();
+    test_cd();
     test_keyboard();
     test_mouse();
     test_vga();

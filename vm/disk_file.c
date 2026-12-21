@@ -28,11 +28,18 @@ static bool write_sector(void *context, uint64_t sector, const uint8_t *bytes)
         && count == SECTOR_SIZE;
 }
 
-const char *disk_file_open(DiskFile *file, const char *path, DiskStorage *storage)
+// A CD never changes, so its file can be shared with other programs, and can be read-only.
+static bool refuse_write(void *context, uint64_t sector, const uint8_t *bytes)
+{
+    (void)context, (void)sector, (void)bytes;
+    return false;
+}
+
+static const char *open_file(DiskFile *file, const char *path, DiskStorage *storage, bool is_cd)
 {
     file->handle = NULL;
-    HANDLE handle = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL,
-                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE handle = CreateFileA(path, is_cd ? GENERIC_READ : GENERIC_READ | GENERIC_WRITE,
+                                FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (handle == INVALID_HANDLE_VALUE) {
         switch (GetLastError()) {
         case ERROR_SHARING_VIOLATION: return "another program is using it";
@@ -41,16 +48,28 @@ const char *disk_file_open(DiskFile *file, const char *path, DiskStorage *storag
         }
     }
     LARGE_INTEGER size;
-    if (!GetFileSizeEx(handle, &size) || size.QuadPart == 0 || size.QuadPart % SECTOR_SIZE) {
+    // A CD has blocks of 2048 bytes, and a file that ends in the middle of one is damaged.
+    LONGLONG unit = is_cd ? 2048 : SECTOR_SIZE;
+    if (!GetFileSizeEx(handle, &size) || size.QuadPart == 0 || size.QuadPart % unit) {
         CloseHandle(handle);
-        return "this isn't a disk";
+        return is_cd ? "this isn't a CD image" : "this isn't a disk";
     }
     file->handle = handle;
     *storage = (DiskStorage){
         .sector_count = size.QuadPart / SECTOR_SIZE,
-        .context = file, .read = read_sector, .write = write_sector
+        .context = file, .read = read_sector, .write = is_cd ? refuse_write : write_sector
     };
     return NULL;
+}
+
+const char *disk_file_open(DiskFile *file, const char *path, DiskStorage *storage)
+{
+    return open_file(file, path, storage, false);
+}
+
+const char *disk_file_open_cd(DiskFile *file, const char *path, DiskStorage *storage)
+{
+    return open_file(file, path, storage, true);
 }
 
 void disk_file_close(DiskFile *file)

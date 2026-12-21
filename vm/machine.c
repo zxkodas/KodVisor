@@ -126,8 +126,7 @@ void machine_reset(Machine *machine)
     bus_pci_changed(machine);
     serial_init(&machine->serial, machine->serial.context, machine->serial.write_char);
     for (int i = 0; i < DISK_CABLES; i++) {
-        DiskStorage storage = machine->disks[i].storage;
-        if (storage.sector_count) disk_init(&machine->disks[i], &storage);
+        if (machine->disks[i].storage.sector_count) disk_restart(&machine->disks[i]);
     }
     // The network isn't part of the PC, so it doesn't restart. Its old connections get no more
     // answers from the guest, and end.

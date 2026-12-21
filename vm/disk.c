@@ -4,39 +4,10 @@
 // disk writes to the memory itself, and the CPU can do something else meanwhile.
 #include "disk.h"
 
+#include "atapi.h"
+#include "disk_ports.h"
+
 #include <string.h>
-
-// The ports.
-enum {
-    DATA = 0,
-    ERROR_OR_FEATURES = 1, // what went wrong, when the guest reads it
-    COUNT = 2,             // of sectors
-    SECTOR_LOW = 3,        // these three are the number of the first sector
-    SECTOR_MIDDLE = 4,
-    SECTOR_HIGH = 5,
-    DEVICE = 6,            // which disk, and the highest part of a short sector number
-    STATUS_OR_COMMAND = 7
-};
-
-// In DEVICE.
-#define USES_SECTOR_NUMBERS 0x40
-#define SECOND_DISK 0x10
-
-// In the status.
-#define STATUS_BUSY 0x80
-#define STATUS_READY 0x50 // two bits: the disk turns, and its head is in the right place
-#define STATUS_DATA 0x08  // the guest has to read or write the data port now
-#define STATUS_ERROR 0x01
-
-// Errors.
-#define ERROR_BAD_SECTOR 0x40
-#define ERROR_NO_SUCH_SECTOR 0x10
-#define ERROR_REFUSED 0x04
-
-// In the control port.
-#define CONTROL_READ_PREVIOUS 0x80
-#define CONTROL_RESET 0x04
-#define CONTROL_NO_INTERRUPTS 0x02
 
 // Commands. "Long" ones have sector numbers of 48 bits instead of 28. With 28 bits, a disk
 // can't have more than 128 GiB.
@@ -50,9 +21,11 @@ static void reset(Disk *disk)
 {
     memset(disk->registers, 0, sizeof(disk->registers));
     memset(disk->previous, 0, sizeof(disk->previous));
-    // Guests look at these two to know what is connected. A CD drive has other numbers.
+    memset(&disk->cd, 0, sizeof(disk->cd));
+    // Guests look at these to know what is connected. A CD drive has other numbers.
     disk->registers[COUNT] = 1;
     disk->registers[SECTOR_LOW] = 1;
+    if (disk->is_cd) atapi_set_signature(disk);
     disk->status = STATUS_READY;
     disk->error = 1; // after a reset this isn't an error. It means "I'm fine"
     disk->is_calling = false;
@@ -62,6 +35,18 @@ void disk_init(Disk *disk, const DiskStorage *storage)
 {
     *disk = (Disk){.storage = *storage};
     reset(disk);
+}
+
+void disk_init_cd(Disk *disk, const DiskStorage *storage)
+{
+    *disk = (Disk){.storage = *storage, .is_cd = true};
+    reset(disk);
+}
+
+void disk_restart(Disk *disk)
+{
+    if (disk->is_cd) disk_init_cd(disk, &disk->storage);
+    else disk_init(disk, &disk->storage);
 }
 
 // A command ends, or a sector can move. The guest gets an interrupt for both.
@@ -179,6 +164,10 @@ static void identify(Disk *disk)
 
 static void start_command(Disk *disk, uint8_t command)
 {
+    if (disk->is_cd) {
+        atapi_command(disk, command);
+        return;
+    }
     disk->is_writing = false;
     disk->sectors_left = 0;
     switch (command) {
@@ -220,6 +209,10 @@ static bool is_there(const Disk *disk)
 void disk_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value)
 {
     if (offset == DATA) {
+        if (disk->is_cd) {
+            atapi_write_data(disk, size, value);
+            return;
+        }
         for (int i = 0; i < size; i++) {
             if (!(disk->status & STATUS_DATA) || !disk->is_writing) return;
             disk->block[disk->position] = (uint8_t)(value >> 8 * i);
@@ -240,6 +233,7 @@ void disk_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value)
 uint32_t disk_read(Disk *disk, uint16_t offset, uint8_t size)
 {
     if (offset == DATA) {
+        if (disk->is_cd) return atapi_read_data(disk, size);
         uint32_t value = 0;
         for (int i = 0; i < size; i++) {
             if (!(disk->status & STATUS_DATA) || disk->is_writing) break;

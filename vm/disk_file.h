@@ -13,6 +13,9 @@ typedef struct {
 // Two VMs that write on the same disk would destroy its contents.
 // Returns NULL, or what went wrong.
 const char *disk_file_open(DiskFile *file, const char *path, DiskStorage *storage);
+// The same for a CD image, a file with the contents of a CD, which is often called an ISO. The
+// file is only read, and the guest can't change it.
+const char *disk_file_open_cd(DiskFile *file, const char *path, DiskStorage *storage);
 void disk_file_close(DiskFile *file); // also works if it was never open
 
 // Makes a file for a new disk, full of zeros. Windows only uses space for the parts that the

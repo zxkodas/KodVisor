@@ -177,6 +177,15 @@ static bool add_disk(Machine *machine, DiskFile *file, const char *path)
     return !problem;
 }
 
+static bool add_cd(Machine *machine, DiskFile *file, const char *path)
+{
+    DiskStorage storage;
+    const char *problem = disk_file_open_cd(file, path, &storage);
+    if (!problem) problem = bios_add_cd(machine, &storage);
+    if (problem) printf("Can't use %s: %s\n", path, problem);
+    return !problem;
+}
+
 static bool add_floppy(Machine *machine, const char *path, const File *floppy)
 {
     const char *problem = bios_add_floppy(machine, floppy->bytes, floppy->size);
@@ -261,6 +270,8 @@ static int show_help(void)
            "                   card. It needs --bios\n"
            "--disk disk.img    adds a hard disk, which is this file. The guest changes it. It\n"
            "                   needs --bios. Use it twice for two disks. The first one starts\n"
+           "--cd disc.iso      adds a CD drive with this disc, which the guest can't change. It\n"
+           "                   needs --bios. The first disk starts, and if it can't, the CD\n"
            "--new-disk         makes the file for an empty disk, of 500 MB here, and ends\n"
            "--floppy disk.img  adds a floppy disk, and starts from it. The file never changes.\n"
            "                   It needs --bios\n"
@@ -284,7 +295,7 @@ int main(int argc, char **argv)
     if (argc == 4 && strcmp(argv[1], "--new-disk") == 0) return make_disk(argv[2], argv[3]);
 
     int shared_port = 0;
-    const char *bios_path = NULL, *screen_path = NULL, *floppy_path = NULL;
+    const char *bios_path = NULL, *screen_path = NULL, *floppy_path = NULL, *cd_path = NULL;
     const char *disk_paths[DISK_CABLES];
     int disk_count = 0;
     int next = 1; // the next argument to look at
@@ -299,6 +310,8 @@ int main(int argc, char **argv)
             screen_path = value;
         } else if (strcmp(argv[next], "--floppy") == 0) {
             floppy_path = value;
+        } else if (strcmp(argv[next], "--cd") == 0) {
+            cd_path = value;
         } else if (strcmp(argv[next], "--disk") == 0) {
             if (disk_count == DISK_CABLES) return show_help();
             disk_paths[disk_count++] = value;
@@ -308,7 +321,7 @@ int main(int argc, char **argv)
     }
     int files = argc - next;
     if (bios_path ? files != 0 : files != 1 && files != 2) return show_help();
-    if ((screen_path || floppy_path || disk_count) && !bios_path) return show_help();
+    if ((screen_path || floppy_path || cd_path || disk_count) && !bios_path) return show_help();
 
     // Normally C may keep text for a while before it shows it. A prompt would come
     // too late, so turn that off.
@@ -325,7 +338,7 @@ int main(int argc, char **argv)
     Machine machine;
     static Keyboard keyboard; // "static" because they're big. They start with zeros
     static Window window;
-    DiskFile disks[DISK_CABLES] = {0};
+    DiskFile disks[DISK_CABLES] = {0}, cd_file = {0};
     HvStart start;
     int exit_code = 2;
     if (!machine_create(&machine, is_linux ? LINUX_MEMORY : SMALL_MEMORY, &keyboard,
@@ -337,6 +350,8 @@ int main(int argc, char **argv)
         while (added < disk_count && add_disk(&machine, &disks[added], disk_paths[added])) added++;
         if (added < disk_count) {
             // add_disk said why
+        } else if (cd_path && !add_cd(&machine, &cd_file, cd_path)) {
+            // add_cd said why
         } else if (floppy_path && !add_floppy(&machine, floppy_path, &floppy)) {
             // add_floppy said why
         } else if (screen_path && !add_screen(&machine, &window, screen_path, &screen)) {
@@ -352,6 +367,7 @@ int main(int argc, char **argv)
     keyboard_destroy(&keyboard);
     machine_destroy(&machine);
     for (int i = 0; i < DISK_CABLES; i++) disk_file_close(&disks[i]);
+    disk_file_close(&cd_file);
     free(guest.bytes);
     free(initramfs.bytes);
     free(screen.bytes);

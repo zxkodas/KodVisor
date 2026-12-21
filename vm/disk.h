@@ -44,10 +44,31 @@ typedef struct {
     uint32_t sectors_left;
     bool is_calling; // it did something, and the guest doesn't know it yet
     bool line;       // the wire to the PIC is on
+    // A CD drive is a Disk too, with other commands (see atapi.c). It reads the same kind of
+    // storage, but its sectors are 2048 bytes, which are 4 of ours.
+    bool is_cd;
+    struct {
+        uint8_t packet[12];       // the command that the guest sent
+        uint8_t data[2048];       // what is moving to the guest now
+        uint32_t size, position;  // how much of "data" is real, and how much has moved
+        uint32_t chunk_end;       // the guest takes "data" in pieces, and this is the end of one
+        uint32_t limit;           // the biggest piece that the guest said it can take
+        uint32_t next_block;      // the next block of the CD that is still to load
+        uint32_t blocks_left;
+        int packet_position;      // how many bytes of the command came already
+        bool wants_packet;
+        uint8_t sense_key, sense_code; // why the last command failed
+    } cd;
 } Disk;
 
 // Also use this when the PC restarts. An empty cable doesn't need it: zeros are enough.
 void disk_init(Disk *disk, const DiskStorage *storage);
+
+// The same, but this cable has a CD drive. Its storage must not be written.
+void disk_init_cd(Disk *disk, const DiskStorage *storage);
+
+// What a restart does: the cable keeps its storage and its kind, and all the rest is new.
+void disk_restart(Disk *disk);
 
 // "offset" is the port minus the cable's first port. Only the first port moves more than 1 byte.
 void disk_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value);

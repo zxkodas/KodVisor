@@ -156,3 +156,51 @@ function Get-Hash([byte[]]$bytes) {
     $hasher = [Security.Cryptography.SHA256]::Create()
     return -join ($hasher.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })
 }
+
+# Makes a CD image that starts a tiny program, which prints "text" and stops. The BIOS finds it
+# in 3 steps: block 17 says where the "boot catalog" is, the catalog says where the program is,
+# and the program is one block. Blocks of a CD have 2048 bytes. The first 16 are empty.
+function New-BootCd($path, $text) {
+    $blocks = 21
+    $cd = New-Object byte[] ($blocks * 2048)
+    function Put($block, $offset, [byte[]]$bytes) { $bytes.CopyTo($cd, $block * 2048 + $offset) }
+    $ascii = [Text.Encoding]::ASCII
+    # Block 16: the volume descriptor. Only the start is here, since the BIOS doesn't read it.
+    Put 16 0 ([byte[]](1) + $ascii.GetBytes('CD001') + [byte[]](1))
+    # Block 17: the boot record. At byte 71, the number of the block with the catalog (19).
+    Put 17 0 ([byte[]](0) + $ascii.GetBytes('CD001') + [byte[]](1) + $ascii.GetBytes('EL TORITO SPECIFICATION'))
+    Put 17 71 ([BitConverter]::GetBytes([uint32]19))
+    Put 18 0 ([byte[]](255) + $ascii.GetBytes('CD001') + [byte[]](1)) # the end of the descriptors
+    # Block 19: the catalog. The first entry says "this is a catalog for PCs". All its 16-bit
+    # numbers have to add up to 0, which the check number at byte 28 makes true.
+    $entry = New-Object byte[] 32
+    $entry[0] = 1
+    $entry[30] = 0x55; $entry[31] = 0xAA
+    $sum = 0
+    for ($i = 0; $i -lt 32; $i += 2) { $sum += $entry[$i] + $entry[$i + 1] * 256 }
+    $check = (0x10000 - ($sum % 0x10000)) % 0x10000
+    $entry[28] = $check % 256; $entry[29] = [Math]::Floor($check / 256)
+    Put 19 0 $entry
+    # The second entry is the program: 0x88 is "it starts", media 0 is "run it as it is", and it
+    # takes 4 sectors of 512 bytes, which is one block, at block 20.
+    $boot = New-Object byte[] 32
+    $boot[0] = 0x88
+    $boot[6] = 4
+    ([BitConverter]::GetBytes([uint32]20)).CopyTo($boot, 8)
+    Put 19 32 $boot
+    # Block 20: the program. It works wherever the BIOS puts it, because it asks the CPU where it is
+    # with "call" and "pop". Then it sends each letter to the serial port.
+    $code = [byte[]](
+        0x0E, 0x1F,             # push cs; pop ds
+        0xE8, 0x00, 0x00,       # call next
+        0x5E,                   # next: pop si
+        0x83, 0xC6, 0x11,       # add si, the text
+        0xBA, 0xF8, 0x03,       # mov dx, 0x3F8
+        0xAC, 0x84, 0xC0,       # again: lodsb; test al, al
+        0x74, 0x03, 0xEE,       # jz end; out dx, al
+        0xEB, 0xF8,             # jmp again
+        0xFA, 0xF4) + $ascii.GetBytes($text) + [byte[]](0) # end: cli; hlt
+    Put 20 0 $code
+    Put 20 510 ([byte[]](0x55, 0xAA))
+    [IO.File]::WriteAllBytes($path, $cd)
+}

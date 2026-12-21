@@ -32,12 +32,12 @@
 - [ ] **Stage 5:** More complete PC hardware, for ReactOS and then Windows 2000 or XP. The user approved this plan on 2026-12-18. Before each download, ask the user, with the file, source and size. Add it to `tools/get-pc.ps1` with its hash.
   - [x] **5.1 PCI.** `vm/pci.c` is the PCI bus (ports 0xCF8 and 0xCFC), with the chips of an Intel 440FX PC, as in QEMU: the host bridge, the ISA bridge and the IDE cables. The graphics card is on it too, and the BIOS chooses where its pixels are. That needs the card's PCI program, `pc\vgabios-stdvga.bin`, which replaces `vgabios.bin`. SeaBIOS copies itself now. `vm/tests_pci.c` lists the devices and tests their tables. FreeDOS and KolibriOS still start. The lesson is `docs/lessons/10-pci.md`.
   - Each open step names the model and effort for its session. Sonnet at medium effort is for a known device with clear tests. Opus at high effort is for plans and for hunting unknown problems.
-  - [ ] **5.2 A CD drive.** (Sonnet, medium) A CD drive on the second IDE cable (ATAPI), and `--cd file.iso`. SeaBIOS starts from it. A test reads sectors alone, and a small CD image starts. Download: a small bootable CD image, a few MB.
+  - [x] **5.2 A CD drive.** `vm/atapi.c` is a CD drive (ATAPI) on the second IDE cable, and `--cd file.iso` puts a disc in it, read-only. SeaBIOS starts from it (El Torito). `vm/tests_cd.c` sends each packet to the drive alone, and `test.ps1` boots a tiny CD that it makes itself (`New-BootCd`), alone and after an empty disk. So nothing was downloaded: ReactOS in 5.4 will be the first real CD. Not done yet: `MODE SENSE`, `GET CONFIGURATION`, `GET EVENT STATUS` and DMA. The lesson is `docs/lessons/11-cd.md`.
   - [ ] **5.3 Older graphics modes.** (Sonnet, medium) The 16-color mode (640 x 480, 4 bits per pixel), which Windows setup and ReactOS use. Pixel checks for a known picture.
   - [ ] **5.4 ReactOS.** (Opus, high) What ReactOS needs while it installs: maybe the disk's command to empty its buffers, and DMA for speed. A test starts the installed ReactOS and checks its desktop. Download: ReactOS's boot CD from reactos.org, about 100 to 150 MB.
   - [ ] **5.5 Windows 2000 or XP.** (Opus, high) What's still missing, maybe ACPI to turn the PC off. The user brings their own CD image and key. This step is a guess, and gets a better plan after 5.4.
 
-**Next:** step 5.2, on Sonnet at medium effort. Stage 4 is done when the user has tried the mouse in KolibriOS. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** step 5.3, on Sonnet at medium effort. Stage 4 is done when the user has tried the mouse in KolibriOS. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
