@@ -22,7 +22,7 @@ static HRESULT CALLBACK emulator_memory(void *context, WHV_EMULATOR_MEMORY_ACCES
     if (!is_hole && address < hv->memory_size && size <= hv->memory_size - address) {
         ram = hv->memory + address;
     }
-    if (hv->extra && address >= hv->extra_address
+    if (hv->extra_address && address >= hv->extra_address
         && address - hv->extra_address <= hv->extra_size - size) {
         ram = hv->extra + (address - hv->extra_address);
     }

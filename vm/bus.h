@@ -9,6 +9,10 @@
 uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write, uint32_t written);
 bool bus_use_address(void *context, uint64_t address, uint8_t size, bool is_write, uint64_t *value);
 
+// Call after the guest or a restart changed a PCI table. Moves the graphics card's pixels to
+// where its table says.
+void bus_pci_changed(Machine *machine);
+
 // Two threads use the graphics card and the keyboard chip: the main one, and the window's.
 // Whoever uses them takes the lock first. Then the other one waits until it's free again.
 void bus_lock(Machine *machine);

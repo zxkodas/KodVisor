@@ -4,7 +4,7 @@
 
 #define END_OF_4_GIB 0x100000000ull
 #define END_OF_1_MIB 0x100000
-#define LOW_COPY_SIZE 0x40000 // 256 KiB, from 0xC0000
+#define LOW_COPY_SIZE 0x20000 // 128 KiB, from 0xE0000
 #define MAX_SIZE 0x1000000    // 16 MiB
 #define PAGE_SIZE 0x1000      // the VM gets memory in pieces of this size
 
@@ -47,9 +47,11 @@ static bool add_settings(Machine *machine, bool uses_terminal)
         && settings_add(settings, "etc/boot-fail-wait", &never, sizeof(never));
 }
 
-// The end of the BIOS is also in the first 1 MiB, because 16-bit programs can't reach more. That
-// copy is in normal memory: SeaBIOS keeps its variables between its code. On a real PC it first
-// has to unlock that memory.
+// The end of the BIOS is also in the first 1 MiB, because 16-bit programs can't reach more. On a
+// real PC, these 128 KiB lead to the ROM. SeaBIOS then copies all of itself to normal memory,
+// after it has unlocked that memory with the PAM bytes of the host bridge. It keeps its variables
+// between its code there. In our PC this memory is always normal RAM: the PAM bytes change
+// nothing, and the guest can always write there. SeaBIOS doesn't mind.
 static void copy_to_low_memory(Machine *machine)
 {
     const Hypervisor *hv = &machine->hv;
@@ -67,9 +69,23 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool u
     if (!hv_add_rom(&machine->hv, END_OF_4_GIB - size, bios, size)) return machine->hv.error;
     copy_to_low_memory(machine);
     if (!add_settings(machine, uses_terminal)) return "there's no room for its settings";
+    pci_add_chipset(&machine->pci);
     machine->has_bios = true;
     machine->has_local_time = true; // DOS and Windows expect that. Linux prefers UTC
     return NULL;
+}
+
+// A program for a PCI card has a small table that says for which one. Ours is the "standard VGA"
+// of QEMU and Bochs. Its position is at 0x18, and it starts with "PCIR". The numbers of the maker
+// and the device come after that.
+static bool is_for_our_card(const uint8_t *program, size_t size)
+{
+    if (size < 0x1A) return false;
+    size_t at = program[0x18] | program[0x19] << 8;
+    if (at + 8 > size || memcmp(program + at, "PCIR", 4) != 0) return false;
+    uint16_t vendor = program[at + 4] | program[at + 5] << 8;
+    uint16_t device = program[at + 6] | program[at + 7] << 8;
+    return vendor == PCI_VGA_VENDOR && device == PCI_VGA_DEVICE;
 }
 
 const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t size)
@@ -78,13 +94,16 @@ const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t siz
     if (size < 2 || program[0] != 0x55 || program[1] != 0xAA) {
         return "this isn't the program of a graphics card";
     }
+    if (!is_for_our_card(program, size)) return "this is the program of another graphics card";
     if (!hv_remove_memory(&machine->hv, VGA_ADDRESS, VGA_SIZE)
-        || !hv_add_memory(&machine->hv, VGA_PIXELS_ADDRESS, VGA_PIXELS_SIZE)) {
+        || !hv_add_memory(&machine->hv, VGA_PIXELS_SIZE)) {
         return machine->hv.error;
     }
     machine->vga.pixels = machine->hv.extra;
-    // SeaBIOS copies every file that starts with "vgaroms/" to low memory, and starts it.
-    if (!settings_add(&machine->settings, "vgaroms/vgabios.bin", program, size)) {
+    machine->vga_function = pci_add_vga(&machine->pci, VGA_PIXELS_SIZE);
+    // SeaBIOS starts the program of a PCI device from a file with its numbers in the name. The
+    // program then asks the bus where the BIOS put the pixels.
+    if (!settings_add(&machine->settings, "pci1234,1111.rom", program, size)) {
         return "there's no room for its settings";
     }
     machine->has_screen = true;

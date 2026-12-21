@@ -105,10 +105,10 @@ foreach ($picture in $pictures) { $writer.Write([byte[]]$picture) }
 [IO.File]::WriteAllBytes("$root\vm\vm.ico", $file.ToArray())
 
 # The font is somewhere inside the graphics card's program. We find it by the shape of the A.
-$program = [IO.File]::ReadAllBytes("$root\pc\vgabios.bin")
+$program = [IO.File]::ReadAllBytes("$root\pc\vgabios-stdvga.bin")
 $hex = [BitConverter]::ToString($program)
 $font = $hex.IndexOf('00-00-10-38-6C-C6-C6-FE-C6-C6-C6-C6-00-00-00-00') / 3 - 65 * 16
-if ($font -lt 0) { throw 'The font was not found in vgabios.bin' }
+if ($font -lt 0) { throw 'The font was not found in vgabios-stdvga.bin' }
 
 function Draw-Text($graphics, $text, $color, $scale, $left, $top) {
     foreach ($letter in [int[]][char[]]$text) {

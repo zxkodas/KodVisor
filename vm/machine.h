@@ -10,6 +10,7 @@
 #include "nat.h"
 #include "netcard.h"
 #include "network.h"
+#include "pci.h"
 #include "settings.h"
 #include "vga.h"
 
@@ -21,6 +22,8 @@ typedef struct {
     Rtc rtc;
     Disk disks[DISK_CABLES]; // see bios_add_disk
     Settings settings; // empty if there is no BIOS
+    Pci pci;           // empty too
+    PciFunction *vga_function; // the graphics card on it, or NULL
     Vga vga;
     KeyboardChip keyboard;
     void *lock; // an SRWLOCK of Windows. See bus_lock

@@ -77,13 +77,13 @@ That's KodasOS. Type `help`, and `exit` to leave.
 
 ```powershell
 .\tools\get-pc.ps1
-.\build\vm.exe --disk pc\FD14LITE.img --screen pc\vgabios.bin --bios pc\bios-256k.bin
+.\build\vm.exe --disk pc\FD14LITE.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin
 ```
 
 **KolibriOS**, with its desktop. There's no mouse yet, but the Windows key opens its menu, and the arrows and Enter work there:
 
 ```powershell
-.\build\vm.exe --floppy pc\kolibri.img --screen pc\vgabios.bin --bios pc\bios-256k.bin
+.\build\vm.exe --floppy pc\kolibri.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin
 ```
 
 **Linux**, in the terminal. Downloads about 30 MB:

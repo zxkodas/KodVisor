@@ -1,0 +1,88 @@
+// The PCI bus, where newer PCs keep most of their devices. Each device has a small table, its
+// "configuration space" of 256 bytes, which says who made it, what kind of device it is and what
+// it needs. The BIOS and the OS read these tables to find the devices, without guessing ports.
+//
+// A device can need memory addresses or ports. It doesn't choose them itself: each "BAR" (base
+// address register) in its table says how much it needs, and the BIOS writes there where it
+// gets it. So two devices never use the same addresses.
+//
+// It's plain C, so the tests can use it alone.
+#ifndef PCI_H
+#define PCI_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// The guest writes which table it wants, and the position in it, to the first port. Then it reads
+// or writes that position through the other 4 ports.
+#define PCI_ADDRESS_PORT 0xCF8
+#define PCI_DATA_PORT 0xCFC
+#define PCI_DATA_PORT_COUNT 4
+
+#define PCI_MAX_FUNCTIONS 8
+#define PCI_BARS 6
+
+// Positions in each table.
+#define PCI_VENDOR 0x00   // who made it: 2 bytes
+#define PCI_DEVICE 0x02   // the maker's number for it: 2 bytes
+#define PCI_COMMAND 0x04  // what it may do. See below
+#define PCI_CLASS 0x09    // what kind of device: 3 bytes
+#define PCI_HEADER 0x0E   // the kind of table. Bit 7: the device has more than one function
+#define PCI_BAR0 0x10     // the first BAR. Each has 4 bytes
+#define PCI_IRQ_LINE 0x3C // which IRQ the BIOS chose. Only the guest uses it
+
+// Bits of PCI_COMMAND. A device only answers at its ports and addresses if the guest allows it.
+#define PCI_USES_PORTS 0x1
+#define PCI_USES_MEMORY 0x2
+#define PCI_MOVES_DATA 0x4 // it may use the memory itself, without the CPU (DMA)
+
+// The last bits of a BAR say what it is. They never change.
+#define PCI_BAR_PORTS 0x1
+#define PCI_BAR_PREFETCH 0x8 // memory that works like RAM. The CPU may read it before it's needed
+
+// The graphics card of QEMU and Bochs. Its program, vgabios-stdvga.bin, is made for these numbers.
+#define PCI_VGA_VENDOR 0x1234
+#define PCI_VGA_DEVICE 0x1111
+
+// One device, or one part of a device, which PCI calls a "function". A chip with several parts
+// has functions 0 to 7 at the same position on the bus.
+typedef struct {
+    uint8_t slot;     // its position on the bus, 0 to 31
+    uint8_t function; // 0 to 7
+    uint8_t table[256];
+    uint32_t bar_sizes[PCI_BARS]; // in bytes, a power of 2. 0: this BAR isn't used
+} PciFunction;
+
+typedef struct {
+    uint32_t address; // what the guest wrote to PCI_ADDRESS_PORT
+    PciFunction functions[PCI_MAX_FUNCTIONS];
+    int count;
+} Pci;
+
+// "kind" is the class, subclass and programming interface, in this order, in 3 bytes.
+// Returns NULL if there's no room.
+PciFunction *pci_add(Pci *pci, uint8_t slot, uint8_t function, uint16_t vendor, uint16_t device,
+                     uint32_t kind);
+
+// The function needs "size" bytes of memory, or ports if "bits" has PCI_BAR_PORTS.
+void pci_add_bar(PciFunction *function, int bar, uint32_t size, uint8_t bits);
+
+// What the PCI devices of a PC with an Intel 440FX chipset are, as in QEMU. Windows and ReactOS
+// know them well. The graphics card comes in pci_add_vga, because not every PC has one.
+void pci_add_chipset(Pci *pci);
+PciFunction *pci_add_vga(Pci *pci, uint32_t pixels_size);
+
+// What a function's table says when the PC gets power: no addresses yet, and nothing allowed.
+void pci_reset(Pci *pci);
+
+void pci_write_address(Pci *pci, uint32_t value);
+uint32_t pci_read_address(const Pci *pci);
+
+// "offset" is the port minus PCI_DATA_PORT.
+void pci_write(Pci *pci, uint16_t offset, uint8_t size, uint32_t value);
+uint32_t pci_read(const Pci *pci, uint16_t offset, uint8_t size);
+
+// Where the memory of this BAR is, or 0 if the guest can't use it now.
+uint64_t pci_memory_address(const PciFunction *function, int bar);
+
+#endif

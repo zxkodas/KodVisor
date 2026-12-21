@@ -130,7 +130,7 @@ New-Bios "$build\tiny-timer.bin" @{
 Test-Guest 'interrupts right after sti' @('--bios', "$build\tiny-timer.bin") "K`n[the guest turned itself off]" 0
 
 $bios = Join-Path $PSScriptRoot 'pc\bios-256k.bin'
-$vgabios = Join-Path $PSScriptRoot 'pc\vgabios.bin'
+$vgabios = Join-Path $PSScriptRoot 'pc\vgabios-stdvga.bin'
 if (Test-Path $bios) {
     Test-Steps 'SeaBIOS starts, and rests' @('--bios', $bios) {
         Wait-Text 'SeaBIOS (version rel-1.17.0'

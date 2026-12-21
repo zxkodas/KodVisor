@@ -1,12 +1,13 @@
-# Downloads what stage 4 needs into the pc folder.
+# Downloads what stages 4 and 5 need into the pc folder.
 # SeaBIOS is free software (LGPL). We use the copy that QEMU, another VM program, has ready.
 $files = @(
     @{ Name = 'bios-256k.bin' # SeaBIOS 1.17.0, 256 KB
        From = 'https://raw.githubusercontent.com/qemu/qemu/v11.2.0/pc-bios/bios-256k.bin'
        Hash = 'AE6F6AA973AACCC143F57AA960FB035FD9DE4DAEE4AD0CD713322F8C259E7650' }
-    @{ Name = 'vgabios.bin' # the graphics card's program, also from SeaBIOS, 38 KB
-       From = 'https://raw.githubusercontent.com/qemu/qemu/v11.2.0/pc-bios/vgabios.bin'
-       Hash = 'A7EA86BB06A58FF969FD0942E73B8EAE00CB58E4C90BCCBD900F6A3A01F54FBB' }
+    @{ Name = 'vgabios-stdvga.bin' # the graphics card's program, also from SeaBIOS, 39 KB. It asks
+       # the PCI bus where the card's pixels are
+       From = 'https://raw.githubusercontent.com/qemu/qemu/v11.2.0/pc-bios/vgabios-stdvga.bin'
+       Hash = 'E8FC9E55790DBE3CB31F019A3DEB57206BA6C54F5E581ADB2AB2677A9D391472' }
     @{ Name = 'FD14-LiteUSB.zip' # FreeDOS 1.4, a free DOS, on a small disk. 17 MB
        From = 'https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/FD14-LiteUSB.zip'
        Hash = '857DCD2EBF9D3D094320154DB5FB5B830ACBA6FB98F981A95A0CA7AB3350338B' }

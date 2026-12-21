@@ -114,11 +114,28 @@ bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t s
     return true;
 }
 
-bool hv_add_memory(Hypervisor *hv, uint64_t address, size_t size)
+bool hv_add_memory(Hypervisor *hv, size_t size)
 {
-    hv->extra_address = address;
     hv->extra_size = size;
-    return give_memory(hv, &hv->extra, address, size, CAN_READ | CAN_WRITE);
+    hv->extra = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!hv->extra) return ok(hv, "getting memory", HRESULT_FROM_WIN32(GetLastError()));
+    return true;
+}
+
+bool hv_move_memory(Hypervisor *hv, uint64_t address)
+{
+    if (address == hv->extra_address) return true;
+    if (hv->extra_address) {
+        HRESULT result = WHvUnmapGpaRange(hv->vm, hv->extra_address, hv->extra_size);
+        if (!ok(hv, "moving memory in the VM", result)) return false;
+        hv->extra_address = 0;
+    }
+    if (!address) return true;
+    HRESULT result = WHvMapGpaRange(hv->vm, hv->extra, address, hv->extra_size,
+                                    CAN_READ | CAN_WRITE);
+    if (!ok(hv, "moving memory in the VM", result)) return false;
+    hv->extra_address = address;
+    return true;
 }
 
 bool hv_remove_memory(Hypervisor *hv, uint64_t address, size_t size)

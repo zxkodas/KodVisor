@@ -28,7 +28,7 @@ typedef struct {
     uint64_t hole_address; // RAM that the guest can't use. See hv_remove_memory
     size_t hole_size;      // 0 if there is none
     uint8_t *extra; // memory of a device, or NULL. See hv_add_memory
-    uint64_t extra_address;
+    uint64_t extra_address; // 0 while the guest can't see it
     size_t extra_size;
     uint8_t *rom; // memory that the guest can't change, or NULL. See hv_add_rom
     uint64_t rom_address;
@@ -94,11 +94,16 @@ void hv_destroy(Hypervisor *hv);
 // of 4096.
 bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t size);
 
-// Gives the guest more memory at this address, full of zeros. The guest uses it as fast as its
+// Gets more memory for the guest, full of zeros, in hv->extra. The guest uses it as fast as its
 // RAM, without stopping. It's for a device that looks there by itself, such as a graphics card
-// with its pixels. They're in hv->extra. There can be only one. Both numbers must be multiples of
-// 4096.
-bool hv_add_memory(Hypervisor *hv, uint64_t address, size_t size);
+// with its pixels. There can be only one. "size" must be a multiple of 4096.
+// The guest can't see it until hv_move_memory gives it an address.
+bool hv_add_memory(Hypervisor *hv, size_t size);
+
+// Puts that memory at this address for the guest, or hides it if "address" is 0. The address
+// must be a multiple of 4096 and must not be used by anything else. The memory keeps its bytes.
+// If it fails, the memory is hidden.
+bool hv_move_memory(Hypervisor *hv, uint64_t address);
 
 // Takes a piece of RAM away from the guest, so a device can have its addresses. There can be
 // only one. Both numbers must be multiples of 4096.

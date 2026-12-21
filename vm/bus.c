@@ -118,6 +118,35 @@ static bool use_disk(Machine *machine, uint16_t port, uint8_t size, bool is_writ
     return false;
 }
 
+void bus_pci_changed(Machine *machine)
+{
+    if (!machine->vga_function) return;
+    // While the BIOS tries out the address, the pixels aren't there yet: the card only answers
+    // when the guest allows it. If the address can't be used, they stay hidden, as on a real PC
+    // with a wrong address. The guest then finds nothing there, but our program goes on.
+    uint64_t address = pci_memory_address(machine->vga_function, 0);
+    hv_move_memory(&machine->hv, address);
+}
+
+// The PCI tables. Only 4 bytes at once use the address port: 0xCF9, inside it, is another device.
+static bool use_pci(Machine *machine, uint16_t port, uint8_t size, bool is_write,
+                    uint32_t written, uint32_t *answer)
+{
+    if (port == PCI_ADDRESS_PORT && size == 4) {
+        if (is_write) pci_write_address(&machine->pci, written);
+        else *answer = pci_read_address(&machine->pci);
+        return true;
+    }
+    if (!owns(port, PCI_DATA_PORT, PCI_DATA_PORT_COUNT)) return false;
+    if (!is_write) {
+        *answer = pci_read(&machine->pci, port - PCI_DATA_PORT, size);
+        return true;
+    }
+    pci_write(&machine->pci, port - PCI_DATA_PORT, size, written);
+    bus_pci_changed(machine);
+    return true;
+}
+
 // Finds the device that owns a port. Returns its answer if the guest is reading.
 uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write, uint32_t written)
 {
@@ -161,6 +190,10 @@ uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write,
     }
     if (port == KEYBOARD_DATA_PORT || port == KEYBOARD_COMMAND_PORT) {
         return use_keyboard(machine, port, is_write, value);
+    }
+    uint32_t pci_answer = 0;
+    if (machine->has_bios && use_pci(machine, port, size, is_write, written, &pci_answer)) {
+        return pci_answer;
     }
     uint32_t disk_answer = 0;
     if (machine->has_bios && use_disk(machine, port, size, is_write, written, &disk_answer)) {

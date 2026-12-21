@@ -104,6 +104,7 @@ int main(void)
 {
     test_devices();
     test_bios();
+    test_pci();
     test_disk();
     test_keyboard();
     test_mouse();

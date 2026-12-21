@@ -35,7 +35,7 @@ We found it with a BIOS of 50 bytes that only counts and restarts. It's still in
 ```powershell
 .\build.ps1
 .\build\vm.exe --new-disk pc\my-dos.img 500
-.\build\vm.exe --disk pc\FD14LITE.img --disk pc\my-dos.img --screen pc\vgabios.bin --bios pc\bios-256k.bin
+.\build\vm.exe --disk pc\FD14LITE.img --disk pc\my-dos.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin
 ```
 
 1. Choose English, and then "No - Return to DOS". The installer can't prepare an empty disk here: it puts its own temporary disk at `D:` first, and then it gets confused.
@@ -46,7 +46,7 @@ We found it with a BIOS of 50 bytes that only counts and restarts. It's still in
 Now start your own disk. It's `C:` this time, because it's the only one:
 
 ```powershell
-.\build\vm.exe --disk pc\my-dos.img --screen pc\vgabios.bin --bios pc\bios-256k.bin
+.\build\vm.exe --disk pc\my-dos.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin
 ```
 
 Type `time /d`, and compare it with the clock of Windows. To turn the VM off, close the window. `shutdown` doesn't work yet with the normal start menu option.

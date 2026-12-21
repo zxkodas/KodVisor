@@ -107,8 +107,8 @@ uint16_t vga_read_mode(const Vga *vga, uint16_t offset)
     }
 }
 
-// A 16-bit program can't reach VGA_PIXELS_ADDRESS. It sees only a piece of 64 KiB, a "bank", at
-// the old address of the card, and a setting says which one.
+// A 16-bit program can't reach the pixels, far after 1 MiB. It sees only a piece of 64 KiB, a
+// "bank", at the old address of the card, and a setting says which one.
 uint8_t *vga_find_pixel_byte(const Vga *vga, uint32_t offset)
 {
     uint32_t position = vga->mode[BANK] * BANK_SIZE + offset;

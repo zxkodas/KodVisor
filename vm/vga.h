@@ -32,9 +32,8 @@
 #define VGA_TEXT_ADDRESS 0xB8000
 #define VGA_TEXT_SIZE 0x8000
 
-// Where the pixels of the high-resolution modes are. It's far after the end of the RAM. The
-// card's program expects exactly this address, because our PC has no PCI to ask for another one.
-#define VGA_PIXELS_ADDRESS 0xE0000000
+// How much memory the card has for the pixels of the high-resolution modes. Where it is, far after
+// the end of the RAM, is up to the BIOS: the card is on the PCI bus.
 #define VGA_PIXELS_SIZE (16 * 1024 * 1024)
 
 #define VGA_MAX_WIDTH 1280

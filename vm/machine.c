@@ -122,6 +122,8 @@ void machine_reset(Machine *machine)
     if (machine->hv.extra) memset(machine->hv.extra, 0, machine->hv.extra_size);
     init_devices(machine);
     bus_unlock(machine);
+    pci_reset(&machine->pci);
+    bus_pci_changed(machine);
     serial_init(&machine->serial, machine->serial.context, machine->serial.write_char);
     for (int i = 0; i < DISK_CABLES; i++) {
         DiskStorage storage = machine->disks[i].storage;
