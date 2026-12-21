@@ -132,19 +132,25 @@ void vga_write_memory(Vga *vga, uint32_t offset, uint8_t value)
         if (byte) *byte = value;
         return;
     }
-    if (!(vga->sequencer[SEQUENCER_WRITE] & 1 << FONT_PIECE) || offset >= sizeof(vga->font)) return;
-    vga->font[offset] = value;
+    if (vga->graphics[GRAPHICS_MODE] & 1) { // graphics, not text
+        if (vga_is_planar(vga)) vga_planar_write(vga, offset, value);
+        vga->changed = true;
+        return;
+    }
+    if (!(vga->sequencer[SEQUENCER_WRITE] & 1 << FONT_PIECE) || offset >= sizeof(vga->planes[0])) return;
+    vga->planes[FONT_PIECE][offset] = value;
     vga->changed = true;
 }
 
-uint8_t vga_read_memory(const Vga *vga, uint32_t offset)
+uint8_t vga_read_memory(Vga *vga, uint32_t offset)
 {
     if (vga_has_pixels(vga)) {
         const uint8_t *byte = vga_find_pixel_byte(vga, offset);
         return byte ? *byte : 0xFF;
     }
-    if ((vga->graphics[GRAPHICS_READ] & 3) != FONT_PIECE || offset >= sizeof(vga->font)) return 0xFF;
-    return vga->font[offset];
+    if (vga->graphics[GRAPHICS_MODE] & 1) return vga_is_planar(vga) ? vga_planar_read(vga, offset) : 0xFF;
+    if ((vga->graphics[GRAPHICS_READ] & 3) != FONT_PIECE || offset >= sizeof(vga->planes[0])) return 0xFF;
+    return vga->planes[FONT_PIECE][offset];
 }
 
 // Two settings that are one number.
@@ -187,7 +193,7 @@ static void draw_text(const Vga *vga, VgaPicture *picture)
             uint8_t letter = cell[0], color = cell[1];
             // Each bit is a pixel, from left to right. The bit after the last one stays for
             // the 9th pixel, which isn't in the font. It's empty, so letters don't touch.
-            int shape = vga->font[letter * LETTER_ROOM + line] << 1;
+            int shape = vga->planes[FONT_PIECE][letter * LETTER_ROOM + line] << 1;
             // But the lines of boxes have to touch. They're letters 0xC0 to 0xDF.
             if (mode & REPEAT_LAST_PIXEL && letter >= 0xC0 && letter <= 0xDF) shape |= shape >> 1 & 1;
             if (mode & TEXT_CAN_BLINK) { // then the highest bit means that, and not a color
@@ -222,9 +228,13 @@ bool vga_draw(Vga *vga, uint64_t now, VgaPicture *picture)
     memcpy(picture->text, vga->text, VGA_TEXT_SIZE);
 
     // While the guest changes the mode, it turns the screen off, because the settings don't
-    // fit together then. We also show black for the old graphics modes, which we don't have yet.
+    // fit together then. Other old graphics modes (like the 4-color ones) show black.
     if (vga->attribute_index & SCREEN_ON && !(vga->graphics[GRAPHICS_MODE] & 1)) {
         draw_text(vga, picture);
+        return true;
+    }
+    if (vga->attribute_index & SCREEN_ON && vga_is_planar(vga)) {
+        vga_draw_planar(vga, picture);
         return true;
     }
     if (!picture->width) { // the first picture. This is the normal size for text

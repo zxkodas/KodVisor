@@ -111,6 +111,7 @@ int main(void)
     test_mouse();
     test_vga();
     test_vga_modes();
+    test_vga_planar();
     test_network();
     test_internet();
     test_tcp();

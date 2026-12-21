@@ -42,7 +42,8 @@
 typedef struct {
     const uint8_t *text; // VGA_TEXT_SIZE bytes of the guest's memory
     uint8_t *pixels;     // VGA_PIXELS_SIZE bytes, also memory that the guest can use directly
-    uint8_t font[0x10000];
+    uint8_t planes[4][0x10000]; // the 4 pieces of memory. In text mode, piece 2 has the font
+    uint8_t latches[4];         // what the card last read, one byte from each piece
     uint8_t colors[256 * 3]; // red, green and blue, each from 0 to 63, or to 255
     uint16_t color_to_write; // positions in "colors"
     uint16_t color_to_read;
@@ -82,7 +83,7 @@ uint16_t vga_read_mode(const Vga *vga, uint16_t offset);
 
 // "offset" is the address minus VGA_ADDRESS.
 void vga_write_memory(Vga *vga, uint32_t offset, uint8_t value);
-uint8_t vga_read_memory(const Vga *vga, uint32_t offset);
+uint8_t vga_read_memory(Vga *vga, uint32_t offset); // reading fills the latches
 
 // Makes the picture that a screen would show. "now" is in nanoseconds, for what blinks.
 // Returns false if it would be the same as the one that "picture" already has. That one must
@@ -99,6 +100,13 @@ bool vga_has_8bit_colors(const Vga *vga);
 
 // Turns one of the 256 colors into a pixel. "bits" is how many bits its red, green and blue have.
 uint32_t vga_make_color(const Vga *vga, uint8_t number, int bits);
+
+// The old 16-color modes, which keep their pixels in the 4 pieces of memory. See vga_planar.c.
+// The guest's memory access, and the picture, if the card is in such a mode.
+bool vga_is_planar(const Vga *vga);
+void vga_planar_write(Vga *vga, uint32_t offset, uint8_t value);
+uint8_t vga_planar_read(Vga *vga, uint32_t offset);
+bool vga_draw_planar(const Vga *vga, VgaPicture *picture);
 
 // Where the guest's addresses from VGA_ADDRESS lead in a high-resolution mode. See vga_modes.c.
 // Returns NULL if there's nothing.
