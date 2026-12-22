@@ -347,3 +347,21 @@ void hv_stop(Hypervisor *hv)
 {
     WHvCancelRunVirtualProcessor(hv->vm, CPU, 0);
 }
+
+bool hv_read_clock(Hypervisor *hv, uint64_t *clock)
+{
+    const WHV_REGISTER_NAME name = WHvX64RegisterTsc;
+    WHV_REGISTER_VALUE value = {0};
+    bool worked = ok(hv, "reading the CPU's clock",
+                     WHvGetVirtualProcessorRegisters(hv->vm, CPU, &name, 1, &value));
+    *clock = value.Reg64;
+    return worked;
+}
+
+bool hv_write_clock(Hypervisor *hv, uint64_t clock)
+{
+    const WHV_REGISTER_NAME name = WHvX64RegisterTsc;
+    const WHV_REGISTER_VALUE value = {.Reg64 = clock};
+    return ok(hv, "setting the CPU's clock",
+              WHvSetVirtualProcessorRegisters(hv->vm, CPU, &name, 1, &value));
+}

@@ -18,4 +18,8 @@ void bus_pci_changed(Machine *machine);
 void bus_lock(Machine *machine);
 void bus_unlock(Machine *machine);
 
+// The same for the disks. It's another lock, so a slow disk doesn't stop the window's picture.
+void bus_lock_disks(Machine *machine);
+void bus_unlock_disks(Machine *machine);
+
 #endif

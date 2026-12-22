@@ -21,6 +21,10 @@ typedef struct {
 // notice a pause instead of having to catch up with hours of ticks.
 uint64_t alarm_now(void);
 
+// Stops that time, or lets it go on from where it was. All the devices use it, so for them a pause
+// never happened. Windows' timers don't know about it: an alarm still rings when it would have.
+void alarm_stop_time(bool stopped);
+
 // "ring" is called from another thread, so it must be safe to call at any moment.
 bool alarm_create(Alarm *alarm, void *context, void (*ring)(void *context));
 void alarm_destroy(Alarm *alarm);

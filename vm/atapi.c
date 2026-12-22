@@ -1,6 +1,6 @@
 // The CD drive. It only reads, and it does each command at once, like the hard disk.
-// Missing, because nothing we run needs it yet: a disc that is taken out, the commands that
-// ask about the drive's features (MODE SENSE, GET CONFIGURATION).
+// Missing, because nothing we run needs it yet: a guest that opens the drive itself, and the
+// commands that ask about its features (MODE SENSE, GET CONFIGURATION).
 #include "atapi.h"
 
 #include "disk_ports.h"
@@ -31,12 +31,21 @@
 #define READ_12 0xA8
 
 // Why a command failed: "sense" keys, and a code that says more.
+#define SENSE_NOT_READY 2
 #define SENSE_MEDIUM_ERROR 3
 #define SENSE_ILLEGAL_REQUEST 5
+#define SENSE_ATTENTION 6 // something happened that the guest didn't do
 #define CODE_UNREADABLE 0x11
 #define CODE_BAD_COMMAND 0x20
 #define CODE_BAD_ADDRESS 0x21
 #define CODE_BAD_FIELD 0x24
+#define CODE_CHANGED 0x28
+#define CODE_NO_DISC 0x3A
+
+// A drive can't call the guest when the user changes the disc. It says it with an error on the next
+// command. We say two things, one after the other, as if the drive had been open for a moment:
+// some systems only look for a new disc after they have seen an empty drive. QEMU does it too.
+enum { CHANGE_NONE, CHANGE_SAY_EMPTY, CHANGE_SAY_NEW };
 
 void atapi_set_signature(Disk *disk)
 {
@@ -81,10 +90,39 @@ static void refuse(Disk *disk)
     disk->is_calling = true;
 }
 
+void atapi_change_disc(Disk *disk, const DiskStorage *storage)
+{
+    disk->storage = *storage;
+    disk->cd.change = storage->sector_count ? CHANGE_SAY_EMPTY : CHANGE_NONE;
+    // A command may be in the middle of the old disc. It gets what the drive has read already, and
+    // then it fails, because load_block looks for this.
+    disk->cd.lost_disc = disk->cd.blocks_left > 0;
+}
+
+// Before a command that needs a disc. Returns false if it can't go on, and tells the guest why.
+static bool has_disc(Disk *disk)
+{
+    if (!disk->storage.sector_count || disk->cd.change == CHANGE_SAY_EMPTY) {
+        if (disk->cd.change == CHANGE_SAY_EMPTY) disk->cd.change = CHANGE_SAY_NEW;
+        fail(disk, SENSE_NOT_READY, CODE_NO_DISC);
+        return false;
+    }
+    if (disk->cd.change == CHANGE_SAY_NEW) {
+        disk->cd.change = CHANGE_NONE;
+        fail(disk, SENSE_ATTENTION, CODE_CHANGED);
+        return false;
+    }
+    return true;
+}
+
 // Gets the next block of the CD. A block is 4 sectors of the file.
 static bool load_block(Disk *disk)
 {
     const int parts = CD_BLOCK_SIZE / SECTOR_SIZE;
+    if (disk->cd.lost_disc) {
+        fail(disk, SENSE_NOT_READY, CODE_NO_DISC);
+        return false;
+    }
     for (int i = 0; i < parts; i++) {
         uint64_t sector = (uint64_t)disk->cd.next_block * parts + i;
         disk->uses++;
@@ -285,6 +323,8 @@ static void run_packet(Disk *disk)
     const uint8_t *packet = disk->cd.packet;
     switch (packet[0]) {
     case TEST_UNIT_READY:
+        if (has_disc(disk)) finish(disk);
+        break;
     case START_STOP_UNIT: // there's no tray to open
     case PREVENT_REMOVAL:
         finish(disk);
@@ -296,16 +336,16 @@ static void run_packet(Disk *disk)
         inquiry(disk);
         break;
     case READ_CAPACITY:
-        read_capacity(disk);
+        if (has_disc(disk)) read_capacity(disk);
         break;
     case READ_TOC:
-        read_toc(disk);
+        if (has_disc(disk)) read_toc(disk);
         break;
     case READ_10:
-        read_blocks(disk, get_big(packet + 2, 4), get_big(packet + 7, 2));
+        if (has_disc(disk)) read_blocks(disk, get_big(packet + 2, 4), get_big(packet + 7, 2));
         break;
     case READ_12:
-        read_blocks(disk, get_big(packet + 2, 4), get_big(packet + 6, 4));
+        if (has_disc(disk)) read_blocks(disk, get_big(packet + 2, 4), get_big(packet + 6, 4));
         break;
     default:
         fail(disk, SENSE_ILLEGAL_REQUEST, CODE_BAD_COMMAND);
@@ -338,6 +378,7 @@ void atapi_command(Disk *disk, uint8_t command)
     memset(&disk->cd.packet, 0, sizeof(disk->cd.packet));
     disk->cd.position = disk->cd.size = 0;
     disk->cd.blocks_left = 0;
+    disk->cd.lost_disc = false;
     disk->cd.wants_packet = false;
     disk->cd.by_dma = false;
     disk->dma.pending = false;

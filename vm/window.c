@@ -120,6 +120,7 @@ static bool open_window(Window *window)
     // Without this, Windows makes the picture bigger on some screens, and it gets blurry.
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
     window->hot = window->down = window->focus = TOOL_NONE;
+    tools_prepare(window);
     if (!draw_create(&window->bars, GetDpiForSystem()) || !make_windows(window)) {
         if (window->frame) DestroyWindow(window->frame);
         return false;

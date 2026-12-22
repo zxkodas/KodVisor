@@ -13,6 +13,16 @@ void bus_unlock(Machine *machine)
     ReleaseSRWLockExclusive((SRWLOCK *)&machine->lock);
 }
 
+void bus_lock_disks(Machine *machine)
+{
+    AcquireSRWLockExclusive((SRWLOCK *)&machine->disk_lock);
+}
+
+void bus_unlock_disks(Machine *machine)
+{
+    ReleaseSRWLockExclusive((SRWLOCK *)&machine->disk_lock);
+}
+
 static void use_screen_memory(Machine *machine, uint64_t address, uint8_t size, bool is_write,
                               uint64_t *value)
 {
@@ -247,8 +257,11 @@ uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write,
         return pci_answer;
     }
     uint32_t disk_answer = 0;
-    if (machine->has_bios && use_disk(machine, port, size, is_write, written, &disk_answer)) {
-        return disk_answer;
+    if (machine->has_bios) {
+        bus_lock_disks(machine);
+        bool is_disk = use_disk(machine, port, size, is_write, written, &disk_answer);
+        bus_unlock_disks(machine);
+        if (is_disk) return disk_answer;
     }
     uint32_t power_answer = 0;
     if (machine->has_bios && use_power(machine, port, size, is_write, written, &power_answer)) {

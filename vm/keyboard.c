@@ -70,6 +70,10 @@ static void press_key(Keyboard *keyboard, const KEY_EVENT_RECORD *event)
         keyboard->close(keyboard->context);
         return;
     }
+    if (ctrl && alt && event->wVirtualKeyCode == 'P') {
+        keyboard->pause(keyboard->context);
+        return;
+    }
     // If the buffer is full, the key is lost. We can't wait until there is room: we have
     // to keep reading to notice Ctrl+Alt+C, and a stuck guest never makes room.
     for (int i = 0; i < ARRAYSIZE(special_keys); i++) {
@@ -120,9 +124,9 @@ static DWORD WINAPI run_thread(void *parameter)
 }
 
 bool keyboard_create(Keyboard *keyboard, void *context, void (*pressed)(void *context),
-                     void (*close)(void *context))
+                     void (*pause)(void *context), void (*close)(void *context))
 {
-    *keyboard = (Keyboard){.context = context, .pressed = pressed, .close = close};
+    *keyboard = (Keyboard){.context = context, .pressed = pressed, .pause = pause, .close = close};
     keyboard->input = GetStdHandle(STD_INPUT_HANDLE);
     DWORD mode;
     keyboard->is_console = GetConsoleMode(keyboard->input, &mode) != 0;

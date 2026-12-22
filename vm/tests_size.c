@@ -44,6 +44,11 @@ static void do_nothing(void *context)
     (void)context;
 }
 
+static void pause_nothing(void *context, bool paused)
+{
+    (void)context, (void)paused;
+}
+
 static void test_place(void)
 {
     const struct {
@@ -256,7 +261,8 @@ void test_sizes(void)
 {
     static Window window;
     static const WindowActions actions = {
-        .draw = draw, .press = press, .move_mouse = move_mouse, .look = look, .restart = do_nothing, .close = do_nothing
+        .draw = draw, .press = press, .move_mouse = move_mouse, .look = look, .restart = do_nothing,
+        .pause = pause_nothing, .close = do_nothing
     };
     test_place();
     bool opened = window_create(&window, NULL, &actions);

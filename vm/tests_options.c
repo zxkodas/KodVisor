@@ -32,11 +32,15 @@ void test_options(void)
     CHECK(options.file_count, 2);
     CHECK(strcmp(options.files[1], "files"), 0);
     CHECK(options.memory, 0);
+    CHECK(options.has_cd_drive, false);
+    CHECK(read("--bios|b|--cd|none", &options), true);
+    CHECK(options.has_cd_drive, true);
+    CHECK(options.cd == NULL, true); // empty
 
     CHECK(read("--bios|b|--memory|64", &options), true);
     CHECK(read("--bios|b|--memory|2048", &options), true);
     static const char *const wrong[] = {
-        "", "--bios", "--bios|b|file", "a|b|c", "--what|x|file", "--cd|c|file", "--memory|512|file",
+        "", "--bios", "--bios|b|file", "a|b|c", "--what|x|file", "--cd|c|file", "--cd|none|file", "--memory|512|file",
         "--picture|p|file", "--bios|b|--picture|p",
         "--bios|b|--memory|63", "--bios|b|--memory|2049", "--bios|b|--memory|lots",
         "--bios|b|--memory|512x", "--bios|b|--disk|1|--disk|2|--disk|3", "--share-port|0|file"

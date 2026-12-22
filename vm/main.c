@@ -74,6 +74,36 @@ static void restart_wanted(void *context)
     machine_restart(context);
 }
 
+static void pause_wanted(void *context, bool paused)
+{
+    machine_pause(context, paused);
+}
+
+// The key in the terminal pauses and goes on. With a window, its button does that.
+static void pause_key(void *context)
+{
+    Machine *machine = context;
+    if (!machine->has_screen) machine_pause(machine, !machine->pause);
+}
+
+static DiskFile cd_file; // the disc in the drive. Outside of main, because the window changes it
+
+static const char *change_cd(void *context, const char *path)
+{
+    DiskFile new_file = {0};
+    DiskStorage storage = {0}; // without sectors: no disc
+    const char *problem = path ? disk_file_open_cd(&new_file, path, &storage) : NULL;
+    if (problem) return problem;
+    // The storage remembers where its DiskFile is, and that one is only here for now. So the
+    // drive is empty for a moment, until the new file is in "cd_file".
+    machine_change_cd(context, &(DiskStorage){0});
+    disk_file_close(&cd_file);
+    cd_file = new_file;
+    storage.context = &cd_file;
+    machine_change_cd(context, &storage);
+    return NULL;
+}
+
 static void look(void *context, Light *disk, Light *cd)
 {
     disk->is_there = machine_look_at_disks(context, false, &disk->uses);
@@ -175,7 +205,7 @@ static bool add_screen(Machine *machine, Window *window, const char *path, const
     }
     static const WindowActions actions = {
         .draw = draw, .press = press, .move_mouse = move_mouse, .look = look,
-        .restart = restart_wanted, .close = close_wanted
+        .restart = restart_wanted, .pause = pause_wanted, .change_cd = change_cd, .close = close_wanted
     };
     if (!window_create(window, machine, &actions)) {
         printf("Can't open a window\n");
@@ -194,12 +224,12 @@ static bool add_disk(Machine *machine, DiskFile *file, const char *path)
     return !problem;
 }
 
-static bool add_cd(Machine *machine, DiskFile *file, const char *path)
+static bool add_cd(Machine *machine, const char *path)
 {
-    DiskStorage storage;
-    const char *problem = disk_file_open_cd(file, path, &storage);
+    DiskStorage storage = {0};
+    const char *problem = path ? disk_file_open_cd(&cd_file, path, &storage) : NULL;
     if (!problem) problem = bios_add_cd(machine, &storage);
-    if (problem) printf("Can't use %s: %s\n", path, problem);
+    if (problem) printf("Can't use %s: %s\n", path ? path : "the CD drive", problem);
     return !problem;
 }
 
@@ -325,12 +355,14 @@ int main(int argc, char **argv)
     Machine machine;
     static Keyboard keyboard; // "static" because they're big. They start with zeros
     static Window window;
-    DiskFile disks[DISK_CABLES] = {0}, cd_file = {0};
+    DiskFile disks[DISK_CABLES] = {0};
     HvStart start;
     int exit_code = 2;
     size_t memory = options.memory ? (size_t)options.memory * MIB
                   : is_linux || options.bios ? BIG_MEMORY : SMALL_MEMORY;
     window.name = options.name;
+    window.has_cd_drive = options.has_cd_drive;
+    window.cd_file = options.cd;
     if (!machine_create(&machine, memory, &keyboard, write_char, read_key)) {
         printf("Can't create the VM: %s\n", machine.hv.error);
     } else if (options.bios ? load_bios(&machine, guest_path, &guest, options.screen != NULL)
@@ -339,13 +371,13 @@ int main(int argc, char **argv)
         while (added < options.disk_count && add_disk(&machine, &disks[added], options.disks[added])) added++;
         if (added < options.disk_count) {
             // add_disk said why
-        } else if (options.cd && !add_cd(&machine, &cd_file, options.cd)) {
+        } else if (options.has_cd_drive && !add_cd(&machine, options.cd)) {
             // add_cd said why
         } else if (options.floppy && !add_floppy(&machine, options.floppy, &floppy)) {
             // add_floppy said why
         } else if (options.screen && !add_screen(&machine, &window, options.screen, &screen)) {
             // add_screen said why
-        } else if (keyboard_create(&keyboard, &machine, key_pressed, close_wanted)) {
+        } else if (keyboard_create(&keyboard, &machine, key_pressed, pause_key, close_wanted)) {
             machine.network.shared_port = (uint16_t)options.shared_port;
             exit_code = run(&machine, options.bios ? NULL : &start);
         } else {

@@ -53,7 +53,7 @@ bool size_shows_toolbar(const Window *window)
 
 bool size_shows_status(const Window *window)
 {
-    return size_shows_toolbar(window) || *window->notice; // the messages are there
+    return size_shows_toolbar(window) || *window->notice || window->is_paused; // it says so
 }
 
 // In full screen, the bars are over the guest's screen. So we cut a piece out of that one, and
@@ -170,7 +170,7 @@ void size_toggle_full(Window *window)
     if (!GetMonitorInfoW(MonitorFromWindow(frame, MONITOR_DEFAULTTONEAREST), &screen)) return;
     // Without its border and title, and as big as the screen. Windows then hides the taskbar.
     window->is_full = true;
-    frame_notice(window, L"Ctrl+Alt+F leaves full screen");
+    tools_notice(window, L"Ctrl+Alt+F leaves full screen");
     SetWindowLongPtrW(frame, GWL_STYLE, GetWindowLongPtrW(frame, GWL_STYLE) & ~(LONG_PTR)FRAME_STYLE);
     RECT all = screen.rcMonitor;
     SetWindowPos(frame, HWND_TOP, all.left, all.top, all.right - all.left, all.bottom - all.top, SWP_FRAMECHANGED);

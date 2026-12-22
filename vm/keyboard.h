@@ -11,6 +11,7 @@
 typedef struct {
     void *context; // passed to the functions
     void (*pressed)(void *context);
+    void (*pause)(void *context);
     void (*close)(void *context);
     // Characters travel from the keyboard's thread to the main one through this ring
     // buffer. Each thread changes only its own counter, so they don't disturb each other.
@@ -25,10 +26,10 @@ typedef struct {
     void *thread;
 } Keyboard;
 
-// Both functions are called from the keyboard's thread: "pressed" when there is a key to
-// take, and "close" when the user presses Ctrl+Alt+C to close the VM.
+// These functions are called from the keyboard's thread: "pressed" when there is a key to take,
+// "pause" when the user presses Ctrl+Alt+P, and "close" with Ctrl+Alt+C, to close the VM.
 bool keyboard_create(Keyboard *keyboard, void *context, void (*pressed)(void *context),
-                     void (*close)(void *context));
+                     void (*pause)(void *context), void (*close)(void *context));
 void keyboard_destroy(Keyboard *keyboard);
 
 // Returns false if there is no key.

@@ -29,7 +29,7 @@ typedef struct {
 } DiskStorage;
 
 typedef struct {
-    DiskStorage storage; // sector_count is 0 if the cable is empty
+    DiskStorage storage; // sector_count is 0 if the cable or the CD drive is empty
     // What the guest wrote to each port. Big numbers don't fit in one byte, so the guest
     // writes to the same port twice, and the disk remembers both.
     uint8_t registers[DISK_PORT_COUNT];
@@ -62,8 +62,10 @@ typedef struct {
         uint32_t blocks_left;
         int packet_position;      // how many bytes of the command came already
         bool wants_packet;
+        bool lost_disc; // the user changed it in the middle of a command
         bool by_dma; // the guest asked for the answer by DMA
         uint8_t sense_key, sense_code; // why the last command failed
+        uint8_t change; // the guest still has to hear about another disc. See atapi.c
     } cd;
     // The cable's part of the bus master (see disk_dma.c).
     struct {
@@ -78,7 +80,8 @@ typedef struct {
 // Also use this when the PC restarts. An empty cable doesn't need it: zeros are enough.
 void disk_init(Disk *disk, const DiskStorage *storage);
 
-// The same, but this cable has a CD drive. Its storage must not be written.
+// The same, but this cable has a CD drive. Its storage must not be written, and without sectors
+// there's no disc in it.
 void disk_init_cd(Disk *disk, const DiskStorage *storage);
 
 // What a restart does: the cable keeps its storage and its kind, and all the rest is new.

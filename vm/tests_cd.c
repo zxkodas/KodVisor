@@ -212,6 +212,57 @@ static void test_mistakes(Disk *disk)
     CHECK(disk_read(disk, STATUS, 1), READY);
 }
 
+static DiskStorage other_disc = {.sector_count = 80, .context = sectors, .read = fake_read, .write = fake_write};
+
+static void test_change(Disk *disk)
+{
+    uint8_t answer[4096];
+    uint8_t ready[12] = {0}, capacity[12] = {0x25}, inquiry[12] = {0x12, 0, 0, 0, 36};
+    uint8_t read[12] = {0x28, 0, 0, 0, 0, 5, 0, 0, 3}, toc[12] = {0x43, 0, 0, 0, 0, 0, 1, 0, 64};
+
+    // Without a disc, the drive is still there.
+    atapi_change_disc(disk, &(DiskStorage){0});
+    CHECK(disk_read(disk, STATUS, 1), READY);
+    const uint8_t *const need_disc[] = {ready, capacity, read, toc};
+    for (int i = 0; i < 4; i++) {
+        send_packet(disk, 2048, need_disc[i]);
+        expect_failure(disk, 2, 0x3A);
+    }
+    CHECK(answer_of(disk, inquiry, answer), 36);
+    disk_restart(disk);
+    CHECK(disk_read(disk, HIGH, 1), 0xEB);
+    send_packet(disk, 2048, ready);
+    expect_failure(disk, 2, 0x3A);
+
+    // Another disc: the guest first hears that the drive was empty, and then that the disc is new.
+    atapi_change_disc(disk, &other_disc);
+    CHECK(answer_of(disk, inquiry, answer), 36); // this one always works
+    send_packet(disk, 2048, ready);
+    expect_failure(disk, 2, 0x3A);
+    disk_write_control(disk, 0x04); // a reset doesn't hide the news
+    disk_write_control(disk, 0);
+    send_packet(disk, 2048, read);
+    expect_failure(disk, 6, 0x28);
+    send_packet(disk, 2048, ready);
+    expect_done(disk);
+    CHECK(answer_of(disk, capacity, answer), 8);
+    CHECK(answer[3], 19); // 80 sectors are 20 blocks
+
+    // In the middle of a command. The guest gets the block that was read, and then an error.
+    send_packet(disk, 2048, read);
+    CHECK(read_chunk(disk, answer), 2048); // this also loads the next one
+    atapi_change_disc(disk, &(DiskStorage){0});
+    CHECK(read_chunk(disk, answer), 2048);
+    CHECK(answer[0], 6);
+    expect_failure(disk, 2, 0x3A);
+
+    // A restart: the BIOS knows nothing about the old disc, so the new one is no news.
+    atapi_change_disc(disk, &other_disc);
+    disk_restart(disk);
+    send_packet(disk, 2048, ready);
+    expect_done(disk);
+}
+
 static void test_file(void)
 {
     char path[512];
@@ -253,5 +304,6 @@ void test_cd(void)
     test_reading(&disk);
     test_toc(&disk);
     test_mistakes(&disk);
+    test_change(&disk);
     test_file();
 }

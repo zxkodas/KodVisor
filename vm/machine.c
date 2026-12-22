@@ -1,6 +1,7 @@
 // Puts the PC together. The main loop is here: run the guest until it
 // needs something, do it, and run it again.
 #include "machine.h"
+#include "atapi.h"
 #include "bus.h"
 
 #include <stdio.h>
@@ -25,6 +26,7 @@ bool machine_draw(Machine *machine, VgaPicture *picture)
 
 bool machine_press(Machine *machine, uint16_t key, bool is_down)
 {
+    if (machine->pause && is_down) return false; // otherwise it would come much later
     bus_lock(machine);
     bool has_room = keyboard_chip_press(&machine->keyboard, key, is_down);
     bus_unlock(machine);
@@ -34,6 +36,7 @@ bool machine_press(Machine *machine, uint16_t key, bool is_down)
 
 void machine_move_mouse(Machine *machine, int x, int y, int wheel, uint8_t buttons)
 {
+    if (machine->pause) return;
     bus_lock(machine);
     mouse_move(&machine->keyboard.mouse, x, y, wheel, buttons);
     bus_unlock(machine);
@@ -127,9 +130,12 @@ void machine_reset(Machine *machine)
     bus_pci_changed(machine);
     serial_init(&machine->serial, machine->serial.context, machine->serial.write_char);
     rtc_restart(&machine->rtc);
+    bus_lock_disks(machine);
     for (int i = 0; i < DISK_CABLES; i++) {
-        if (machine->disks[i].storage.sector_count) disk_restart(&machine->disks[i]);
+        Disk *disk = &machine->disks[i];
+        if (disk->storage.sector_count || disk->is_cd) disk_restart(disk);
     }
+    bus_unlock_disks(machine);
     // The network isn't part of the PC, so it doesn't restart. Its old connections get no more
     // answers from the guest, and end.
 }
@@ -148,7 +154,22 @@ void machine_close(Machine *machine)
 void machine_restart(Machine *machine)
 {
     machine->restart = true;
+    machine_pause(machine, false);
+}
+
+void machine_pause(Machine *machine, bool paused)
+{
+    machine->pause = paused;
     machine_wake(machine);
+}
+
+void machine_change_cd(Machine *machine, const DiskStorage *storage)
+{
+    bus_lock_disks(machine);
+    for (int i = 0; i < DISK_CABLES; i++) {
+        if (machine->disks[i].is_cd) atapi_change_disc(&machine->disks[i], storage);
+    }
+    bus_unlock_disks(machine);
 }
 
 bool machine_look_at_disks(const Machine *machine, bool is_cd, uint32_t *uses)
@@ -195,11 +216,13 @@ static void update_keyboard(Machine *machine)
 
 static void update_disks(Machine *machine)
 {
+    bus_lock_disks(machine);
     for (int i = 0; i < DISK_CABLES; i++) {
         Disk *disk = &machine->disks[i];
         if (disk_take_call(disk)) pic_raise(&machine->pic, IRQ_DISK + i);
         else if (!disk->line) pic_cancel(&machine->pic, IRQ_DISK + i); // the guest saw it alone
     }
+    bus_unlock_disks(machine);
 }
 
 // The PIC can only remember one call from the timer. If the guest hasn't taken it
@@ -244,6 +267,20 @@ static void set_alarm(Machine *machine)
     if (next != PIT_NEVER) alarm_set(&machine->alarm, next);
 }
 
+// Waits here while the user wants a pause. The guest's clocks stop meanwhile, except the date, which
+// the RTC takes from Windows. So the guest works on as if nothing had happened, and a system that
+// looks at the RTC again sees the right date.
+static bool wait_for_end_of_pause(Machine *machine)
+{
+    if (!machine->pause) return true;
+    uint64_t clock;
+    if (!hv_read_clock(&machine->hv, &clock)) return false;
+    alarm_stop_time(true);
+    while (machine->pause && !machine->close) alarm_wait(&machine->alarm);
+    alarm_stop_time(false);
+    return hv_write_clock(&machine->hv, clock);
+}
+
 MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
 {
     Hypervisor *hv = &machine->hv;
@@ -252,6 +289,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
     *last = (HvStop){0};
     bool halted = false;
     for (;;) {
+        if (!wait_for_end_of_pause(machine)) return MACHINE_FAILED;
         if (machine->close) return MACHINE_CLOSED;
         if (machine->restart) {
             machine->restart = false;

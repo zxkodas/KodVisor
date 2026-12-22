@@ -5,11 +5,37 @@
 
 #define NANOSECONDS_PER_UNIT 100 // Windows measures time in these units
 
-uint64_t alarm_now(void)
+// Several threads ask for the time, so they take this lock. In Windows' units:
+static SRWLOCK pause_lock = SRWLOCK_INIT;
+static uint64_t paused_at;  // when the pause started, or 0 if there is none
+static uint64_t all_pauses; // how long all the earlier ones were together
+
+static uint64_t windows_time(void)
 {
     ULONGLONG time;
     QueryUnbiasedInterruptTimePrecise(&time);
+    return time;
+}
+
+uint64_t alarm_now(void)
+{
+    AcquireSRWLockShared(&pause_lock);
+    uint64_t time = (paused_at ? paused_at : windows_time()) - all_pauses;
+    ReleaseSRWLockShared(&pause_lock);
     return time * NANOSECONDS_PER_UNIT;
+}
+
+void alarm_stop_time(bool stopped)
+{
+    AcquireSRWLockExclusive(&pause_lock);
+    uint64_t now = windows_time();
+    if (stopped && !paused_at) {
+        paused_at = now;
+    } else if (!stopped && paused_at) {
+        all_pauses += now - paused_at;
+        paused_at = 0;
+    }
+    ReleaseSRWLockExclusive(&pause_lock);
 }
 
 void alarm_ring(Alarm *alarm)

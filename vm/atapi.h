@@ -14,6 +14,9 @@ void atapi_set_signature(Disk *disk);
 // The command that the guest wrote in the last register.
 void atapi_command(Disk *disk, uint8_t command);
 
+// The user puts in another disc, or takes it out if "storage" has no sectors.
+void atapi_change_disc(Disk *disk, const DiskStorage *storage);
+
 // The guest moves bytes through the data port: the packet goes in, and the answer comes out.
 void atapi_write_data(Disk *disk, uint8_t size, uint32_t value);
 uint32_t atapi_read_data(Disk *disk, uint8_t size);

@@ -20,11 +20,16 @@ static bool read_option(const char *option, const char *value, Options *options)
         const char **place;
     } texts[] = {
         {"--bios", &options->bios}, {"--screen", &options->screen}, {"--floppy", &options->floppy},
-        {"--cd", &options->cd}, {"--name", &options->name}, {"--picture", &options->picture}
+        {"--name", &options->name}, {"--picture", &options->picture}
     };
     for (size_t i = 0; i < sizeof(texts) / sizeof(*texts); i++) {
         if (strcmp(option, texts[i].option) != 0) continue;
         *texts[i].place = value;
+        return true;
+    }
+    if (strcmp(option, "--cd") == 0) {
+        options->has_cd_drive = true;
+        options->cd = strcmp(value, "none") == 0 ? NULL : value;
         return true;
     }
     if (strcmp(option, "--disk") == 0) {
@@ -53,7 +58,7 @@ bool options_read(int argc, char **argv, Options *options)
         if (strncmp(options->files[i], "--", 2) == 0) return false; // an option without its value
     }
     // Only a PC with a BIOS can use these. The memory too: boot.c prepares it for at most 1 GiB.
-    return !options->screen && !options->floppy && !options->cd && !options->disk_count
+    return !options->screen && !options->floppy && !options->has_cd_drive && !options->disk_count
         && !options->memory && !options->name && !options->picture;
 }
 
@@ -69,7 +74,8 @@ void options_show_help(void)
            "--disk disk.img    adds a hard disk, which is this file. The guest changes it. It\n"
            "                   needs --bios. Use it twice for two disks. The first one starts\n"
            "--cd disc.iso      adds a CD drive with this disc, which the guest can't change. It\n"
-           "                   needs --bios. The first disk starts, and if it can't, the CD\n"
+           "                   needs --bios. The first disk starts, and if it can't, the CD.\n"
+           "                   With \"none\" the drive starts empty\n"
            "--new-disk         makes the file for an empty disk, of 500 MB here, and ends\n"
            "--floppy disk.img  adds a floppy disk, and starts from it. The file never changes.\n"
            "                   It needs --bios\n"
@@ -79,5 +85,6 @@ void options_show_help(void)
            "--picture last.png saves a small picture of the screen there when the VM ends. It\n"
            "                   needs --screen\n"
            "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
-           "Ctrl+Alt+C in the terminal closes the VM.\n");
+           "In the terminal, Ctrl+Alt+C closes the VM. Without a screen, Ctrl+Alt+P pauses it\n"
+           "or goes on.\n");
 }

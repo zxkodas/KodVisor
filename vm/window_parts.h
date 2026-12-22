@@ -1,5 +1,6 @@
-// What the four parts of the window need from each other. window.c has the guest's screen,
-// window_input.c the keys and the mouse, window_frame.c the bars, and window_size.c the sizes.
+// What the parts of the window need from each other. window.c has the guest's screen, window_input.c
+// the keys and the mouse, window_frame.c the bars, window_tools.c what their buttons do, and
+// window_size.c the sizes.
 #ifndef WINDOW_PARTS_H
 #define WINDOW_PARTS_H
 
@@ -19,8 +20,12 @@ void input_press_ctrl_alt_del(Window *window);
 
 LRESULT CALLBACK frame_handle_message(HWND handle, UINT message, WPARAM wparam, LPARAM lparam);
 void frame_redraw(Window *window); // after something in the bars changed
-void frame_notice(Window *window, const wchar_t *text); // shows it in the status bar for a while
-void frame_close_question(Window *window); // also works if there is none
+
+void tools_prepare(Window *window); // before the window opens
+void tools_use(Window *window, int tool);
+bool tools_is_shown(const Window *window, int tool); // is there such a button now?
+void tools_notice(Window *window, const wchar_t *text); // shows it in the status bar for a while
+void tools_close_question(Window *window); // also works if there is none
 
 // Where a picture goes in this area: as big as possible, in the middle, and with its shape.
 RECT size_picture_place(SIZE area, int width, int height);

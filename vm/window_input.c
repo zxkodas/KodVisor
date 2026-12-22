@@ -32,7 +32,7 @@ static void take_mouse(Window *window, int x, int y)
     window->wheel = 0;
     window->buttons = 0;
     size_show_bars(window, false);
-    frame_close_question(window); // the user goes back to the guest
+    tools_close_question(window); // the user goes back to the guest
     frame_redraw(window);
     // Only the active window may do this. The windows of the tests never are, because nobody
     // sees them, and they must not take the user's cursor.
@@ -73,7 +73,7 @@ void input_use_mouse(Window *window, UINT message, WPARAM wparam, LPARAM lparam)
 {
     int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam); // where the cursor is, in the window
     if (!window->has_mouse) {
-        if (message == WM_LBUTTONDOWN) take_mouse(window, x, y); // the guest doesn't see this click
+        if (message == WM_LBUTTONDOWN && !window->is_paused) take_mouse(window, x, y); // the guest doesn't see this click
         POINT place = {x, y};
         MapWindowPoints(window->handle, window->frame, &place, 1);
         if (message == WM_MOUSEMOVE && place.y <= 0) size_show_bars(window, true); // the top of the screen

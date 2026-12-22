@@ -29,17 +29,27 @@ typedef struct {
     void (*move_mouse)(void *context, int x, int y, int wheel, uint8_t buttons);
     void (*look)(void *context, Light *disk, Light *cd);
     void (*restart)(void *context);
+    void (*pause)(void *context, bool paused); // a restart also ends the pause
+    // Puts this disc in the drive, or takes the old one out if "path" is NULL. Returns NULL, or what
+    // went wrong. Then the old one is still there.
+    const char *(*change_cd)(void *context, const char *path);
     // The user turns the PC off or closes the window, which stays open until window_destroy.
     void (*close)(void *context);
 } WindowActions;
 
-// The buttons of the toolbar. The last two are only there while it asks whether to turn the PC off.
-enum { TOOL_NONE = -1, TOOL_RESTART, TOOL_KEYS, TOOL_SCREENSHOT, TOOL_FULL, TOOL_OFF, TOOL_CANCEL, TOOL_YES, TOOL_COUNT };
+// The buttons of the toolbar. Those from TOOL_CANCEL on are only there while it asks something.
+enum {
+    TOOL_NONE = -1, TOOL_RESTART, TOOL_PAUSE, TOOL_KEYS, TOOL_SCREENSHOT, TOOL_CD, TOOL_FULL, TOOL_OFF,
+    TOOL_CANCEL, TOOL_YES, TOOL_CD_OUT, TOOL_CD_OTHER, TOOL_COUNT
+};
+typedef enum { ASKS_NOTHING, ASKS_OFF, ASKS_CD } Question;
 
 typedef struct {
-    // Set these two before window_create, if you need them.
+    // Set these before window_create, if you need them.
     const char *name; // of the machine, for the title, or NULL
     const wchar_t *screenshots; // the folder for them. NULL means the user's Pictures
+    bool has_cd_drive;
+    const char *cd_file; // the file of the disc in it, or NULL. Only the start of the program needs it
 
     void *context;
     WindowActions actions;
@@ -58,8 +68,9 @@ typedef struct {
     Canvas bars;
     Button tools[TOOL_COUNT]; // those with an empty box aren't there now
     int hot, down, focus;     // buttons, or TOOL_NONE. "focus" is only for the question
-    bool asks;                // the toolbar shows a question
-    bool has_words;           // the buttons have room for them
+    Question asks;            // what the toolbar asks now
+    bool is_paused;
+    wchar_t cd_name[80];      // of the disc's file, without its folder. Empty if there's no disc
     struct {
         Light light;
         uint64_t used_at; // when "uses" last changed, in milliseconds

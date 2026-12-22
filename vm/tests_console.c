@@ -108,6 +108,26 @@ static BOOL WINAPI ignore_ctrl_c(DWORD event)
     return event == CTRL_C_EVENT;
 }
 
+// Starts a wait of 2 seconds, and pauses for 4 in the middle. The guest must still wait for the rest
+// after the pause, about 1.5 seconds. "command" ends with that wait, and "end" comes after it.
+static void test_pause(HANDLE vm, const char *command, const char *end)
+{
+    type(command);
+    Sleep(500);
+    press('P', 0, CTRL_ALT);
+    Sleep(4000);
+    char line[128];
+    read_screen(0, line, sizeof(line));
+    CHECK(strcmp(line, ""), 0); // still waiting
+    CHECK(WaitForSingleObject(vm, 0), WAIT_TIMEOUT);
+    ULONGLONG start = GetTickCount64();
+    press('P', 0, CTRL_ALT);
+    expect(NULL, end);
+    int waited = (int)(GetTickCount64() - start);
+    CHECK(waited > 1000 && waited < 2000, true);
+    if (waited <= 1000 || waited >= 2000) printf("After the pause, it waited %d ms\n", waited);
+}
+
 static void test_linux(const char *program, const char *kernel, const char *initramfs, DWORD mode)
 {
     HANDLE vm = start_vm(program, kernel, initramfs);
@@ -139,6 +159,8 @@ static void test_linux(const char *program, const char *kernel, const char *init
     GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
     expect("^C", "vm:~#");
 
+    test_pause(vm, "sleep 2\r", "vm:~#"); // Linux takes the time from the CPU's own clock
+
     // "resize" asks the console for its size. Both codes and answers must work for that.
     CONSOLE_SCREEN_BUFFER_INFO info = {0};
     GetConsoleScreenBufferInfo(screen, &info);
@@ -158,9 +180,18 @@ static void test_linux(const char *program, const char *kernel, const char *init
     CHECK(cursor().Y > row, true);
 }
 
+static void test_kodasos(const char *program, const char *guest, DWORD mode)
+{
+    HANDLE vm = start_vm(program, guest, NULL);
+    CHECK(vm != NULL, true);
+    expect("Type help to see what I can do.", ">");
+    test_pause(vm, "wait 2\r", ">");
+    close_vm(vm, mode);
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 5) return 2;
+    if (argc != 6) return 2;
     SECURITY_ATTRIBUTES inherit = {.nLength = sizeof(inherit), .bInheritHandle = TRUE};
     DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE, access = GENERIC_READ | GENERIC_WRITE;
     keyboard = CreateFileA("CONIN$", access, share, &inherit, OPEN_EXISTING, 0, NULL);
@@ -176,6 +207,7 @@ int main(int argc, char **argv)
     type("is anybody there?");
     close_vm(vm, mode);
 
+    test_kodasos(argv[1], argv[5], mode);
     test_linux(argv[1], argv[3], argv[4], mode);
 
     if (failures) return 1;

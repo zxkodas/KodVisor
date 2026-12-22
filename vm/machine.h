@@ -31,6 +31,7 @@ typedef struct {
     Vga vga;
     KeyboardChip keyboard;
     void *lock; // an SRWLOCK of Windows. See bus_lock
+    void *disk_lock; // another one, because the window can change the CD. See bus_lock_disks
     NetCard card;
     Network network; // what the card is connected to
     Nat nat;         // and what the network is connected to
@@ -39,6 +40,7 @@ typedef struct {
     bool has_local_time; // the RTC shows this PC's time zone. Otherwise it shows UTC
     volatile bool close; // the user asked for it. "volatile": another thread changes it
     volatile bool restart; // the same
+    volatile bool pause;   // the same
     Alarm alarm; // rings when the next tick is due
     void *context; // passed to read_key
     bool (*read_key)(void *context, char *key);
@@ -85,7 +87,15 @@ void machine_close(Machine *machine);
 // Ends machine_run with MACHINE_RESTARTED, as the restart button of a PC. Any thread can call it.
 void machine_restart(Machine *machine);
 
-// Looks at the hard disks, or at the CD drive. Returns false if there is none. "uses" grows while
+// Stops the guest and its time until this is called with false. Until then, its keys and mouse do
+// nothing. A restart also ends the pause. Any thread can call it.
+void machine_pause(Machine *machine, bool paused);
+
+// Puts another disc in the CD drive, or takes it out if "storage" has no sectors. Afterwards, the
+// old storage isn't used anymore. There must be a drive. Any thread can call it.
+void machine_change_cd(Machine *machine, const DiskStorage *storage);
+
+// Looks at the hard disks, or at the CD drive. Returns false if there is no disk or disc. "uses" grows while
 // they work. Any thread can call it.
 bool machine_look_at_disks(const Machine *machine, bool is_cd, uint32_t *uses);
 

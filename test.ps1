@@ -183,8 +183,9 @@ if (Test-Path $bios) {
     }
     Test-Guest 'a file that is not a graphics card' @('--screen', "$build\crash.bin", '--bios', $bios) `
         "Can't use $build\crash.bin: this isn't the program of a graphics card" 2
-    # The same with a screen. This test reads the text from the window.
-    Invoke-TestProgram 'vm-tests-window' "$build\vm.exe" $bios $vgabios
+    # The same with a screen. This test reads the text from the window, and changes the CD.
+    New-BootCd "$build\boot.iso" 'Hello from the CD'
+    Invoke-TestProgram 'vm-tests-window' "$build\vm.exe" $bios $vgabios "$build\boot.iso"
 
     Test-Guest 'a disk that is missing' @('--disk', "$build\missing.img", '--bios', $bios) `
         "Can't use $build\missing.img: can't open it" 2
@@ -194,7 +195,6 @@ if (Test-Path $bios) {
         "Can't use $build\crash.bin: this isn't a CD image" 2
     # SeaBIOS finds the CD drive, reads its catalog and starts the program on it. With a hard
     # disk that is empty, the BIOS finds nothing to start there and goes on to the CD.
-    New-BootCd "$build\boot.iso" 'Hello from the CD'
     Test-Steps 'a CD starts' @('--cd', "$build\boot.iso", '--bios', $bios) {
         Wait-Text 'Hello from the CD'
         Wait-End 0
@@ -211,6 +211,25 @@ if (Test-Path $bios) {
         "Can't use $build\crash.bin: this isn't a floppy disk" 2
 } else {
     Write-Result 'SeaBIOS' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
+}
+
+# The user installs these two once, as the lessons show. The tests work on copies, because closing
+# the VM is like pulling the plug, and the disks in the pc folder are the user's. Both take about
+# a minute to start, so they run at the same time as each other and as FreeDOS and KolibriOS. With
+# visible windows that isn't possible, because each test would find the windows of the others.
+$running = @()
+foreach ($system in @{ Name = 'ReactOS'; Test = 'reactos'; Disk = 'reactos.img'; Lesson = '12-reactos.md' },
+                    @{ Name = 'Windows XP'; Test = 'xp'; Disk = 'windows.img'; Lesson = '13-windows-xp.md' }) {
+    $installed = Join-Path $PSScriptRoot "pc\$($system.Disk)"
+    if (-not ((Test-Path $bios) -and (Test-Path $installed))) {
+        Write-Result $system.Name $false "It is missing. Install it as docs\lessons\$($system.Lesson) shows."
+        continue
+    }
+    $copy = "$build\tests-$($system.Test).img"
+    Copy-Item $installed $copy
+    $test = Start-TestProgram "vm-tests-$($system.Test)" "$build\vm.exe" $bios $vgabios $copy
+    if ($env:VM_TESTS_VISIBLE) { $test.WaitForExit() }
+    $running += @{ Test = $test; Copy = $copy }
 }
 
 $dosZip = Join-Path $PSScriptRoot 'pc\FD14-LiteUSB.zip'
@@ -244,24 +263,6 @@ if ($launcherTest) {
     Remove-Item $disk
 }
 
-# The user installs these two once, as the lessons show. The tests work on copies, because closing
-# the VM is like pulling the plug, and the disks in the pc folder are the user's. Both take about
-# a minute to start, so they run at the same time. With visible windows that isn't possible,
-# because each test would find the window of the other one.
-$running = @()
-foreach ($system in @{ Name = 'ReactOS'; Test = 'reactos'; Disk = 'reactos.img'; Lesson = '12-reactos.md' },
-                    @{ Name = 'Windows XP'; Test = 'xp'; Disk = 'windows.img'; Lesson = '13-windows-xp.md' }) {
-    $installed = Join-Path $PSScriptRoot "pc\$($system.Disk)"
-    if (-not ((Test-Path $bios) -and (Test-Path $installed))) {
-        Write-Result $system.Name $false "It is missing. Install it as docs\lessons\$($system.Lesson) shows."
-        continue
-    }
-    $copy = "$build\tests-$($system.Test).img"
-    Copy-Item $installed $copy
-    $test = Start-TestProgram "vm-tests-$($system.Test)" "$build\vm.exe" $bios $vgabios $copy
-    if ($env:VM_TESTS_VISIBLE) { $test.WaitForExit() }
-    $running += @{ Test = $test; Copy = $copy }
-}
 foreach ($one in $running) {
     Complete-TestProgram $one.Test
     Remove-Item $one.Copy
@@ -392,7 +393,7 @@ if ((Test-Path $kernel) -and (Test-Path $initramfs)) {
 
     # This guest is only "jump to yourself", so it's busy forever.
     [IO.File]::WriteAllBytes("$build\stuck.bin", [byte[]](0xEB, 0xFE))
-    $info = New-Object Diagnostics.ProcessStartInfo "$build\vm-tests-console.exe", "`"$build\vm.exe`" `"$build\stuck.bin`" `"$kernel`" `"$initramfs`""
+    $info = New-Object Diagnostics.ProcessStartInfo "$build\vm-tests-console.exe", "`"$build\vm.exe`" `"$build\stuck.bin`" `"$kernel`" `"$initramfs`" `"$build\kodasos.bin`""
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true # it gets its own console, which nobody sees
     $info.RedirectStandardOutput = $true

@@ -1,17 +1,10 @@
-// The window around the guest's screen: a toolbar above it, and a status bar below. The buttons
-// only say what the user wants. The VM's own thread does it.
+// The window around the guest's screen: a toolbar above it, and a status bar below. What the
+// buttons do is in window_tools.c.
 #include "../ui/theme.h"
 #include "window_parts.h"
 
-#include <initguid.h> // so the next one also brings the number of the Pictures folder
-#include <knownfolders.h>
-#include <objbase.h>
-#include <shlobj.h>
-#include <stdio.h>
 #include <string.h>
 #include <windowsx.h> // GET_X_LPARAM
-#pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "ole32.lib")
 
 // In pixels of a normal screen.
 #define MARGIN 12
@@ -20,18 +13,27 @@
 #define LIGHT_WIDTH 96
 // In milliseconds.
 #define LIGHT_TIME 150 // how long a light stays on. Without this, nobody would see a short use
-#define NOTICE_TIME 5000
 
 static const struct {
     const wchar_t *icon, *word;
 } tools[TOOL_COUNT] = {
     [TOOL_RESTART] = {ICON_RESTART, L"Restart"},
+    [TOOL_PAUSE] = {ICON_PAUSE, L"Pause"},
     [TOOL_KEYS] = {ICON_KEYBOARD, L"Ctrl+Alt+Del"},
     [TOOL_SCREENSHOT] = {ICON_CAMERA, L"Screenshot"},
+    [TOOL_CD] = {ICON_DISC, L"CD"},
     [TOOL_FULL] = {ICON_FULL, L"Full screen"},
     [TOOL_OFF] = {ICON_POWER, L"Turn off"},
     [TOOL_CANCEL] = {NULL, L"Cancel"},
     [TOOL_YES] = {NULL, L"Turn off"},
+    [TOOL_CD_OUT] = {NULL, L"Take out"},
+    [TOOL_CD_OTHER] = {NULL, L"Choose a disc"},
+};
+
+// In a narrow window, some buttons lose their words, in this order. The status bar shows the word
+// of the one under the mouse.
+static const int first_without_words[] = {
+    TOOL_FULL, TOOL_SCREENSHOT, TOOL_KEYS, TOOL_RESTART, TOOL_PAUSE, TOOL_CD, TOOL_OFF
 };
 
 static int scale(const Window *window, int size)
@@ -41,24 +43,34 @@ static int scale(const Window *window, int size)
 
 // --- Where things are ---
 
-static int tool_width(Window *window, int tool)
+static const wchar_t *word_of(const Window *window, int tool)
 {
-    if (tools[tool].icon && !window->has_words) return scale(window, ICON_WIDTH);
-    int width = draw_text_width(&window->bars, tools[tool].word, tool == TOOL_YES ? FONT_MAIN : FONT_BOLD)
+    if (tool == TOOL_PAUSE && window->is_paused) return L"Continue";
+    return tools[tool].word;
+}
+
+static int tool_width(Window *window, int tool, bool has_word)
+{
+    if (!has_word) return scale(window, ICON_WIDTH);
+    int width = draw_text_width(&window->bars, word_of(window, tool), tool == TOOL_YES ? FONT_MAIN : FONT_BOLD)
               + 2 * scale(window, MARGIN);
     if (tools[tool].icon) width += draw_text_width(&window->bars, tools[tool].icon, FONT_ICON) + scale(window, 9);
     return width;
 }
 
-// Adds a button at "x". Its top and height are always the same. Returns its width.
-static int place_tool(Window *window, int tool, int x)
+// Adds a button. "x" is its left side, or its right side if "from_right". Its top and height are
+// always the same. Returns its width.
+static int place_tool(Window *window, int tool, int x, bool from_right, bool has_word)
 {
-    int width = tool_width(window, tool), height = scale(window, BUTTON_HEIGHT);
+    int width = tool_width(window, tool, has_word), height = scale(window, BUTTON_HEIGHT);
     int top = (scale(window, TOOLBAR_HEIGHT) - height) / 2;
+    int left = from_right ? x - width : x;
+    bool is_on = tool == TOOL_PAUSE && window->is_paused;
     window->tools[tool] = (Button){
-        .box = {x, top, x + width, top + height}, .icon = tools[tool].icon,
-        .text = tools[tool].icon && !window->has_words ? NULL : tools[tool].word,
-        .is_main = tool == TOOL_YES, .is_flat = tool < TOOL_CANCEL, .has_line = tool == TOOL_OFF
+        .box = {left, top, left + width, top + height},
+        .icon = is_on ? ICON_PLAY : tools[tool].icon, .text = has_word ? word_of(window, tool) : NULL,
+        .is_main = tool == TOOL_YES, .is_flat = tool < TOOL_CANCEL, .has_line = tool == TOOL_OFF,
+        .is_chosen = is_on, .is_disabled = tool == TOOL_KEYS && window->is_paused // nobody would get them
     };
     return width;
 }
@@ -69,19 +81,27 @@ static void place_tools(Window *window)
     if (!size_shows_toolbar(window)) return;
     int margin = scale(window, MARGIN), gap = scale(window, GAP);
     int right = window->bars.width - margin;
-    if (window->asks) {
-        right -= tool_width(window, TOOL_YES);
-        place_tool(window, TOOL_YES, right);
-        right -= scale(window, MARGIN) + tool_width(window, TOOL_CANCEL);
-        place_tool(window, TOOL_CANCEL, right);
+    if (window->asks) { // the main answer is on the right, and Cancel on the left
+        for (int i = TOOL_COUNT - 1; i >= TOOL_CANCEL; i--) {
+            if (tools_is_shown(window, i)) right -= place_tool(window, i, right, true, true) + margin;
+        }
         return;
     }
-    window->has_words = true;
+    bool has_word[TOOL_CANCEL];
     int needed = 2 * margin + scale(window, 24); // "Turn off" stands alone, after a gap
-    for (int i = 0; i < TOOL_CANCEL; i++) needed += tool_width(window, i) + gap;
-    window->has_words = needed <= window->bars.width;
-    for (int i = 0, x = margin; i < TOOL_OFF; i++) x += place_tool(window, i, x) + gap;
-    place_tool(window, TOOL_OFF, right - tool_width(window, TOOL_OFF));
+    for (int i = 0; i < TOOL_CANCEL; i++) {
+        has_word[i] = true;
+        if (tools_is_shown(window, i)) needed += tool_width(window, i, true) + gap;
+    }
+    for (int i = 0; i < ARRAYSIZE(first_without_words) && needed > window->bars.width; i++) {
+        int tool = first_without_words[i];
+        has_word[tool] = false;
+        if (tools_is_shown(window, tool)) needed -= tool_width(window, tool, true) - tool_width(window, tool, false);
+    }
+    for (int i = 0, x = margin; i < TOOL_OFF; i++) {
+        if (tools_is_shown(window, i)) x += place_tool(window, i, x, false, has_word[i]) + gap;
+    }
+    place_tool(window, TOOL_OFF, right, true, has_word[TOOL_OFF]);
 }
 
 void frame_redraw(Window *window)
@@ -93,7 +113,7 @@ void frame_redraw(Window *window)
 static int tool_at(const Window *window, int x, int y)
 {
     for (int i = 0; i < TOOL_COUNT; i++) {
-        if (PtInRect(&window->tools[i].box, (POINT){x, y})) return i;
+        if (PtInRect(&window->tools[i].box, (POINT){x, y}) && !window->tools[i].is_disabled) return i;
     }
     return TOOL_NONE;
 }
@@ -129,15 +149,16 @@ static void draw_status(Window *window)
     draw_light(window, &place, &window->disk.light, window->disk.is_on, disk_words);
     draw_light(window, &place, &window->cd.light, window->cd.is_on, cd_words);
 
-    const wchar_t *text = window->has_mouse ? L"Ctrl+Alt frees the mouse" : L"Click to use the mouse";
+    const wchar_t *text = window->is_paused ? L"Paused"
+                        : window->has_mouse ? L"Ctrl+Alt frees the mouse" : L"Click to use the mouse";
     if (*window->notice) {
         text = window->notice;
     } else if (window->hot != TOOL_NONE && !window->tools[window->hot].text) {
-        text = tools[window->hot].word; // the button has no room for its word
+        text = word_of(window, window->hot); // the button has no room for its word
     } else {
         int width = draw_text_width(bars, text, FONT_NORMAL) + scale(window, 17);
         place.left = max(place.left, place.right - width);
-        draw_mark(window, &place, window->has_mouse);
+        draw_mark(window, &place, window->has_mouse || window->is_paused);
     }
     draw_text(bars, place, text, FONT_NORMAL, THEME_TEXT, DT_RIGHT);
 }
@@ -149,7 +170,8 @@ static void draw_bars(Window *window)
     if (window->asks) {
         RECT place = {scale(window, MARGIN), 0, window->tools[TOOL_CANCEL].box.left - scale(window, MARGIN),
                       scale(window, TOOLBAR_HEIGHT)};
-        draw_text(bars, place, L"Turn off? Unsaved work is lost.", FONT_NORMAL, THEME_TEXT, DT_LEFT);
+        const wchar_t *text = window->asks == ASKS_CD ? window->cd_name : L"Turn off? Unsaved work is lost.";
+        draw_text(bars, place, text, FONT_NORMAL, THEME_TEXT, DT_LEFT);
     }
     for (int i = 0; i < TOOL_COUNT; i++) {
         if (IsRectEmpty(&window->tools[i].box)) continue;
@@ -181,92 +203,21 @@ static void paint(Window *window)
     EndPaint(window->frame, &paint);
 }
 
-// --- What the buttons do ---
-
-void frame_notice(Window *window, const wchar_t *text)
-{
-    wcsncpy_s(window->notice, ARRAYSIZE(window->notice), text, _TRUNCATE);
-    window->notice_end = GetTickCount64() + NOTICE_TIME;
-    if (window->is_full) size_place(window); // the status bar appears
-}
-
-// Finds a name for a new file in the folder. Two screenshots in the same second get other names.
-static bool find_free_name(const wchar_t *folder, wchar_t *path, size_t room, const wchar_t **name)
-{
-    SYSTEMTIME now;
-    GetLocalTime(&now);
-    for (int i = 1; i < 100; i++) {
-        wchar_t number[8] = L"";
-        if (i > 1) swprintf(number, ARRAYSIZE(number), L" (%d)", i);
-        if (swprintf(path, room, L"%ls\\KodVisor %04d-%02d-%02d %02d.%02d.%02d%ls.png", folder, now.wYear,
-                     now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, number) < 0) return false;
-        *name = path + wcslen(folder) + 1;
-        if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) return true;
-    }
-    return false;
-}
-
-static void take_screenshot(Window *window)
-{
-    wchar_t path[1024], text[ARRAYSIZE(window->notice)];
-    const wchar_t *name;
-    PWSTR pictures = NULL; // Windows makes this text, and we give it back
-    const wchar_t *folder = window->screenshots;
-    if (!folder && SUCCEEDED(SHGetKnownFolderPath(&FOLDERID_Pictures, 0, NULL, &pictures))) folder = pictures;
-    const VgaPicture *picture = &window->picture;
-    if (folder && find_free_name(folder, path, ARRAYSIZE(path), &name)
-        && picture_save(path, picture->pixels, picture->width, picture->height, 0, 0)) {
-        _snwprintf_s(text, ARRAYSIZE(text), _TRUNCATE, L"Saved in Pictures: %ls", name);
-        frame_notice(window, text);
-    } else {
-        frame_notice(window, L"Can't save in Pictures");
-    }
-    CoTaskMemFree(pictures);
-}
-
-static void ask(Window *window)
-{
-    window->asks = true;
-    window->focus = TOOL_CANCEL; // so a hasty Enter does nothing
-    window->hot = TOOL_NONE;
-    SetFocus(window->frame); // the keys answer the question now, and the guest doesn't get them
-}
-
-void frame_close_question(Window *window)
-{
-    if (!window->asks) return;
-    window->asks = false;
-    window->hot = window->focus = TOOL_NONE;
-    SetFocus(window->handle);
-    size_show_bars(window, false);
-    size_place(window); // in full screen, the bars go away
-}
-
-static void use_tool(Window *window, int tool)
-{
-    switch (tool) {
-    case TOOL_RESTART: window->actions.restart(window->context); break;
-    case TOOL_KEYS: input_press_ctrl_alt_del(window); break;
-    case TOOL_SCREENSHOT: take_screenshot(window); break;
-    case TOOL_FULL: size_toggle_full(window); break;
-    case TOOL_OFF: ask(window); break;
-    case TOOL_CANCEL: frame_close_question(window); break;
-    case TOOL_YES:
-        frame_close_question(window);
-        window->actions.close(window->context);
-        break;
-    }
-    frame_redraw(window);
-}
+// --- The keys and the mouse ---
 
 // Only while the toolbar asks something. Otherwise the guest's screen gets the keys.
 static void use_key(Window *window, WPARAM key, bool is_repeated)
 {
     if (!window->asks || is_repeated) return;
-    if (key == VK_ESCAPE) use_tool(window, TOOL_CANCEL);
-    else if (key == VK_RETURN || key == VK_SPACE) use_tool(window, window->focus);
+    if (key == VK_ESCAPE) tools_use(window, TOOL_CANCEL);
+    else if (key == VK_RETURN || key == VK_SPACE) tools_use(window, window->focus);
     else if (key == VK_TAB || key == VK_LEFT || key == VK_RIGHT) {
-        window->focus = window->focus == TOOL_YES ? TOOL_CANCEL : TOOL_YES;
+        bool goes_back = key == VK_LEFT || (key == VK_TAB && GetKeyState(VK_SHIFT) < 0);
+        do { // to the next button that is there
+            window->focus += goes_back ? -1 : 1;
+            if (window->focus < TOOL_CANCEL) window->focus = TOOL_COUNT - 1;
+            if (window->focus == TOOL_COUNT) window->focus = TOOL_CANCEL;
+        } while (!tools_is_shown(window, window->focus));
         frame_redraw(window);
     }
 }
@@ -283,7 +234,7 @@ static void use_mouse(Window *window, UINT message, int x, int y)
         window->down = TOOL_NONE;
         ReleaseCapture();
         // As everywhere in Windows, the user can still change their mind by moving away.
-        if (old_down != TOOL_NONE && old_down == window->hot) use_tool(window, old_down);
+        if (old_down != TOOL_NONE && old_down == window->hot) tools_use(window, old_down);
     } else {
         TRACKMOUSEEVENT leave = {.cbSize = sizeof(leave), .dwFlags = TME_LEAVE, .hwndTrack = window->frame};
         TrackMouseEvent(&leave); // asks for WM_MOUSELEAVE

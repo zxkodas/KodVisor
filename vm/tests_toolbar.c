@@ -9,7 +9,7 @@
 
 static int picture_width = SCREEN_WIDTH;
 static uint32_t keys[16]; // what the guest got. The highest bit means "it came up"
-static int key_count, restarts, closes;
+static int key_count, restarts, closes, pauses, continues, taken_out;
 static volatile LONG disk_uses, cd_uses;
 
 static bool draw(void *context, VgaPicture *picture)
@@ -48,6 +48,20 @@ static void restart(void *context)
     restarts++;
 }
 
+static void pause_vm(void *context, bool paused)
+{
+    (void)context;
+    if (paused) pauses++;
+    else continues++;
+}
+
+static const char *change_cd(void *context, const char *path)
+{
+    (void)context;
+    if (!path) taken_out++;
+    return NULL;
+}
+
 static void close_wanted(void *context)
 {
     (void)context;
@@ -55,13 +69,16 @@ static void close_wanted(void *context)
 }
 
 static const WindowActions actions = {
-    .draw = draw, .press = press, .move_mouse = move_mouse, .look = look, .restart = restart, .close = close_wanted
+    .draw = draw, .press = press, .move_mouse = move_mouse, .look = look, .restart = restart,
+    .pause = pause_vm, .change_cd = change_cd, .close = close_wanted
 };
 
 // SendMessage waits until the window is done with the message, so the results are there afterwards.
 static void click(Window *window, int tool)
 {
+    // The window's own thread may be placing the buttons again right now, for example for a light.
     RECT box = window->tools[tool].box;
+    for (int i = 0; i < 50 && IsRectEmpty(&box); i++, Sleep(20)) box = window->tools[tool].box;
     LPARAM place = MAKELPARAM((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     CHECK(IsRectEmpty(&box), false);
     SendMessageW(window->frame, WM_MOUSEMOVE, 0, place);
@@ -119,6 +136,44 @@ static void test_turn_off(Window *window)
     press_key(window, VK_TAB);
     press_key(window, VK_RETURN);
     CHECK(closes, 2);
+}
+
+static void test_pause(Window *window)
+{
+    key_count = 0;
+    SendMessageW(window->handle, WM_KEYDOWN, 'A', 0x1E << 16 | 1);
+    SendMessageW(window->handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 50));
+    CHECK(window->has_mouse, true);
+    click(window, TOOL_PAUSE);
+    CHECK(pauses, 1);
+    CHECK(keys[1], 0x8000001E); // the key came up before
+    CHECK(window->has_mouse, false);
+    SendMessageW(window->handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 50));
+    CHECK(window->has_mouse, false); // nobody would use it
+    click(window, TOOL_KEYS); // the button is off
+    CHECK(key_count, 2);
+    click(window, TOOL_PAUSE);
+    CHECK(continues, 1);
+    click(window, TOOL_PAUSE);
+    click(window, TOOL_RESTART); // this also ends the pause
+    CHECK(window->is_paused, false);
+    CHECK(pauses, 2);
+}
+
+static void test_cd_button(Window *window)
+{
+    CHECK(wcscmp(window->cd_name, L"my disc.iso"), 0);
+    click(window, TOOL_CD);
+    CHECK(window->asks, ASKS_CD);
+    CHECK(IsRectEmpty(&window->tools[TOOL_YES].box), true);
+    click(window, TOOL_CANCEL);
+    CHECK(taken_out, 0);
+    click(window, TOOL_CD);
+    press_key(window, VK_RIGHT); // from Cancel to "Take out"
+    press_key(window, VK_RETURN);
+    CHECK(taken_out, 1);
+    CHECK(window->asks, ASKS_NOTHING);
+    CHECK(window->cd_name[0], 0);
 }
 
 // The picture must be the same in the file, pixel by pixel.
@@ -204,11 +259,10 @@ static void test_lights(Window *window)
 // The bars must still fit around a narrow picture.
 static void test_narrow(Window *window)
 {
-    CHECK(window->has_words, true);
     CHECK(window->tools[TOOL_RESTART].text != NULL, true);
     picture_width = 320;
     RECT size, bars;
-    for (int i = 0; i < 100 && window->has_words; i++) Sleep(20);
+    for (int i = 0; i < 100 && window->picture.width != 320; i++) Sleep(20);
     SendMessageW(window->frame, WM_NULL, 0, 0); // waits until the window is done
     GetClientRect(window->handle, &size);
     GetClientRect(window->frame, &bars);
@@ -225,12 +279,14 @@ static void test_narrow(Window *window)
 
 void test_toolbar(void)
 {
-    static Window window;
+    static Window window = {.has_cd_drive = true, .cd_file = "C:\\discs/my disc.iso"};
     bool opened = window_create(&window, NULL, &actions);
     CHECK(opened, true);
     if (!opened) return;
     test_buttons(&window);
     test_turn_off(&window);
+    test_pause(&window);
+    test_cd_button(&window);
     test_lights(&window);
     test_screenshot(&window);
     test_narrow(&window);

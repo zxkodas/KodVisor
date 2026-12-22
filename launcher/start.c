@@ -96,8 +96,13 @@ bool start_make_command(const SavedMachine *machine, const Programs *programs, w
         if (!add_quoted(command, L"--memory") || !add_quoted(command, memory)) return false;
     }
     if (*machine->name && (!add_quoted(command, L"--name") || !add_quoted(command, machine->name))) return false;
-    return add_file(command, L"--cd", folder, machine->cd)
-        && add_file(command, L"--floppy", folder, machine->floppy);
+    if (*machine->cd) {
+        if (!add_file(command, L"--cd", folder, machine->cd)) return false;
+    } else if (!*machine->disks[1]) {
+        // An empty drive, so the user can put in a disc later. A second disk would be in its place.
+        if (!add_quoted(command, L"--cd") || !add_quoted(command, L"none")) return false;
+    }
+    return add_file(command, L"--floppy", folder, machine->floppy);
 }
 
 static HANDLE open_log(const SavedMachine *machine, DWORD access, DWORD share, DWORD how,

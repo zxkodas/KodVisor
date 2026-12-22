@@ -69,11 +69,22 @@ static void look_at_nothing(void *context, Light *disk, Light *cd)
     (void)context, (void)disk, (void)cd;
 }
 
+static void pause_nothing(void *context, bool paused)
+{
+    (void)context, (void)paused;
+}
+
+static const char *change_nothing(void *context, const char *path)
+{
+    (void)context, (void)path;
+    return NULL;
+}
+
 static WindowActions actions_with(bool (*press_key)(void *context, uint16_t key, bool is_down),
                                   void (*move)(void *context, int x, int y, int wheel, uint8_t buttons))
 {
     return (WindowActions){.draw = draw, .press = press_key, .move_mouse = move, .look = look_at_nothing,
-                           .restart = do_nothing, .close = do_nothing};
+                           .restart = do_nothing, .pause = pause_nothing, .change_cd = change_nothing, .close = do_nothing};
 }
 
 #define UP 0x80000000
@@ -234,9 +245,47 @@ static void test_screen(HWND window, HANDLE vm)
     screen_expect(window, "No bootable device.");
 }
 
+static void click_tool(HWND frame, int number)
+{
+    // In the narrowest window, no button has a word, so we know where each one is.
+    int x = (12 + number * (44 + 6) + 22) * (int)GetDpiForSystem() / 96;
+    int y = 30 * (int)GetDpiForSystem() / 96;
+    fake_mouse(frame, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+    fake_mouse(frame, WM_LBUTTONUP, x, y, 0);
+}
+
+// The user puts a disc in the empty drive, with the button and Windows' own window for files.
+static bool put_in_cd(HWND frame, const char *path)
+{
+    click_tool(frame, TOOL_CD);
+    HWND dialog = NULL, name = NULL;
+    for (int i = 0; i < PATIENCE / 50 && !(name && IsWindowVisible(dialog)); i++, Sleep(50)) {
+        dialog = FindWindowW(L"#32770", NULL); // what Windows calls such a window
+        name = dialog ? GetDlgItem(dialog, 0x47C) : NULL; // the field for the name
+    }
+    CHECK(name != NULL, true);
+    if (!name) return false;
+    SendMessageA(name, WM_SETTEXT, 0, (LPARAM)path);
+    PostMessageW(dialog, WM_COMMAND, IDOK, 0);
+    for (int i = 0; i < PATIENCE / 50 && IsWindow(dialog); i++) Sleep(50);
+    CHECK(IsWindow(dialog) != 0, false);
+    return true;
+}
+
+// Starts without a disc, puts one in, and restarts. The program on that CD turns the PC off.
+static void test_new_cd(HWND window, HANDLE vm, const char *cd)
+{
+    HWND frame = GetAncestor(window, GA_ROOT);
+    screen_expect(window, "No bootable device.");
+    SetWindowPos(frame, NULL, 0, 0, 1, 1, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
+    if (!put_in_cd(frame, cd)) return;
+    click_tool(frame, TOOL_RESTART);
+    screen_expect_off(vm);
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 4) return 2;
+    if (argc != 5) return 2;
     if (!screen_prepare(argv[3])) return 1;
 
     test_keys();
@@ -251,6 +300,13 @@ int main(int argc, char **argv)
         HWND window = screen_wait_for_window();
         CHECK(window != NULL, true);
         if (window) test_screen(window, process.hProcess);
+        screen_end_vm(window, &process);
+    }
+    snprintf(options, sizeof(options), "--cd none --screen \"%s\" --bios \"%s\"", argv[3], argv[2]);
+    if (screen_start_vm(argv[1], options, &process)) {
+        HWND window = screen_wait_for_window();
+        CHECK(window != NULL, true);
+        if (window) test_new_cd(window, process.hProcess, argv[4]);
         screen_end_vm(window, &process);
     }
     if (failures) return 1;

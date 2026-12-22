@@ -343,7 +343,7 @@ static void test_command(void)
 #define FOLDER L"C:\\Users\\Some One\\100% & more\\it's ^me^"
 #define START L"C:\\My Programs\\vm.exe", L"--bios", L"C:\\b\\bios.bin", L"--screen", L"C:\\b\\vga.bin", \
               L"--picture", FOLDER L"\\screen.png"
-    const wchar_t *const nothing[] = {START};
+    const wchar_t *const nothing[] = {START, L"--cd", L"none"}; // an empty drive
     check_command(&machine, &programs, nothing, ARRAYSIZE(nothing));
 
     wcscpy(machine.disks[0], L"disk one.img");
@@ -358,6 +358,12 @@ static void test_command(void)
         L"--floppy", L"C:\\Users\\Some One\\100% & more\\f.img"
     };
     check_command(&machine, &programs, all, ARRAYSIZE(all));
+    machine.cd[0] = 0; // the second disk is where the drive would be
+    const wchar_t *const no_drive[] = {
+        START, L"--disk", FOLDER L"\\disk one.img", L"--disk", L"D:\\ends\\with\\slash\\",
+        L"--memory", L"512", L"--name", L"My \"PC\" \xF1", L"--floppy", L"C:\\Users\\Some One\\100% & more\\f.img"
+    };
+    check_command(&machine, &programs, no_drive, ARRAYSIZE(no_drive));
 
     static wchar_t command[COMMAND_ROOM];
     wmemset(machine.cd, L'x', PATH_ROOM - 1); // with the folder before it, it's too long

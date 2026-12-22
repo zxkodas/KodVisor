@@ -14,6 +14,7 @@ typedef struct {
     const char *bios, *screen, *floppy, *cd, *picture;
     const char *disks[DISK_CABLES];
     int disk_count;
+    bool has_cd_drive; // "cd" is NULL if it's empty
     const char *name; // of the machine, for the title of the window
     int memory;       // in MB
     int shared_port;

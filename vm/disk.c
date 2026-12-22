@@ -36,7 +36,9 @@ static void reset(Disk *disk)
 {
     memset(disk->registers, 0, sizeof(disk->registers));
     memset(disk->previous, 0, sizeof(disk->previous));
+    uint8_t change = disk->cd.change; // the guest must hear about a new disc even after a reset
     memset(&disk->cd, 0, sizeof(disk->cd));
+    disk->cd.change = change;
     // Guests look at these to know what is connected. A CD drive has other numbers.
     disk->registers[COUNT] = 1;
     disk->registers[SECTOR_LOW] = 1;
@@ -326,7 +328,7 @@ static void move_on(Disk *disk)
 // Is the disk that the guest talks to really there?
 static bool is_there(const Disk *disk)
 {
-    return disk->storage.sector_count && !(disk->registers[DEVICE] & SECOND_DISK);
+    return (disk->storage.sector_count || disk->is_cd) && !(disk->registers[DEVICE] & SECOND_DISK);
 }
 
 void disk_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value)

@@ -134,4 +134,9 @@ bool hv_stop_when_ready(Hypervisor *hv);
 // immediately, so the request is never lost.
 void hv_stop(Hypervisor *hv);
 
+// The CPU's own clock (the TSC), a counter that always goes on. Setting it back after a pause hides
+// the pause from the guest. Only call these while the guest isn't running.
+bool hv_read_clock(Hypervisor *hv, uint64_t *clock);
+bool hv_write_clock(Hypervisor *hv, uint64_t clock);
+
 #endif
