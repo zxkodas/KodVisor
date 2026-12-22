@@ -78,7 +78,7 @@ Invoke-Compile 'vm-tests-xp' @('vm\tests_xp.c', 'vm\tests_screen.c') @('/Od', '/
 # The launcher. "/SUBSYSTEM:WINDOWS" means that it gets no console.
 $ui = 'ui\draw.c', 'ui\button.c'
 $launcher = 'launcher\machines.c', 'launcher\start.c'
-Invoke-Compile 'KodVisor' ($ui + $launcher + 'launcher\cards.c', 'launcher\main.c', 'launcher\launcher.rc') @('/O2') $null @('/SUBSYSTEM:WINDOWS')
+Invoke-Compile 'KodVisor' ($ui + $launcher + 'launcher\view.c', 'launcher\main.c', 'launcher\launcher.rc') @('/O2') $null @('/SUBSYSTEM:WINDOWS')
 Invoke-Compile 'launcher-tests' ($launcher + 'launcher\tests.c') @('/Od', '/Zi', '/fsanitize=address')
 Invoke-Compile 'launcher-tests-window' @('launcher\tests_window.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 

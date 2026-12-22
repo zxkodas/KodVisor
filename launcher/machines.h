@@ -15,6 +15,8 @@
 #define MACHINE_DISKS 2
 #define MACHINES_MAX 64
 #define MACHINE_FILE L"machine.ini"
+#define LOG_FILE L"vm.log" // where vm.exe prints, in the machine's folder. See start.c
+#define USED_ROOM 40
 
 typedef struct {
     wchar_t folder[PATH_ROOM];
@@ -23,6 +25,7 @@ typedef struct {
     wchar_t disks[MACHINE_DISKS][PATH_ROOM];
     wchar_t cd[PATH_ROOM];
     wchar_t floppy[PATH_ROOM];
+    FILETIME last_used; // the date of its vm.log, or 0 if it never started
     const wchar_t *problem; // why it can't start, or NULL
 } SavedMachine;
 
@@ -37,8 +40,13 @@ bool machine_read(const wchar_t *folder, SavedMachine *machine);
 // older file stays as it was.
 bool machine_write(const SavedMachine *machine);
 
-// Reads all of them, in the order of their names, and returns how many there are.
+// Reads all of them, and returns how many there are. The last used one is the first. Those that
+// never started come at the end, in the order of their names.
 int machines_list(const wchar_t *home, SavedMachine *list, int room);
+
+// Says when that was, for example "Used yesterday", in USED_ROOM characters. "today" is a date on
+// the user's clock.
+void machine_used_text(FILETIME last_used, const SYSTEMTIME *today, wchar_t *text);
 
 // Makes a full path from "path", which may start in "folder". Returns false if it's too long.
 bool machine_full_path(const wchar_t *folder, const wchar_t *path, wchar_t *full);

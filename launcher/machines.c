@@ -80,12 +80,54 @@ static bool ini_path(const wchar_t *folder, const wchar_t *ending, wchar_t *path
     return swprintf(path, PATH_ROOM, L"%ls\\" MACHINE_FILE L"%ls", folder, ending) > 0;
 }
 
+static FILETIME find_last_use(const wchar_t *folder)
+{
+    wchar_t path[PATH_ROOM];
+    WIN32_FILE_ATTRIBUTE_DATA facts;
+    if (!machine_full_path(folder, LOG_FILE, path)
+        || !GetFileAttributesExW(path, GetFileExInfoStandard, &facts)) return (FILETIME){0};
+    return facts.ftLastWriteTime;
+}
+
+// The number of a day, counted from a day long ago. So the difference of two is right even if
+// a month or a year ended between them.
+static LONGLONG day_number(const SYSTEMTIME *date)
+{
+    const SYSTEMTIME midnight = {.wYear = date->wYear, .wMonth = date->wMonth, .wDay = date->wDay};
+    FILETIME time = {0};
+    SystemTimeToFileTime(&midnight, &time);
+    // Windows counts in steps of 100 nanoseconds.
+    return (LONGLONG)((ULARGE_INTEGER){{time.dwLowDateTime, time.dwHighDateTime}}.QuadPart / 864000000000);
+}
+
+void machine_used_text(FILETIME last_used, const SYSTEMTIME *today, wchar_t *text)
+{
+    static const wchar_t *const months[] = {
+        L"January", L"February", L"March", L"April", L"May", L"June", L"July", L"August",
+        L"September", L"October", L"November", L"December"
+    };
+    SYSTEMTIME world, used; // files have the time of Greenwich
+    if ((!last_used.dwLowDateTime && !last_used.dwHighDateTime)
+        || !FileTimeToSystemTime(&last_used, &world)
+        || !SystemTimeToTzSpecificLocalTime(NULL, &world, &used)) {
+        wcscpy(text, L"Never started");
+        return;
+    }
+    LONGLONG days = day_number(today) - day_number(&used);
+    if (days <= 0) wcscpy(text, L"Used today"); // below 0, somebody changed the clock
+    else if (days == 1) wcscpy(text, L"Used yesterday");
+    else if (days < 7) swprintf(text, USED_ROOM, L"Used %d days ago", (int)days);
+    else if (used.wYear == today->wYear) swprintf(text, USED_ROOM, L"Used on %d %ls", used.wDay, months[used.wMonth - 1]);
+    else swprintf(text, USED_ROOM, L"Used on %d %ls %d", used.wDay, months[used.wMonth - 1], used.wYear);
+}
+
 bool machine_read(const wchar_t *folder, SavedMachine *machine)
 {
     *machine = (SavedMachine){0};
     wchar_t path[PATH_ROOM];
     if (!ini_path(folder, L"", path)) return false;
     wcscpy(machine->folder, folder);
+    machine->last_used = find_last_use(folder);
 
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                               NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -155,10 +197,11 @@ bool machine_write(const SavedMachine *machine)
     return false;
 }
 
-static int compare_names(const void *a, const void *b)
+static int compare(const void *a, const void *b)
 {
     const SavedMachine *first = a, *second = b;
-    int order = _wcsicmp(first->name, second->name);
+    int order = CompareFileTime(&second->last_used, &first->last_used); // the newest comes first
+    if (!order) order = _wcsicmp(first->name, second->name);
     return order ? order : _wcsicmp(first->folder, second->folder); // so equal names keep their order
 }
 
@@ -179,6 +222,6 @@ int machines_list(const wchar_t *home, SavedMachine *list, int room)
         if (machine_read(folder, &list[count])) count++;
     } while (count < room && FindNextFileW(search, &found));
     FindClose(search);
-    qsort(list, count, sizeof(*list), compare_names);
+    qsort(list, count, sizeof(*list), compare);
     return count;
 }

@@ -138,6 +138,66 @@ static void test_list(void)
     CHECK(machines_list(L"Z:\\nothing\\here", list, MACHINES_MAX), 0);
 }
 
+// Gives the machine a vm.log from this many days ago.
+static void write_log(const wchar_t *folder, int days)
+{
+    write_file(folder, LOG_FILE, "x", 1);
+    wchar_t path[PATH_ROOM];
+    machine_full_path(folder, LOG_FILE, path);
+    HANDLE file = CreateFileW(path, FILE_WRITE_ATTRIBUTES, 0, NULL, OPEN_EXISTING, 0, NULL);
+    ULARGE_INTEGER time;
+    GetSystemTimeAsFileTime((FILETIME *)&time);
+    time.QuadPart -= days * 864000000000ULL; // a day, in steps of 100 nanoseconds
+    CHECK(SetFileTime(file, NULL, NULL, (FILETIME *)&time), true);
+    CloseHandle(file);
+}
+
+static void test_order(void)
+{
+    static const struct {
+        const wchar_t *name;
+        int days; // since it was used, or -1 if it never was
+    } machines[] = {{L"b never", -1}, {L"c old", 40}, {L"d newest", 1}, {L"a never", -1}, {L"e new", 2}};
+    static const wchar_t *const expected[] = {L"d newest", L"e new", L"c old", L"a never", L"b never"};
+    wchar_t top[PATH_ROOM], folder[PATH_ROOM], name[NAME_ROOM];
+    make_folder(L"order", top);
+    for (int i = 0; i < ARRAYSIZE(machines); i++) {
+        swprintf(name, NAME_ROOM, L"order\\%ls", machines[i].name);
+        make_folder(name, folder);
+        write_ini(folder, "");
+        if (machines[i].days >= 0) write_log(folder, machines[i].days);
+    }
+    CHECK(machines_list(top, list, MACHINES_MAX), ARRAYSIZE(expected));
+    for (int i = 0; i < ARRAYSIZE(expected); i++) CHECK_TEXT(list[i].name, expected[i]);
+}
+
+static void check_used(SYSTEMTIME used, SYSTEMTIME today, const wchar_t *expected)
+{
+    SYSTEMTIME world;
+    FILETIME time;
+    TzSpecificLocalTimeToSystemTime(NULL, &used, &world);
+    SystemTimeToFileTime(&world, &time);
+    wchar_t text[USED_ROOM];
+    machine_used_text(time, &today, text);
+    CHECK_TEXT(text, expected);
+}
+
+static void test_used(void)
+{
+    // Year, month, a day of the week that nobody looks at, day, hour, minute.
+    const SYSTEMTIME today = {2027, 1, 0, 3, 9, 30};
+    check_used((SYSTEMTIME){2027, 1, 0, 3, 0, 1}, today, L"Used today");
+    check_used((SYSTEMTIME){2027, 1, 0, 4, 12, 0}, today, L"Used today"); // the clock was wrong
+    check_used((SYSTEMTIME){2027, 1, 0, 2, 23, 59}, today, L"Used yesterday"); // only some hours ago
+    check_used((SYSTEMTIME){2027, 1, 0, 1, 10, 0}, today, L"Used 2 days ago");
+    check_used((SYSTEMTIME){2026, 12, 0, 28, 10, 0}, today, L"Used 6 days ago");
+    check_used((SYSTEMTIME){2026, 12, 0, 27, 10, 0}, today, L"Used on 27 December 2026");
+    check_used((SYSTEMTIME){2027, 1, 0, 3, 10, 0}, (SYSTEMTIME){2027, 9, 0, 9, 9, 0}, L"Used on 3 January");
+    wchar_t text[USED_ROOM];
+    machine_used_text((FILETIME){0}, &today, text);
+    CHECK_TEXT(text, L"Never started");
+}
+
 // Splits the command as vm.exe will, and compares the parts.
 static void check_command(const SavedMachine *machine, const Programs *programs,
                           const wchar_t *const *expected, int count)
@@ -256,6 +316,8 @@ int main(int argc, char **argv)
     test_reading();
     test_writing();
     test_list();
+    test_order();
+    test_used();
     test_command();
     test_start(vm);
     test_running();

@@ -1,7 +1,6 @@
 // KodVisor.exe: shows the user's machines and starts them. Each machine runs in its own vm.exe,
 // so they go on when this window closes.
-#include "../ui/theme.h"
-#include "cards.h"
+#include "view.h"
 
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -14,10 +13,10 @@
 #define WINDOW_CLASS L"KodVisor launcher"
 #define TIMER 1
 #define TIME_BETWEEN_LOOKS 300 // milliseconds. That's how soon we notice that a VM ended
-#define NORMAL_WIDTH 920 // in pixels of a normal screen
-#define NORMAL_HEIGHT 620
-#define SMALLEST_WIDTH 420
-#define SMALLEST_HEIGHT 400
+#define NORMAL_WIDTH 1196 // in pixels of a normal screen
+#define NORMAL_HEIGHT 707
+#define SMALLEST_WIDTH 480
+#define SMALLEST_HEIGHT 540
 
 static Launcher launcher; // "static" because they're big. They start with zeros
 static Canvas canvas;
@@ -33,79 +32,96 @@ static void show_message(HWND window, const wchar_t *title, const wchar_t *text)
     if (text != launcher.message) wcsncpy_s(launcher.message, END_ROOM, text, _TRUNCATE);
     if (!launcher.title) launcher.old_focus = launcher.focus;
     launcher.title = title;
-    launcher.focus = 0;
-    launcher.hot = launcher.down = NO_BUTTON;
+    launcher.focus = ITEM_OK;
+    launcher.hot = launcher.down = NO_ITEM;
     redraw(window);
 }
 
 static void close_message(void)
 {
     launcher.title = NULL;
-    launcher.focus = min(launcher.old_focus, cards_button_count(&launcher) - 1);
-    launcher.hot = launcher.down = NO_BUTTON;
+    launcher.focus = launcher.old_focus;
+    launcher.hot = launcher.down = NO_ITEM;
 }
 
 // Reads the machines again, because the user may have changed them in another program. The VMs
-// that we started stay with their machines.
+// that we started stay with their machines, and the same machine stays chosen.
 static void load_machines(void)
 {
     static SavedMachine found[MACHINES_MAX];
-    static Card old[MACHINES_MAX];
-    int old_count = launcher.count;
-    memcpy(old, launcher.cards, sizeof(old));
+    static Entry old[MACHINES_MAX];
+    int old_count = launcher.count, old_chosen = launcher.chosen;
+    memcpy(old, launcher.entries, sizeof(old));
     launcher.count = machines_list(launcher.home, found, MACHINES_MAX);
+    launcher.chosen = max(0, min(old_chosen, launcher.count - 1)); // if the old one is gone
+    SYSTEMTIME today;
+    GetLocalTime(&today);
     for (int i = 0; i < launcher.count; i++) {
-        Card *card = &launcher.cards[i];
-        *card = (Card){.machine = found[i], .is_running = start_is_running(&found[i])};
+        Entry *entry = &launcher.entries[i];
+        *entry = (Entry){.machine = found[i], .is_running = start_is_running(&found[i])};
+        machine_used_text(found[i].last_used, &today, entry->used);
         for (int j = 0; j < old_count; j++) {
-            if (!old[j].process || _wcsicmp(old[j].machine.folder, found[i].folder) != 0) continue;
-            card->process = old[j].process;
-            card->is_running = true; // look_at_machines notices if it ended
+            if (_wcsicmp(old[j].machine.folder, found[i].folder) != 0) continue;
+            if (j == old_chosen) launcher.chosen = i;
+            if (!old[j].process) continue;
+            entry->process = old[j].process;
+            entry->is_running = true; // look_at_machines notices if it ended
             old[j].process = NULL;
         }
     }
     for (int i = 0; i < old_count; i++) {
         if (old[i].process) CloseHandle(old[i].process); // its folder is gone
     }
-    int last = FIRST_CARD + launcher.count - 1;
-    if (launcher.title) launcher.old_focus = min(launcher.old_focus, last);
-    else launcher.focus = min(launcher.focus, last);
+    if (!launcher.count && launcher.focus != ITEM_OK) launcher.focus = ITEM_FOLDER;
 }
 
 // Looks which VMs are still running, and explains those that failed.
 static void look_at_machines(HWND window)
 {
+    bool has_changed = false;
     for (int i = 0; i < launcher.count; i++) {
-        Card *card = &launcher.cards[i];
+        Entry *entry = &launcher.entries[i];
         bool is_running;
-        if (card->process) {
-            is_running = WaitForSingleObject(card->process, 0) == WAIT_TIMEOUT;
+        if (entry->process) {
+            is_running = WaitForSingleObject(entry->process, 0) == WAIT_TIMEOUT;
             if (!is_running) {
                 if (launcher.title) continue; // one message at a time. This one comes later
                 DWORD code = 1;
-                GetExitCodeProcess(card->process, &code);
-                CloseHandle(card->process);
-                card->process = NULL;
+                GetExitCodeProcess(entry->process, &code);
+                CloseHandle(entry->process);
+                entry->process = NULL;
                 if (code != 0) {
-                    start_explain_end(&card->machine, code, launcher.message);
+                    start_explain_end(&entry->machine, code, launcher.message);
                     show_message(window, L"The machine stopped", launcher.message);
                 }
             }
         } else {
-            is_running = start_is_running(&card->machine);
+            is_running = start_is_running(&entry->machine);
         }
-        if (is_running != card->is_running) redraw(window);
-        card->is_running = is_running;
+        has_changed = has_changed || is_running != entry->is_running;
+        entry->is_running = is_running;
     }
+    if (!has_changed) return;
+    load_machines(); // the date and the order changed too
+    redraw(window);
 }
 
-static void start_card(HWND window, Card *card)
+// Starts the chosen machine, or shows its window if it's running.
+static void use_machine(HWND window)
 {
+    if (!view_can_focus(&launcher, ITEM_START)) return;
+    Entry *entry = &launcher.entries[launcher.chosen];
+    if (entry->is_running) {
+        if (!start_show_window(&entry->machine)) {
+            show_message(window, L"There is no window yet", L"The machine is still starting. Try again in a moment.");
+        }
+        return;
+    }
     Programs programs;
     const wchar_t *problem = start_find_programs(&programs);
-    if (!problem) problem = start_machine(&card->machine, &programs, &card->process);
+    if (!problem) problem = start_machine(&entry->machine, &programs, &entry->process);
     if (problem) show_message(window, L"The machine can't start", problem);
-    else card->is_running = true;
+    else entry->is_running = true;
 }
 
 static void open_folder(HWND window)
@@ -117,65 +133,78 @@ static void open_folder(HWND window)
     }
 }
 
-static void press_button(HWND window, int number)
+static void press_item(HWND window, int item)
 {
-    if (cards_button(&launcher, number)->is_disabled) return;
-    if (launcher.title) close_message();
-    else if (number == FOLDER_BUTTON) open_folder(window);
-    else start_card(window, &launcher.cards[number - FIRST_CARD]);
+    if (!view_can_focus(&launcher, item)) return;
+    switch (item) {
+    case ITEM_OK: close_message(); break;
+    case ITEM_FOLDER: open_folder(window); break;
+    default: use_machine(window); break; // Enter in the list does the same as Start
+    }
     redraw(window);
+}
+
+static void move_focus(int step)
+{
+    for (int i = 0; i < ITEM_COUNT; i++) { // at most once around
+        launcher.focus = (launcher.focus + step + ITEM_COUNT) % ITEM_COUNT;
+        if (view_can_focus(&launcher, launcher.focus)) return;
+    }
+}
+
+static void choose(int number)
+{
+    if (launcher.title || !launcher.count) return;
+    launcher.chosen = max(0, min(number, launcher.count - 1));
+    launcher.focus = ITEM_LIST;
+    view_show_chosen(&launcher, &canvas);
 }
 
 static void use_key(HWND window, WPARAM key, bool is_repeated)
 {
-    int count = cards_button_count(&launcher), focus = launcher.focus;
-    bool in_cards = !launcher.title && focus >= FIRST_CARD;
     switch (key) {
-    case VK_TAB:
-        focus = (focus + (GetKeyState(VK_SHIFT) < 0 ? count - 1 : 1)) % count;
-        break;
-    case VK_RIGHT: focus++; break;
-    case VK_LEFT: focus--; break;
-    case VK_DOWN: focus += in_cards ? launcher.columns : 1; break;
-    case VK_UP: // from the first row to the button at the top
-        focus = in_cards ? max(focus - launcher.columns, FOLDER_BUTTON) : focus;
-        break;
-    case VK_HOME: focus = 0; break;
-    case VK_END: focus = count - 1; break;
+    case VK_TAB: move_focus(GetKeyState(VK_SHIFT) < 0 ? -1 : 1); break;
+    case VK_DOWN: case VK_RIGHT: choose(launcher.chosen + 1); break;
+    case VK_UP: case VK_LEFT: choose(launcher.chosen - 1); break;
+    case VK_HOME: choose(0); break;
+    case VK_END: choose(launcher.count - 1); break;
     case VK_RETURN: case VK_SPACE:
         // A key that stays down must not close a message that it just opened.
-        if (!is_repeated) press_button(window, focus);
+        if (!is_repeated) press_item(window, launcher.focus);
         return;
     case VK_ESCAPE:
-        if (launcher.title) press_button(window, 0);
+        if (launcher.title) press_item(window, ITEM_OK);
         return;
     default:
         return;
     }
-    if (focus >= 0 && focus < count) launcher.focus = focus;
     launcher.shows_focus = true;
-    cards_show_focus(&launcher, &canvas);
     redraw(window);
 }
 
 static void use_mouse(HWND window, UINT message, int x, int y)
 {
-    int hot = cards_button_at(&launcher, x, y);
+    int hot = view_item_at(&launcher, &canvas, x, y);
     if (hot != launcher.hot) redraw(window);
     launcher.hot = hot;
-    if (message == WM_LBUTTONDOWN) {
+    // The second click of a double click comes as a message of its own. On a button, it's a
+    // click like any other.
+    if (message == WM_LBUTTONDBLCLK && hot >= FIRST_ROW) {
+        press_item(window, ITEM_START); // the first click chose the machine
+    } else if (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK) {
         launcher.down = hot;
         launcher.shows_focus = false;
-        if (hot != NO_BUTTON) launcher.focus = hot;
+        if (hot >= FIRST_ROW) choose(hot - FIRST_ROW);
+        else if (hot != NO_ITEM) launcher.focus = hot;
         SetCapture(window); // so we also hear when the button comes up outside the window
         redraw(window);
     } else if (message == WM_LBUTTONUP) {
         int down = launcher.down;
-        launcher.down = NO_BUTTON;
+        launcher.down = NO_ITEM;
         ReleaseCapture();
         redraw(window);
         // As everywhere in Windows, the user can still change their mind by moving away.
-        if (down != NO_BUTTON && down == hot) press_button(window, down);
+        if (down != NO_ITEM && down < FIRST_ROW && down == hot) press_item(window, down);
     } else {
         TRACKMOUSEEVENT leave = {.cbSize = sizeof(leave), .dwFlags = TME_LEAVE, .hwndTrack = window};
         TrackMouseEvent(&leave); // asks for WM_MOUSELEAVE
@@ -189,7 +218,7 @@ static void paint(HWND window)
     RECT size;
     GetClientRect(window, &size);
     if (size.right > 0 && size.bottom > 0 && draw_resize(&canvas, size.right, size.bottom)) {
-        cards_draw(&launcher, &canvas);
+        view_draw(&launcher, &canvas);
         BitBlt(screen, 0, 0, size.right, size.bottom, canvas.dc, 0, 0, SRCCOPY);
     }
     EndPaint(window, &paint);
@@ -219,20 +248,20 @@ static LRESULT CALLBACK handle_message(HWND window, UINT message, WPARAM wparam,
     case WM_KEYDOWN:
         use_key(window, wparam, (lparam & 1 << 30) != 0); // bit 30: it was down before
         return 0;
-    case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_LBUTTONUP:
+    case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
         use_mouse(window, message, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
         return 0;
     case WM_MOUSELEAVE:
-        launcher.hot = NO_BUTTON;
+        launcher.hot = NO_ITEM;
         redraw(window);
         return 0;
     case WM_CAPTURECHANGED: // another window took the mouse
-        launcher.down = NO_BUTTON;
+        launcher.down = NO_ITEM;
         return 0;
     case WM_MOUSEWHEEL:
         if (launcher.title) return 0;
         launcher.scroll -= MulDiv(GET_WHEEL_DELTA_WPARAM(wparam), draw_scale(&canvas, 80), WHEEL_DELTA);
-        cards_place(&launcher, &canvas); // also corrects it at both ends
+        view_place(&launcher, &canvas); // also corrects it at both ends
         redraw(window);
         return 0;
     case WM_GETMINMAXINFO: // how small the window may get
@@ -252,13 +281,18 @@ static LRESULT CALLBACK handle_message(HWND window, UINT message, WPARAM wparam,
 static HWND open_window(HINSTANCE program)
 {
     const WNDCLASSW kind = {
+        .style = CS_DBLCLKS, // Windows only reports double clicks if we ask
         .lpfnWndProc = handle_message, .hInstance = program, .lpszClassName = WINDOW_CLASS,
         .hCursor = LoadCursorA(NULL, IDC_ARROW), .hIcon = LoadIconA(program, MAKEINTRESOURCEA(1))
     };
     RegisterClassW(&kind);
-    HWND window = CreateWindowExW(0, WINDOW_CLASS, L"KodVisor", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                                  CW_USEDEFAULT, draw_scale(&canvas, NORMAL_WIDTH),
-                                  draw_scale(&canvas, NORMAL_HEIGHT), NULL, NULL, program, NULL);
+    RECT free; // the part of the screen without the taskbar. On a small one, we take all of it
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &free, 0);
+    int width = min(draw_scale(&canvas, NORMAL_WIDTH), free.right - free.left);
+    int height = min(draw_scale(&canvas, NORMAL_HEIGHT), free.bottom - free.top);
+    HWND window = CreateWindowExW(0, WINDOW_CLASS, L"KodVisor", WS_OVERLAPPEDWINDOW,
+                                  (free.left + free.right - width) / 2, (free.top + free.bottom - height) / 2,
+                                  width, height, NULL, NULL, program, NULL);
     if (!window) return NULL;
     BOOL dark = TRUE; // a title bar that fits our colors. An older Windows ignores it
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
@@ -289,9 +323,9 @@ int WINAPI wWinMain(_In_ HINSTANCE program, _In_opt_ HINSTANCE unused, _In_ PWST
     SetErrorMode(SEM_FAILCRITICALERRORS);
     if (!machines_find_home(launcher.home)) return fail(L"Can't find your folder for the machines.");
     if (!draw_create(&canvas, GetDpiForSystem())) return fail(L"Can't draw the window.");
-    launcher.hot = launcher.down = NO_BUTTON;
+    launcher.hot = launcher.down = NO_ITEM;
     load_machines();
-    launcher.focus = launcher.count ? FIRST_CARD : FOLDER_BUTTON;
+    launcher.focus = launcher.count ? ITEM_LIST : ITEM_FOLDER;
 
     HWND window = open_window(program);
     if (!window || !SetTimer(window, TIMER, TIME_BETWEEN_LOOKS, NULL)) return fail(L"Can't open the window.");

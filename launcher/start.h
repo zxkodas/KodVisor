@@ -26,6 +26,9 @@ const wchar_t *start_machine(const SavedMachine *machine, const Programs *progra
 // Also knows it if the launcher was closed and opened again meanwhile.
 bool start_is_running(const SavedMachine *machine);
 
+// Brings the window of its VM to the front. Returns false if there is none.
+bool start_show_window(const SavedMachine *machine);
+
 // Explains why a VM ended with this exit code, with the last lines that it printed.
 void start_explain_end(const SavedMachine *machine, DWORD code, wchar_t *text); // END_ROOM
 

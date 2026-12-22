@@ -17,10 +17,14 @@ bool draw_create(Canvas *canvas, int dpi)
         const wchar_t *name;
         int size, weight;
     } fonts[FONT_COUNT] = {
-        [FONT_NORMAL] = {L"Segoe UI", 14, FW_NORMAL},
+        [FONT_NORMAL] = {L"Segoe UI", 15, FW_NORMAL},
+        [FONT_SMALL] = {L"Segoe UI", 12, FW_NORMAL},
         [FONT_BOLD] = {L"Segoe UI", 15, FW_SEMIBOLD},
-        [FONT_TITLE] = {L"Segoe UI", 22, FW_SEMIBOLD},
-        [FONT_ICON] = {L"Segoe MDL2 Assets", 14, FW_NORMAL},
+        [FONT_MAIN] = {L"Segoe UI", 18, FW_SEMIBOLD},
+        [FONT_NAME] = {L"Bahnschrift", 19, FW_SEMIBOLD},
+        [FONT_TITLE] = {L"Bahnschrift", 22, FW_SEMIBOLD},
+        [FONT_LARGE] = {L"Bahnschrift", 38, FW_SEMIBOLD},
+        [FONT_ICON] = {L"Segoe MDL2 Assets", 16, FW_NORMAL},
         [FONT_BIG_ICON] = {L"Segoe MDL2 Assets", 52, FW_NORMAL},
     };
     canvas->dpi = dpi;
@@ -81,30 +85,52 @@ static uint32_t mix(uint32_t old, uint32_t new, uint32_t amount)
     return (red_blue & 0xFF00FF) | (green & 0x00FF00);
 }
 
-// How much of this pixel is inside the round corner: from 0 to 256. "x" and "y" are the distances
-// to the center of the corner's circle. Pixels on the edge get a mix of both colors, because
-// otherwise the corner would look like stairs. This is called antialiasing.
-static uint32_t corner_amount(float x, float y, float radius)
+// How much of this pixel is inside the box: from 0 to 256. Pixels on the edge of a round corner
+// get a mix of both colors, because otherwise the corner would look like stairs. This is called
+// antialiasing.
+static uint32_t amount_inside(const RECT *box, int radius, int x, int y)
 {
-    float inside = radius - sqrtf(x * x + y * y) + 0.5f;
+    if (x < box->left || x >= box->right || y < box->top || y >= box->bottom) return 0;
+    // How far the pixel's middle is outside the straight part. Not positive: it's in it.
+    float middle_x = x + 0.5f, middle_y = y + 0.5f;
+    float out_x = max(box->left + radius - middle_x, middle_x - (box->right - radius));
+    float out_y = max(box->top + radius - middle_y, middle_y - (box->bottom - radius));
+    if (out_x <= 0 || out_y <= 0) return 256;
+    // Otherwise the distance to the center of the corner's circle decides.
+    float inside = radius - sqrtf(out_x * out_x + out_y * out_y) + 0.5f;
     return inside <= 0 ? 0 : inside >= 1 ? 256 : (uint32_t)(inside * 256);
+}
+
+static int fitting_radius(const RECT *box, int radius)
+{
+    return max(0, min(radius, min(box->right - box->left, box->bottom - box->top) / 2));
 }
 
 void draw_box(Canvas *canvas, RECT box, int radius, uint32_t color)
 {
     GdiFlush(); // Windows may still have letters to draw, which must come first
-    int width = box.right - box.left, height = box.bottom - box.top;
-    radius = max(0, min(radius, min(width, height) / 2));
+    radius = fitting_radius(&box, radius);
     for (int y = max(box.top, 0); y < min(box.bottom, canvas->height); y++) {
         uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
-        // How far this row is above or below the straight part. Not positive: it's in it.
-        float middle_y = y + 0.5f;
-        float out_y = max(box.top + radius - middle_y, middle_y - (box.bottom - radius));
         for (int x = max(box.left, 0); x < min(box.right, canvas->width); x++) {
-            float middle_x = x + 0.5f;
-            float out_x = max(box.left + radius - middle_x, middle_x - (box.right - radius));
-            if (out_x <= 0 || out_y <= 0) row[x] = color;
-            else row[x] = mix(row[x], color, corner_amount(out_x, out_y, (float)radius));
+            row[x] = mix(row[x], color, amount_inside(&box, radius, x, y));
+        }
+    }
+}
+
+void draw_ring(Canvas *canvas, RECT box, int radius, int line, uint32_t color)
+{
+    GdiFlush();
+    RECT hole = box;
+    InflateRect(&hole, -line, -line);
+    radius = fitting_radius(&box, radius);
+    int hole_radius = fitting_radius(&hole, radius - line);
+    for (int y = max(box.top, 0); y < min(box.bottom, canvas->height); y++) {
+        uint32_t *row = canvas->pixels + (size_t)y * canvas->width;
+        for (int x = max(box.left, 0); x < min(box.right, canvas->width); x++) {
+            uint32_t outside = amount_inside(&box, radius, x, y);
+            uint32_t inside = amount_inside(&hole, hole_radius, x, y);
+            if (outside > inside) row[x] = mix(row[x], color, outside - inside);
         }
     }
 }

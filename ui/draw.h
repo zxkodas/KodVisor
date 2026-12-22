@@ -9,8 +9,12 @@
 
 typedef enum {
     FONT_NORMAL,
+    FONT_SMALL,
     FONT_BOLD,
+    FONT_MAIN,  // the button for the main action
+    FONT_NAME,  // of a machine in the list
     FONT_TITLE,
+    FONT_LARGE, // the name of the chosen machine
     FONT_ICON, // pictures instead of letters
     FONT_BIG_ICON,
     FONT_COUNT
@@ -44,6 +48,9 @@ void draw_box(Canvas *canvas, RECT box, int radius, uint32_t color);
 // The same with a line of this width around it, inside the box.
 void draw_panel(Canvas *canvas, RECT box, int radius, int line, uint32_t color, uint32_t border);
 void draw_darken(Canvas *canvas); // makes everything so far darker, behind a message
+
+// Only the line, so that what is inside stays.
+void draw_ring(Canvas *canvas, RECT box, int radius, int line, uint32_t color);
 
 // "format" says where the text goes in the box: DT_CENTER and so on, from Windows. Text that is
 // too long for one line ends with "...".

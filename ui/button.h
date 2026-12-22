@@ -8,7 +8,7 @@ typedef struct {
     RECT box;
     const wchar_t *icon; // from draw.h, or NULL
     const wchar_t *text;
-    bool is_quiet;    // gray, for things that matter less
+    bool is_main;     // orange and with bigger letters. A window has only one
     bool is_disabled; // it can't be used now
 } Button;
 

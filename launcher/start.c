@@ -2,11 +2,14 @@
 // nobody else may write there. So this file also says whether the machine is running: we only have
 // to try to open it. Windows closes the files of a program that crashes, so it's never wrong.
 #include "start.h"
+#include "../vm/window.h" // WINDOW_CLASS
 
+#include <restartmanager.h>
 #include <stdio.h>
 #include <string.h>
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "rstrtmgr.lib") // says which program uses a file
 
-#define LOG_FILE L"vm.log"
 #define LAST_LINES 4
 
 // How vm.exe ends when Windows Hypervisor Platform is off: Windows doesn't find its files (this is
@@ -134,6 +137,47 @@ const wchar_t *start_machine(const SavedMachine *machine, const Programs *progra
     CloseHandle(started.hThread);
     *process = started.hProcess;
     return NULL;
+}
+
+static HWND find_window_of(DWORD process)
+{
+    HWND window = NULL;
+    while ((window = FindWindowExW(NULL, window, WINDOW_CLASS, NULL)) != NULL) { // the next one
+        DWORD owner = 0;
+        GetWindowThreadProcessId(window, &owner);
+        if (owner == process) break;
+    }
+    return window;
+}
+
+// Looks for the VM that has the machine's vm.log open. We could remember the one that we started,
+// but the launcher may have been closed and opened again since then. The Restart Manager is a part
+// of Windows for installers, which must know who uses the files that they want to change.
+static HWND find_window(const SavedMachine *machine)
+{
+    wchar_t path[PATH_ROOM], key[CCH_RM_SESSION_KEY + 1] = L"";
+    const wchar_t *files[] = {path};
+    DWORD session, reasons;
+    if (!machine_full_path(machine->folder, LOG_FILE, path)
+        || RmStartSession(&session, 0, key) != ERROR_SUCCESS) return NULL;
+    RM_PROCESS_INFO users[8]; // other programs may be reading it
+    UINT needed, count = ARRAYSIZE(users);
+    HWND window = NULL;
+    if (RmRegisterResources(session, 1, files, 0, NULL, 0, NULL) == ERROR_SUCCESS
+        && RmGetList(session, &needed, &count, users, &reasons) == ERROR_SUCCESS) {
+        for (UINT i = 0; i < count && !window; i++) window = find_window_of(users[i].Process.dwProcessId);
+    }
+    RmEndSession(session);
+    return window;
+}
+
+bool start_show_window(const SavedMachine *machine)
+{
+    HWND window = find_window(machine);
+    if (!window) return false;
+    if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
+    SetForegroundWindow(window);
+    return true;
 }
 
 // Goes back from the end of the text to where its last lines start.
