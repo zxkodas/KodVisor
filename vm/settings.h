@@ -12,7 +12,7 @@
 #define SETTINGS_PORT 0x510
 #define SETTINGS_PORT_COUNT 2
 
-#define SETTINGS_MAX_FILES 8
+#define SETTINGS_MAX_FILES 16
 #define SETTINGS_ENTRY_SIZE 64 // of each file in the list of files
 #define SETTINGS_NAME_SIZE 56  // with the 0 at the end
 

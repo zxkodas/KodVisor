@@ -51,6 +51,7 @@ typedef struct {
     uint8_t function; // 0 to 7
     uint8_t table[256];
     uint32_t bar_sizes[PCI_BARS]; // in bytes, a power of 2. 0: this BAR isn't used
+    bool is_power; // it's the power chip. See pci_add_power
 } PciFunction;
 
 typedef struct {
@@ -75,6 +76,7 @@ void pci_add_bar(PciFunction *function, int bar, uint32_t size, uint8_t bits);
 #define PCI_IDE_DMA_PORT_COUNT 16
 PciFunction *pci_add_chipset(Pci *pci);
 PciFunction *pci_add_vga(Pci *pci, uint32_t pixels_size);
+PciFunction *pci_add_power(Pci *pci); // see power.h
 
 // What a function's table says when the PC gets power: no addresses yet, and nothing allowed.
 void pci_reset(Pci *pci);
@@ -90,5 +92,7 @@ uint32_t pci_read(const Pci *pci, uint16_t offset, uint8_t size);
 uint64_t pci_memory_address(const PciFunction *function, int bar);
 // The same for a BAR of ports: its first port, or 0.
 uint16_t pci_port_address(const PciFunction *function, int bar);
+// The first port of the power chip, or 0. It has no BAR for them, but a setting of its own.
+uint16_t pci_power_port(const PciFunction *power);
 
 #endif

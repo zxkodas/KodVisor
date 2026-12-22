@@ -1,4 +1,5 @@
 #include "bios.h"
+#include "acpi.h"
 
 #include <string.h>
 
@@ -44,7 +45,8 @@ static bool add_settings(Machine *machine, bool uses_terminal)
 
     return settings_add(settings, "etc/e820", map, sizeof(map))
         && settings_add(settings, "etc/show-boot-menu", &yes, sizeof(yes))
-        && settings_add(settings, "etc/boot-fail-wait", &never, sizeof(never));
+        && settings_add(settings, "etc/boot-fail-wait", &never, sizeof(never))
+        && acpi_add_tables(settings);
 }
 
 // The end of the BIOS is also in the first 1 MiB, because 16-bit programs can't reach more. On a
@@ -70,6 +72,7 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool u
     copy_to_low_memory(machine);
     if (!add_settings(machine, uses_terminal)) return "there's no room for its settings";
     machine->ide_function = pci_add_chipset(&machine->pci);
+    machine->power_function = pci_add_power(&machine->pci);
     machine->has_bios = true;
     machine->has_local_time = true; // DOS and Windows expect that. Linux prefers UTC
     return NULL;

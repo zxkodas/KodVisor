@@ -157,6 +157,11 @@ bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATI
     return started;
 }
 
+void screen_expect_off(HANDLE process)
+{
+    CHECK(WaitForSingleObject(process, PATIENCE), WAIT_OBJECT_0);
+}
+
 void screen_end_vm(HWND window, PROCESS_INFORMATION *process)
 {
     if (window) {

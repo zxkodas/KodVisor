@@ -59,6 +59,7 @@ bool serial_take_call(Serial *serial);
 #define IRQ_SERIAL 4
 #define IRQ_NETWORK 5
 #define IRQ_RTC 8
+#define IRQ_POWER 9 // always this one in PCs with this chip. See power.h
 #define IRQ_MOUSE 12
 #define IRQ_DISK 14 // the first cable. The second one has 15
 

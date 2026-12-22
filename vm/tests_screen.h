@@ -26,6 +26,10 @@ bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATI
 // Closes its window, as the user does, and checks that the VM ends well.
 void screen_end_vm(HWND window, PROCESS_INFORMATION *process);
 
+// Waits until the guest has turned the PC off, which ends the VM. Use screen_end_vm afterwards,
+// which checks that it ended well.
+void screen_expect_off(HANDLE process);
+
 // Returns NULL if no window comes.
 HWND screen_wait_for_window(void);
 

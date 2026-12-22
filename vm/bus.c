@@ -166,6 +166,24 @@ static bool use_pci(Machine *machine, uint16_t port, uint8_t size, bool is_write
     return true;
 }
 
+// The power chip's ports are where the BIOS put them. Returns false if this isn't one of them.
+static bool use_power(Machine *machine, uint16_t port, uint8_t size, bool is_write,
+                      uint32_t written, uint32_t *answer)
+{
+    Power *power = &machine->power;
+    if (owns(port, POWER_COMMAND_PORT, POWER_COMMAND_PORT_COUNT)) {
+        uint16_t offset = port - POWER_COMMAND_PORT;
+        if (is_write) power_write_command(power, offset, (uint8_t)written);
+        else *answer = power_read_command(power, offset);
+        return true;
+    }
+    uint16_t first = pci_power_port(machine->power_function);
+    if (!first || !owns(port, first, POWER_PORT_COUNT)) return false;
+    if (is_write) power_write(power, port - first, size, written, alarm_now());
+    else *answer = power_read(power, port - first, size, alarm_now());
+    return true;
+}
+
 // Finds the device that owns a port. Returns its answer if the guest is reading.
 uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write, uint32_t written)
 {
@@ -217,6 +235,10 @@ uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write,
     uint32_t disk_answer = 0;
     if (machine->has_bios && use_disk(machine, port, size, is_write, written, &disk_answer)) {
         return disk_answer;
+    }
+    uint32_t power_answer = 0;
+    if (machine->has_bios && use_power(machine, port, size, is_write, written, &power_answer)) {
+        return power_answer;
     }
     if (machine->has_bios && owns(port, SETTINGS_PORT, SETTINGS_PORT_COUNT)) {
         uint16_t offset = port - SETTINGS_PORT;

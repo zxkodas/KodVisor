@@ -47,4 +47,4 @@ Take `ABILITY_MACHINE_CHECK` out of the line with `rdx &=` in `hypervisor_cpu.c`
 
 ## Left for later
 
-XP can't turn the PC off yet: that needs **ACPI**, step 5.7. Without it, setup chose "Standard PC", and it makes that choice only once. There's no network either, because XP has no driver for our network card.
+An XP that was installed before [lesson 14](14-acpi.md) can't turn the PC off. That needs **ACPI**. Without it, setup chose "Standard PC", and it makes that choice only once. There's no network either, because XP has no driver for our network card.

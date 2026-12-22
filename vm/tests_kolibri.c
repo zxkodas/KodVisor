@@ -1,6 +1,7 @@
 // Starts KolibriOS from a floppy disk and looks at its desktop: the size, and the colors at some
 // places. It opens the menu with a click of the mouse. Then it restarts the PC from inside, with
-// the keyboard. That has to bring back the text mode, and then the desktop.
+// the keyboard. That has to bring back the text mode, and then the desktop. At the end, it
+// turns the PC off.
 #include "tests.h"
 #include "tests_screen.h"
 
@@ -82,15 +83,14 @@ static bool check_desktop(HWND window)
     return true;
 }
 
-// Opens the menu, its entry "Shut down", and presses the button "Reboot" there.
-static bool restart(HWND window)
+// Opens the menu and its entry "Shut down". There, Enter restarts the PC and End turns it off.
+static bool open_shutdown(HWND window)
 {
     fake_key(window, VK_LWIN, 0x5B, true, true);
     fake_key(window, VK_LWIN, 0x5B, true, false);
     if (!wait_for_color(window, 180, 726, CHOSEN_ENTRY)) return false;
     fake_text(window, "\r");
     if (!wait_for_color(window, 460, 430, RESTART_BUTTON)) return false;
-    fake_text(window, "\r");
     return true;
 }
 
@@ -131,10 +131,14 @@ static void use_kolibri(HWND window, HANDLE vm)
     if (used > 400) printf("It used %llu ms of CPU in 2 seconds\n", used);
     CHECK(used <= 400, true);
 
-    if (!click_menu(window) || !restart(window)) return;
+    if (!click_menu(window) || !open_shutdown(window)) return;
+    fake_text(window, "\r");
     if (!wait_for_size(window, SCREEN_WIDTH, SCREEN_HEIGHT)) return;
     screen_expect(window, "Press ESC for boot menu.");
-    check_desktop(window);
+    if (!check_desktop(window) || !open_shutdown(window)) return;
+    fake_key(window, VK_END, 0x4F, true, true);
+    fake_key(window, VK_END, 0x4F, true, false);
+    screen_expect_off(vm);
 }
 
 int main(int argc, char **argv)
@@ -153,6 +157,6 @@ int main(int argc, char **argv)
         screen_end_vm(window, &process);
     }
     if (failures) return 1;
-    printf("ok      KolibriOS shows its desktop, takes a click and restarts: %d checks\n", checks);
+    printf("ok      KolibriOS shows its desktop, takes a click, restarts and turns off: %d checks\n", checks);
     return 0;
 }

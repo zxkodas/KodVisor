@@ -49,7 +49,7 @@ Now start your own disk. It's `C:` this time, because it's the only one:
 .\build\vm.exe --disk pc\my-dos.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin
 ```
 
-Type `time /d`, and compare it with the clock of Windows. To turn the VM off, close the window. `shutdown` doesn't work yet with the normal start menu option.
+Type `time /d`, and compare it with the clock of Windows. To turn the VM off, type `shutdown` ([lesson 14](14-acpi.md) explains how that works), or close the window.
 
 ## What comes next
 

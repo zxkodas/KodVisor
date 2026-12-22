@@ -115,6 +115,7 @@ Each lesson is about one page. It explains one idea, shows where it is in the co
 11. [The CD drive](docs/lessons/11-cd.md)
 12. [ReactOS](docs/lessons/12-reactos.md)
 13. [Windows XP](docs/lessons/13-windows-xp.md)
+14. [Turning off](docs/lessons/14-acpi.md): ACPI
 
 The comments in the code say *why* something is done, in plain words.
 
@@ -124,7 +125,7 @@ The comments in the code say *why* something is done, in plain words.
 - [x] A real hypervisor, and an OS for it
 - [x] Linux, with internet
 - [x] BIOS, disks, a window and a mouse, with FreeDOS and the KolibriOS desktop
-- [ ] **Now:** more PC hardware. ReactOS and Windows XP start to their desktops. Turning off and faster disks come next
+- [ ] **Now:** more PC hardware. ReactOS and Windows XP start to their desktops, and guests can turn the PC off. Faster disks come next
 - [ ] The app, with a list of VMs and their settings
 - [ ] Modern Windows
 

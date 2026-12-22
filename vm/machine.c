@@ -77,6 +77,7 @@ static void init_devices(Machine *machine)
     uint8_t *memory = machine->hv.memory;
     pic_init(&machine->pic);
     pit_init(&machine->pit);
+    power_init(&machine->power, alarm_now());
     keyboard_chip_init(&machine->keyboard);
     vga_init(&machine->vga, memory + VGA_TEXT_ADDRESS, machine->hv.extra);
     netcard_init(&machine->card, memory, machine->hv.memory_size, machine, guest_sent);
@@ -200,6 +201,13 @@ static void update_timer(Machine *machine)
     if (rtc_take_tick(&machine->rtc, now)) pic_raise(&machine->pic, IRQ_RTC);
 }
 
+static void update_power(Machine *machine)
+{
+    // Unlike the other devices, this one calls until the guest has done something about it.
+    if (power_is_calling(&machine->power, alarm_now())) pic_raise(&machine->pic, IRQ_POWER);
+    else pic_cancel(&machine->pic, IRQ_POWER);
+}
+
 static void set_alarm(Machine *machine)
 {
     uint64_t next = machine->network.tcp.next_time; // both use the same "never"
@@ -212,6 +220,8 @@ static void set_alarm(Machine *machine)
     uint64_t rtc_tick = rtc_next_tick(&machine->rtc);
     if (rtc_tick == 0) rtc_tick = alarm_now(); // just turned on: it plans its first tick now
     if (rtc_tick < next) next = rtc_tick;
+    uint64_t power_call = power_next_call(&machine->power);
+    if (power_call < next) next = power_call;
     if (next != PIT_NEVER) alarm_set(&machine->alarm, next);
 }
 
@@ -227,6 +237,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
         update_serial(machine);
         update_keyboard(machine);
         update_disks(machine);
+        update_power(machine);
         nat_update(&machine->nat);
         tcp_update(&machine->network.tcp, alarm_now()); // after the NAT, which gives it data
         if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);
@@ -256,6 +267,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
                                            last->value);
             if (!hv_finish_io(hv, last, answer)) return MACHINE_FAILED;
             if (machine->keyboard.restart) return MACHINE_RESTARTED;
+            if (machine->power.is_off) return MACHINE_OFF;
             break;
         }
         case HV_STOP_HALT:

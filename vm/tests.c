@@ -105,6 +105,8 @@ int main(void)
     test_devices();
     test_bios();
     test_pci();
+    test_power();
+    test_acpi();
     test_disk();
     test_cd();
     test_keyboard();

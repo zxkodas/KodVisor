@@ -11,6 +11,12 @@
 #define HOST_BRIDGE 0x1237 // the 440FX, which connects the CPU, the memory and the bus
 #define ISA_BRIDGE 0x7000  // the PIIX3, a chip with the parts of older PCs
 #define IDE 0x7010         // its second function: the two cables for disks
+#define POWER 0x7113       // from the newer PIIX4, because the PIIX3 has no ACPI
+
+// Settings of the power chip.
+#define POWER_ADDRESS 0x40 // its first port
+#define SMM_IS_READY 0x5B  // bit 1. See pci_add_power
+#define POWER_ENABLED 0x80 // bit 0: it answers at its ports
 
 static void write16(uint8_t *at, uint16_t value)
 {
@@ -64,6 +70,19 @@ PciFunction *pci_add_chipset(Pci *pci)
     return ide;
 }
 
+PciFunction *pci_add_power(Pci *pci)
+{
+    // Class 6: bridge. Subclass 0x80: none of the usual ones.
+    PciFunction *power = pci_add(pci, 1, 3, INTEL, POWER, 0x068000);
+    if (!power) return NULL;
+    power->is_power = true;
+    // SMM is a hidden mode of the CPU for the BIOS. The hypervisor doesn't have it. SeaBIOS would
+    // prepare it and wait forever for an answer, unless this bit says that it's done already.
+    // QEMU does the same.
+    power->table[SMM_IS_READY] = 0x02;
+    return power;
+}
+
 PciFunction *pci_add_vga(Pci *pci, uint32_t pixels_size)
 {
     // Class 3: display. Subclass 0: VGA.
@@ -87,6 +106,7 @@ void pci_reset(Pci *pci)
         }
         function->table[PCI_IRQ_LINE] = 0;
         memset(function->table + OWN_SETTINGS, 0, sizeof(function->table) - OWN_SETTINGS);
+        if (function->is_power) function->table[SMM_IS_READY] = 0x02;
     }
 }
 
@@ -173,4 +193,10 @@ uint16_t pci_port_address(const PciFunction *function, int bar)
 {
     if (!(function->table[PCI_COMMAND] & PCI_USES_PORTS)) return 0;
     return (uint16_t)(read32(function->table + PCI_BAR0 + bar * 4) & ~0x3u);
+}
+
+uint16_t pci_power_port(const PciFunction *power)
+{
+    if (!(power->table[POWER_ENABLED] & 1)) return 0;
+    return (uint16_t)(read32(power->table + POWER_ADDRESS) & 0xFFC0); // a multiple of 64
 }

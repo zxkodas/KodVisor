@@ -1,11 +1,12 @@
 // Starts FreeDOS from a hard disk and uses it like a person: with the keyboard and the screen.
 // It writes files on two disks, restarts the PC from inside, closes the VM and starts it again.
-// The files have to be there each time.
+// The files have to be there each time. At the end, DOS turns the PC off.
 #include "tests.h"
 #include "tests_screen.h"
 
 static char options[1024];
 static const char *vm_path;
+static HANDLE vm;
 
 static void press(HWND window, WPARAM key, uint32_t number, bool is_extended)
 {
@@ -27,16 +28,20 @@ static bool type(HWND window, const char *command, const char *answer)
     return screen_expect(window, line);
 }
 
-// The first time, start everything that is on the disk. That's an installer, and we leave it.
-static void write_files(HWND window)
+// Without F5, everything that is on the disk starts. That's an installer, and we leave it.
+static bool leave_installer(HWND window)
 {
-    if (!screen_expect(window, "Booting from Hard Disk...")
-        || !screen_expect(window, "What is your preferred language?")) return;
+    if (!screen_expect(window, "What is your preferred language?")) return false;
     press(window, VK_RETURN, 0x1C, false); // English
-    if (!screen_expect(window, "Do you want to proceed?")) return;
+    if (!screen_expect(window, "Do you want to proceed?")) return false;
     press(window, VK_DOWN, 0x50, true); // "No - Return to DOS"
     press(window, VK_RETURN, 0x1C, false);
-    if (!screen_expect(window, "C:\\>")) return;
+    return screen_expect(window, "C:\\>");
+}
+
+static void write_files(HWND window)
+{
+    if (!screen_expect(window, "Booting from Hard Disk...") || !leave_installer(window)) return;
 
     type(window, "dir", "KERNEL   SYS        46,256");
     type(window, "echo The disk kept this.> kept.txt", "C:\\>");
@@ -109,17 +114,40 @@ static void first_run(HWND window)
     if (!failures) use_second_disk(window);
 }
 
+// Turns the PC off while JEMMEX runs, a driver for more memory. An installed FreeDOS always has it.
+// It crashed here when the BIOS couldn't turn the PC off and only halted the CPU.
+static void turn_off(HWND window)
+{
+    static const char *const settings[] = {
+        "DOS=HIGH", "DOS=UMB", "DOSDATA=UMB",
+        "DEVICE=\\FREEDOS\\BIN\\JEMMEX.EXE NOEMS X=TEST I=TEST NOVME NOINVLPG",
+        "SHELLHIGH=\\FREEDOS\\BIN\\COMMAND.COM \\FREEDOS\\BIN /E:2048 /P=\\FDAUTO.BAT"
+    };
+    if (!type(window, "del c:\\fdconfig.sys", "C:\\>")) return;
+    for (int i = 0; i < ARRAYSIZE(settings); i++) {
+        char command[128];
+        snprintf(command, sizeof(command), "echo %s>> c:\\fdconfig.sys", settings[i]);
+        if (!type(window, command, "C:\\>")) return;
+    }
+    if (!type(window, "c:\\freedos\\bin\\fdapm warmboot", "JemmEx loaded")
+        || !leave_installer(window)) return;
+    fake_text(window, "c:\\freedos\\bin\\fdapm poweroff\r");
+    screen_expect_off(vm);
+}
+
 static void second_run(HWND window)
 {
     if (!start_simple_dos(window)) return;
     check_first_disk(window);
     check_second_disk(window);
+    if (!failures) turn_off(window);
 }
 
 static void with_vm(void (*steps)(HWND window))
 {
     PROCESS_INFORMATION process;
     if (!screen_start_vm(vm_path, options, &process)) return;
+    vm = process.hProcess;
     HWND window = screen_wait_for_window();
     CHECK(window != NULL, true);
     if (window) steps(window);
@@ -137,6 +165,6 @@ int main(int argc, char **argv)
     with_vm(first_run);
     if (!failures) with_vm(second_run);
     if (failures) return 1;
-    printf("ok      FreeDOS restarts, and both disks keep their files: %d checks\n", checks);
+    printf("ok      FreeDOS restarts and turns off, and both disks keep their files: %d checks\n", checks);
     return 0;
 }

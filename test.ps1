@@ -146,6 +146,24 @@ New-Bios "$build\tiny-cpuid.bin" @{
 }
 Test-Guest 'questions about the CPU' @('--bios', "$build\tiny-cpuid.bin") "K0`n[the guest turned itself off]" 0
 
+# A BIOS that turns the PC off with the power chip. First it gives the chip its ports, in the PCI
+# table. If the PC were still on after the order, it would print an X.
+New-Bios "$build\tiny-power.bin" @{
+    0xFF00 = (
+        0x66, 0xB8, 0x40, 0x0B, 0, 0x80,    # mov eax, 0x80000B40: slot 1, function 3, position 0x40
+        0xBA, 0xF8, 0x0C, 0x66, 0xEF,       # mov dx, 0xCF8; out dx, eax
+        0x66, 0xB8, 0x01, 0x06, 0, 0,       # mov eax, 0x601: the ports start at 0x600
+        0xB2, 0xFC, 0x66, 0xEF,             # mov dl, 0xFC; out dx, eax
+        0x66, 0xB8, 0x80, 0x0B, 0, 0x80,    # mov eax, 0x80000B80: position 0x80
+        0xB2, 0xF8, 0x66, 0xEF,             # mov dl, 0xF8; out dx, eax
+        0xB0, 1, 0xB2, 0xFC, 0xEE,          # mov al, 1; mov dl, 0xFC; out dx, al: turn them on
+        0xBA, 0xF8, 0x03, 0xB0, 0x4B, 0xEE, # mov dx, 0x3F8; mov al, 'K'; out dx, al
+        0xB8, 0, 0x20, 0xBA, 0x04, 0x06, 0xEF, # mov ax, 0x2000; mov dx, 0x604; out dx, ax: off
+        0xBA, 0xF8, 0x03, 0xB0, 0x58, 0xEE, # mov dx, 0x3F8; mov al, 'X'; out dx, al
+        0xF4)                               # hlt
+}
+Test-Guest 'the power chip turns the PC off' @('--bios', "$build\tiny-power.bin") "K`n[the guest turned itself off]" 0
+
 $bios = Join-Path $PSScriptRoot 'pc\bios-256k.bin'
 $vgabios = Join-Path $PSScriptRoot 'pc\vgabios-stdvga.bin'
 if (Test-Path $bios) {

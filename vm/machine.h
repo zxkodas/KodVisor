@@ -11,6 +11,7 @@
 #include "netcard.h"
 #include "network.h"
 #include "pci.h"
+#include "power.h"
 #include "settings.h"
 #include "vga.h"
 
@@ -25,6 +26,8 @@ typedef struct {
     Pci pci;           // empty too
     PciFunction *vga_function; // the graphics card on it, or NULL
     PciFunction *ide_function; // the disks' chip on it, or NULL
+    PciFunction *power_function; // the power chip on it, or NULL
+    Power power;
     Vga vga;
     KeyboardChip keyboard;
     void *lock; // an SRWLOCK of Windows. See bus_lock

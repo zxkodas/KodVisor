@@ -20,6 +20,8 @@ extern int checks, failures;
 void test_devices(void); // in tests_devices.c
 void test_bios(void); // in tests_bios.c
 void test_pci(void); // in tests_pci.c
+void test_power(void); // in tests_power.c
+void test_acpi(void); // in tests_power.c
 void test_disk(void); // in tests_disk.c
 void test_cd(void); // in tests_cd.c
 void test_keyboard(void); // in tests_keyboard.c

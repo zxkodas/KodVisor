@@ -54,12 +54,14 @@ void test_pci(void)
 {
     static Pci pci;
     PciFunction *ide = pci_add_chipset(&pci);
+    PciFunction *power = pci_add_power(&pci);
     PciFunction *vga = pci_add_vga(&pci, 16 * 1024 * 1024);
     char list[256];
     list_devices(&pci, list, sizeof(list));
     const char *expected = "00.0 8086:1237 060000\n" // host bridge
                            "01.0 8086:7000 060100\n" // ISA bridge
                            "01.1 8086:7010 010180\n" // the cables for disks
+                           "01.3 8086:7113 068000\n" // power chip
                            "02.0 1234:1111 030000\n"; // graphics card
     CHECK(strcmp(list, expected), 0);
     if (strcmp(list, expected) != 0) printf("The devices are:\n%s", list);
@@ -111,11 +113,20 @@ void test_pci(void)
     write_at(&pci, 0, 0, 0x5A, 2, 0x3311); // through the 3rd data port, 2 bytes
     CHECK(read_at(&pci, 0, 0, 0x58, 4), 0x33113300);
 
+    // The power chip's ports only answer if the BIOS allows it, in a setting of the chip.
+    write_at(&pci, 1, 3, 0x40, 4, 0x601);
+    CHECK(pci_power_port(power), 0);
+    write_at(&pci, 1, 3, 0x80, 1, 1);
+    CHECK(pci_power_port(power), 0x600);
+    CHECK(read_at(&pci, 1, 3, 0x58, 4), 0x02000000); // SeaBIOS must not wait for SMM
+
     // A restart forgets what the guest wrote.
     pci_reset(&pci);
     CHECK(read_at(&pci, 2, 0, PCI_BAR0, 4), 0x8);
     CHECK(read_at(&pci, 2, 0, PCI_COMMAND, 2), 0);
     CHECK(pci_memory_address(vga, 0), 0);
+    CHECK(pci_power_port(power), 0);
+    CHECK(read_at(&pci, 1, 3, 0x58, 4), 0x02000000);
     CHECK(read_at(&pci, 2, 0, PCI_IRQ_LINE, 1), 0);
     CHECK(read_at(&pci, 0, 0, 0x58, 4), 0);
     CHECK(read_at(&pci, 2, 0, PCI_VENDOR, 4), 0x11111234);
