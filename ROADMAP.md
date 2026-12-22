@@ -29,15 +29,20 @@
   - [x] **4.7 The mouse.** `vm/mouse.c` is a PS/2 mouse with a wheel, behind the keyboard chip (IRQ 12). A click in the window gives the mouse to the guest, and Ctrl+Alt gives it back. Try it in KolibriOS. `vm/tests_mouse.c` tests the mouse alone, `vm/tests_window.c` the window's clicks and moves, and `vm/tests_kolibri.c` opens the menu with a click. The lesson is `docs/lessons/09-mouse.md`.
   - Left for stage 5: PCI, CD drives and the older graphics modes.
 
-- [ ] **Stage 5:** More complete PC hardware, for ReactOS and then Windows 2000 or XP. The user approved this plan on 2026-12-18. Before each download, ask the user, with the file, source and size. Add it to `tools/get-pc.ps1` with its hash.
+- [ ] **Stage 5:** More complete PC hardware, for ReactOS and then Windows XP. The user approved this plan on 2026-12-18. Before each download, ask the user, with the file, source and size. Add it to `tools/get-pc.ps1` with its hash.
   - [x] **5.1 PCI.** `vm/pci.c` is the PCI bus (ports 0xCF8 and 0xCFC), with the chips of an Intel 440FX PC, as in QEMU: the host bridge, the ISA bridge and the IDE cables. The graphics card is on it too, and the BIOS chooses where its pixels are. That needs the card's PCI program, `pc\vgabios-stdvga.bin`, which replaces `vgabios.bin`. SeaBIOS copies itself now. `vm/tests_pci.c` lists the devices and tests their tables. FreeDOS and KolibriOS still start. The lesson is `docs/lessons/10-pci.md`.
   - Each open step names the model and effort for its session. Sonnet at medium effort is for a known device with clear tests. Opus at high effort is for plans and for hunting unknown problems.
   - [x] **5.2 A CD drive.** `vm/atapi.c` is a CD drive (ATAPI) on the second IDE cable, and `--cd file.iso` puts a disc in it, read-only. SeaBIOS starts from it (El Torito). `vm/tests_cd.c` sends each packet to the drive alone, and `test.ps1` boots a tiny CD that it makes itself (`New-BootCd`), alone and after an empty disk. So nothing was downloaded: ReactOS in 5.4 will be the first real CD. Not done yet: `MODE SENSE`, `GET CONFIGURATION`, `GET EVENT STATUS` and DMA. The lesson is `docs/lessons/11-cd.md`.
   - [x] **5.3 Older graphics modes.** `vm/vga_planar.c` has the 16-color modes (like 640 x 480 with 4 bits per pixel): the card's 4 planes of memory, the 4 ways to write, both ways to read, and the palette. `vm/tests_vga_planar.c` draws with each way and checks the pixels. Not here: the 4-color CGA modes and the 256-color mode 13h, which show black.
   - [x] **5.4 ReactOS.** ReactOS 0.4.15 installs from its CD (`pc\reactos.iso`, from `tools\get-pc.ps1`) onto `pc\reactos.img`, and starts to its desktop. It needed 256 MiB of memory, the RTC's periodic interrupt (`vm/rtc.c`), the bus master's ports in BAR 4 of the IDE chip (`vm/disk_dma.c`, without DMA moves yet), and SET FEATURES and FLUSH CACHE in `vm/disk.c`. A guest that tries out the graphics card's BAR no longer takes the BIOS away (`vm/bus.c`). `vm/tests_reactos.c` starts a copy of the installed disk and checks the desktop. The lesson, with the install steps, is `docs/lessons/12-reactos.md`.
-  - [ ] **5.5 Windows 2000 or XP.** (Opus, high) What's still missing, maybe ACPI to turn the PC off. The user brings their own CD image and key. This step is a guess, and gets a better plan after 5.4.
+  - The user approved the plan for 5.5 to 5.8 on 2026-12-22: Windows XP with Service Pack 3, 32-bit. The user brings the CD image, as `pc\windows.iso`, and types the product key into the window. Never ask for the key or write it down.
+  - [ ] **5.5 Windows setup starts.** (Opus, high) Start the CD with a new disk, `pc\windows.img`, and fix what stops the blue text part. Press F7 when setup asks for F6, so it installs as a "Standard PC", without ACPI. The CD drive probably needs `MODE SENSE`, `GET CONFIGURATION` and `GET EVENT STATUS`. Each fix gets a test of the device alone. Done when the files are copied and the PC restarts from the disk.
+  - [ ] **5.6 The Windows desktop.** (Opus, high) Finish the part of setup with windows. A test starts a copy of the installed disk and checks the desktop, like `vm/tests_reactos.c`. Write the lesson. Then stage 5's goal is met.
+  - [ ] **5.7 Turning off, with ACPI.** (Opus, high) This SeaBIOS has no ACPI tables of its own, so we write them and give them to it through the settings device (`etc/table-loader`). The PC also needs the power chip's ports. Done when ReactOS or FreeDOS can close the VM. Look at the JEMMEX crash under "Known problems" again. The XP of 5.6 will probably need a new installation to use ACPI, because setup chooses that only once.
+  - [ ] **5.8 DMA.** (Sonnet, medium) The hard disk and the CD drive move data to the memory themselves, through the ports in `vm/disk_dma.c`. Done when the tests pass and a big copy is faster than before.
+  - Left for stage 6: a network card that XP has a driver for. Ours (virtio) isn't one.
 
-**Next:** step 5.5, on Opus at high effort. Try ReactOS yourself first: `build\vm.exe --disk pc\reactos.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin`. Stage 4 is done when the user has tried the mouse in KolibriOS. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** step 5.5, on Opus at high effort. It needs the user's CD image at `pc\windows.iso`. Try ReactOS yourself first: `build\vm.exe --disk pc\reactos.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin`. Stage 4 is done when the user has tried the mouse in KolibriOS. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -48,7 +53,7 @@
 | 2 | First real hypervisor | KodasOS, a small OS we write | It prints, reads the keyboard and keeps time | Done |
 | 3 | Hardware for Linux, network | Linux with BusyBox, Alpine's kernel | Commands and `ssh` work in a Linux shell | Built, the user has to try it |
 | 4 | BIOS, disks, window with a screen | FreeDOS, KolibriOS | Both start, KolibriOS shows its desktop | Built, the user has to try the mouse |
-| 5 | More complete PC hardware | ReactOS, Windows 2000 or XP | Windows installs and reaches the desktop | |
+| 5 | More complete PC hardware | ReactOS, Windows XP | Windows installs and reaches the desktop | |
 | 6 | The app: VM list, settings, UEFI | Alpine, Debian, Debian with a desktop | Debian is installed using only the app | |
 | 7 | Modern Windows | Windows 10, Windows 11 as a bonus | Windows 10 installs and is usable | |
 
