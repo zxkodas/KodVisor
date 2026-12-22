@@ -36,6 +36,9 @@ typedef struct {
     uint8_t control;
     uint8_t status;
     uint8_t error;
+    // For guests that say cylinder, head and sector. They may choose these two (SET GEOMETRY).
+    int heads;
+    int sectors_per_track;
     // The work that is going on.
     uint8_t block[SECTOR_SIZE]; // the sector that is moving through the port
     int position;               // the next byte in it

@@ -1,4 +1,5 @@
-// Every call to Windows Hypervisor Platform (WHP) is here and in hypervisor_emulator.c.
+// Every call to Windows Hypervisor Platform (WHP) is here, in hypervisor_cpu.c and in
+// hypervisor_emulator.c.
 // WHP calls a VM a "partition" and its CPU a "virtual processor".
 #include "whp.h"
 
@@ -12,18 +13,6 @@
 #define CAN_WRITE WHvMapGpaRangeFlagWrite
 
 #define INTERRUPTS_ENABLED 0x200 // a bit of RFLAGS, the register with the state of the CPU
-
-// The instruction cpuid tells a program what its CPU can do. Windows gives the guest good
-// answers, except for these. Answer 1 is a list of yes or no bits, and two are wrong.
-#define CPUID_ABILITIES 1
-#define ABILITY_LAPIC (1u << 9)    // in RDX: a newer interrupt controller. We don't have it
-#define ABILITY_IN_A_VM (1u << 31) // in RCX: "you are in a VM". Linux then leaves alone
-                                   // the parts of a CPU that a VM doesn't have
-
-// Answer 0x15 is the speed of the TSC, a counter inside the CPU that makes a very good
-// clock. Windows leaves it empty. Linux could measure it with the PIT, but each question
-// to the PIT stops the VM, and that's too slow for Linux to trust the result.
-#define CPUID_CLOCK_SPEED 0x15
 
 bool ok(Hypervisor *hv, const char *step, HRESULT result)
 {
@@ -73,11 +62,12 @@ bool hv_create(Hypervisor *hv, size_t memory_size, void *context, HvUseDevice us
                                      &cpu_count, sizeof(cpu_count));
     if (!ok(hv, "choosing the number of CPUs", result)) return false;
 
-    // Stop at cpuid, but only for the answers that we correct. See answer_cpuid.
-    WHV_PARTITION_PROPERTY stops = {.ExtendedVmExits = {.X64CpuidExit = 1}};
+    // Stop at cpuid, but only for the answers that we correct, and at CPU registers that WHP
+    // doesn't know. See hypervisor_cpu.c.
+    WHV_PARTITION_PROPERTY stops = {.ExtendedVmExits = {.X64CpuidExit = 1, .X64MsrExit = 1}};
     result = WHvSetPartitionProperty(hv->vm, WHvPartitionPropertyCodeExtendedVmExits,
                                      &stops, sizeof(stops));
-    if (!ok(hv, "asking to stop at cpuid", result)) return false;
+    if (!ok(hv, "asking to stop at questions about the CPU", result)) return false;
     const UINT32 answers[] = {CPUID_ABILITIES, CPUID_CLOCK_SPEED};
     result = WHvSetPartitionProperty(hv->vm, WHvPartitionPropertyCodeCpuidExitList,
                                      answers, sizeof(answers));
@@ -237,43 +227,20 @@ bool hv_start_bios(Hypervisor *hv)
               WHvSetVirtualProcessorRegisters(hv->vm, CPU, names, ARRAYSIZE(names), values));
 }
 
-// Answers cpuid with what Windows would have said, except for what we correct.
-static bool answer_cpuid(Hypervisor *hv, const WHV_RUN_VP_EXIT_CONTEXT *context)
-{
-    const WHV_X64_CPUID_ACCESS_CONTEXT *cpuid = &context->CpuidAccess;
-    UINT64 rax = cpuid->DefaultResultRax, rbx = cpuid->DefaultResultRbx;
-    UINT64 rcx = cpuid->DefaultResultRcx, rdx = cpuid->DefaultResultRdx;
-    if ((UINT32)cpuid->Rax == CPUID_ABILITIES) {
-        rcx |= ABILITY_IN_A_VM;
-        rdx &= ~(UINT64)ABILITY_LAPIC;
-    } else if ((UINT32)cpuid->Rax == CPUID_CLOCK_SPEED) {
-        // The speed is rcx * rbx / rax. In two halves, because rcx only has room for
-        // 4.29 GHz.
-        rax = 1;
-        rbx = 2;
-        rcx = hv->clock_speed / 2;
-    }
-
-    const WHV_REGISTER_NAME names[] = {
-        WHvX64RegisterRip,
-        WHvX64RegisterRax, WHvX64RegisterRbx, WHvX64RegisterRcx, WHvX64RegisterRdx
-    };
-    const WHV_REGISTER_VALUE values[] = {
-        {.Reg64 = context->VpContext.Rip + context->VpContext.InstructionLength},
-        {.Reg64 = rax}, {.Reg64 = rbx}, {.Reg64 = rcx}, {.Reg64 = rdx}
-    };
-    return ok(hv, "answering cpuid",
-              WHvSetVirtualProcessorRegisters(hv->vm, CPU, names, ARRAYSIZE(names), values));
-}
-
 bool hv_run(Hypervisor *hv, HvStop *stop)
 {
     WHV_RUN_VP_EXIT_CONTEXT context = {0};
     for (;;) {
         HRESULT result = WHvRunVirtualProcessor(hv->vm, CPU, &context, sizeof(context));
         if (!ok(hv, "running the guest", result)) return false;
-        if (context.ExitReason != WHvRunVpExitReasonX64Cpuid) break;
-        if (!answer_cpuid(hv, &context)) return false; // nobody else needs to know
+        // Nobody else needs to know about these two.
+        if (context.ExitReason == WHvRunVpExitReasonX64Cpuid) {
+            if (!answer_cpuid(hv, &context)) return false;
+        } else if (context.ExitReason == WHvRunVpExitReasonX64MsrAccess) {
+            if (!answer_msr(hv, &context)) return false;
+        } else {
+            break;
+        }
     }
 
     *stop = (HvStop){

@@ -60,7 +60,7 @@ Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsani
 # New files in the vm folder are found here. The tests only get the parts that work without a
 # hypervisor and a window. Some tests are separate programs, which come below.
 $all = @(Get-ChildItem (Join-Path $root "vm\*.c") | ForEach-Object { "vm\$($_.Name)" })
-$whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_emulator', 'window', 'alarm', 'keyboard'
+$whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_cpu', 'hypervisor_emulator', 'window', 'alarm', 'keyboard'
 $separate = 'tests_console', 'tests_window', 'tests_screen', 'tests_dos', 'tests_kolibri', 'tests_reactos'
 $notInTests = @($whole + $separate | ForEach-Object { "vm\$_.c" })
 Invoke-Compile 'vm' (@($all -notlike 'vm\tests*') + 'vm\vm.rc') @('/O2')

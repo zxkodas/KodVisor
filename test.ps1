@@ -129,6 +129,23 @@ New-Bios "$build\tiny-timer.bin" @{
 }
 Test-Guest 'interrupts right after sti' @('--bios', "$build\tiny-timer.bin") "K`n[the guest turned itself off]" 0
 
+# A BIOS that asks the CPU what it can do. "Machine check" must not be there: Windows XP would use
+# it, and the hypervisor refuses that. It prints K if both of its bits are off. Then it writes and
+# reads CPU register 0x17, which the hypervisor doesn't know. That must give 0, and not crash.
+New-Bios "$build\tiny-cpuid.bin" @{
+    0xFF00 = (
+        0x66, 0xB8, 1, 0, 0, 0, 0x0F, 0xA2, # mov eax, 1; cpuid
+        0xF7, 0xC2, 0x80, 0x40,             # test dx, 0x4080
+        0xB0, 0x4B, 0x74, 2, 0xB0, 0x58,    # mov al, 'K'; jz print; mov al, 'X'
+        0xBA, 0xF8, 0x03, 0xEE,             # print: mov dx, 0x3F8; out dx, al
+        0x66, 0xB9, 0x17, 0, 0, 0,          # mov ecx, 0x17
+        0x0F, 0x30, 0x0F, 0x32,             # wrmsr; rdmsr
+        0x09, 0xD0,                         # or ax, dx
+        0xB0, 0x30, 0x74, 2, 0xB0, 0x58,    # mov al, '0'; jz print; mov al, 'X'
+        0xBA, 0xF8, 0x03, 0xEE, 0xF4)       # print: mov dx, 0x3F8; out dx, al; hlt
+}
+Test-Guest 'questions about the CPU' @('--bios', "$build\tiny-cpuid.bin") "K0`n[the guest turned itself off]" 0
+
 $bios = Join-Path $PSScriptRoot 'pc\bios-256k.bin'
 $vgabios = Join-Path $PSScriptRoot 'pc\vgabios-stdvga.bin'
 if (Test-Path $bios) {

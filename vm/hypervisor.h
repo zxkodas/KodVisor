@@ -1,7 +1,7 @@
 // Runs guest code on the real CPU.
 // The "guest" is the system inside the VM. The "host" is Windows and our program.
-// Only hypervisor.c and hypervisor_emulator.c know about Windows Hypervisor Platform. Everyone
-// else uses these functions, so we could replace it with another hypervisor later.
+// Only hypervisor.c, hypervisor_cpu.c and hypervisor_emulator.c know about Windows Hypervisor
+// Platform. Everyone else uses these functions, so we could replace it with another one later.
 #ifndef HYPERVISOR_H
 #define HYPERVISOR_H
 

@@ -198,6 +198,47 @@ static void test_mistakes(Disk *disk)
     CHECK(disk_read(disk, STATUS, 1), HAS_DATA); // it works again
 }
 
+// The old way to say which sector: cylinder, head and sector.
+static void old_command(Disk *disk, int cylinder, int head, int sector, uint8_t count)
+{
+    disk_write(disk, COUNT, 1, count);
+    disk_write(disk, LOW, 1, sector);
+    disk_write(disk, MIDDLE, 1, cylinder & 0xFF);
+    disk_write(disk, HIGH, 1, cylinder >> 8);
+    disk_write(disk, DEVICE, 1, 0xA0 | head);
+    disk_write(disk, STATUS, 1, 0x20);
+}
+
+static void test_old_way(Disk *disk)
+{
+    disk_init(disk, &disk->storage); // the usual 16 heads and 63 sectors
+    for (int i = 0; i < FAKE_COUNT; i++) sectors[i][0] = (uint8_t)(i * 7);
+    old_command(disk, 0, 0, 1, 1); // the first one
+    CHECK(disk_read(disk, DATA, 2) & 0xFF, 0);
+    old_command(disk, 0, 0, 63, 2); // the end of the first track, and the start of the next
+    CHECK(disk_read(disk, DATA, 2) & 0xFF, 62 * 7 & 0xFF);
+    for (int i = 0; i < 255; i++) disk_read(disk, DATA, 2);
+    CHECK(disk_read(disk, DATA, 2) & 0xFF, 63 * 7 & 0xFF);
+    old_command(disk, 0, 2, 5, 1); // 2 * 63 + 4
+    CHECK(disk_read(disk, DATA, 2) & 0xFF, 130 * 7 & 0xFF);
+
+    // With 4 heads and 10 sectors, cylinder 2 starts at sector 80.
+    disk_write(disk, COUNT, 1, 10);
+    disk_write(disk, DEVICE, 1, 0xA3);
+    disk_write(disk, STATUS, 1, 0x91);
+    old_command(disk, 2, 3, 10, 1);
+    CHECK(disk_read(disk, DATA, 2) & 0xFF, 119 * 7 & 0xFF);
+
+    // None of these exists: sector 0, sector 11, head 4, and a cylinder after the end.
+    static const int wrong[][3] = {{0, 0, 0}, {0, 0, 11}, {0, 4, 1}, {15, 0, 1}};
+    for (int i = 0; i < 4; i++) {
+        old_command(disk, wrong[i][0], wrong[i][1], wrong[i][2], 1);
+        CHECK(disk_read(disk, STATUS, 1), FAILED);
+        CHECK(disk_read(disk, ERROR_PORT, 1), 0x10);
+    }
+    disk_init(disk, &disk->storage);
+}
+
 // Commands that systems send while they start. They change nothing here, but must work.
 static void test_settings(Disk *disk)
 {
@@ -316,6 +357,7 @@ void test_disk(void)
     test_identify(&disk);
     test_moving(&disk);
     test_mistakes(&disk);
+    test_old_way(&disk);
     test_settings(&disk);
     test_bus_master(&disk);
     test_file();
