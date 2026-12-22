@@ -230,6 +230,13 @@ static void draw_state(Canvas *canvas, RECT place, const Entry *entry, const wch
     draw_text(canvas, place, text, FONT_NORMAL, THEME_QUIET, DT_LEFT);
 }
 
+static void draw_last_screen(Canvas *canvas, RECT box, const Entry *entry, Font font)
+{
+    draw_box(canvas, box, draw_scale(canvas, RADIUS_PICTURE), THEME_PICTURE);
+    if (entry->picture.pixels) draw_picture(canvas, box, &entry->picture);
+    else draw_text(canvas, box, L"No picture yet", font, THEME_QUIET, DT_CENTER);
+}
+
 static void draw_row(const Launcher *launcher, Canvas *canvas, int number)
 {
     const Entry *entry = &launcher->entries[number];
@@ -252,8 +259,7 @@ static void draw_row(const Launcher *launcher, Canvas *canvas, int number)
         InflateRect(&outside, line, line);
         draw_box(canvas, outside, draw_scale(canvas, RADIUS_PICTURE) + line, THEME_MAIN);
     }
-    draw_box(canvas, thumb, draw_scale(canvas, RADIUS_PICTURE), THEME_PICTURE);
-    draw_text(canvas, thumb, L"No picture yet", FONT_SMALL, THEME_QUIET, DT_CENTER);
+    draw_last_screen(canvas, thumb, entry, FONT_SMALL);
 
     int left = thumb.right + draw_scale(canvas, 16), middle = (box.top + box.bottom) / 2;
     int line = draw_scale(canvas, 25);
@@ -297,8 +303,7 @@ static void draw_chosen(const Launcher *launcher, Canvas *canvas)
     if (stacked) top -= draw_scale(canvas, MAIN_BUTTON_HEIGHT + 12);
 
     RECT picture = {inside.left, inside.top, inside.right, top - draw_scale(canvas, launcher->is_narrow ? 12 : GAP)};
-    draw_box(canvas, picture, draw_scale(canvas, RADIUS_PICTURE), THEME_PICTURE);
-    draw_text(canvas, picture, L"No picture yet", FONT_NORMAL, THEME_QUIET, DT_CENTER);
+    draw_last_screen(canvas, picture, entry, FONT_NORMAL);
 
     int other = problem ? ITEM_FOLDER : ITEM_EDIT;
     int right = stacked ? inside.right : launcher->buttons[other].box.left - draw_scale(canvas, 16);

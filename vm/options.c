@@ -20,7 +20,7 @@ static bool read_option(const char *option, const char *value, Options *options)
         const char **place;
     } texts[] = {
         {"--bios", &options->bios}, {"--screen", &options->screen}, {"--floppy", &options->floppy},
-        {"--cd", &options->cd}, {"--name", &options->name}
+        {"--cd", &options->cd}, {"--name", &options->name}, {"--picture", &options->picture}
     };
     for (size_t i = 0; i < sizeof(texts) / sizeof(*texts); i++) {
         if (strcmp(option, texts[i].option) != 0) continue;
@@ -45,6 +45,7 @@ bool options_read(int argc, char **argv, Options *options)
         if (!read_option(argv[next], argv[next + 1], options)) return false;
     }
     options->file_count = argc - next;
+    if (options->picture && !options->screen) return false;
     if (options->bios) return options->file_count == 0;
     if (options->file_count != 1 && options->file_count != 2) return false;
     for (int i = 0; i < options->file_count; i++) {
@@ -53,7 +54,7 @@ bool options_read(int argc, char **argv, Options *options)
     }
     // Only a PC with a BIOS can use these. The memory too: boot.c prepares it for at most 1 GiB.
     return !options->screen && !options->floppy && !options->cd && !options->disk_count
-        && !options->memory && !options->name;
+        && !options->memory && !options->name && !options->picture;
 }
 
 void options_show_help(void)
@@ -75,6 +76,8 @@ void options_show_help(void)
            "--memory 512       gives the PC 512 MB of memory, from 64 to 2048. Without this, it\n"
            "                   has 256. It needs --bios\n"
            "--name \"My PC\"     the name in the title of the window. It needs --bios\n"
+           "--picture last.png saves a small picture of the screen there when the VM ends. It\n"
+           "                   needs --screen\n"
            "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
            "Ctrl+Alt+C in the terminal closes the VM.\n");
 }

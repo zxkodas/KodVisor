@@ -48,6 +48,7 @@ typedef struct {
     uint32_t sectors_left;
     bool is_calling; // it did something, and the guest doesn't know it yet
     bool line;       // the wire to the PIC is on
+    volatile uint32_t uses; // sectors that moved so far. The window's thread reads it, for a light
     // A CD drive is a Disk too, with other commands (see atapi.c). It reads the same kind of
     // storage, but its sectors are 2048 bytes, which are 4 of ours.
     bool is_cd;

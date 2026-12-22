@@ -11,7 +11,7 @@
 
 // Everything that isn't on the command line is NULL or 0.
 typedef struct {
-    const char *bios, *screen, *floppy, *cd;
+    const char *bios, *screen, *floppy, *cd, *picture;
     const char *disks[DISK_CABLES];
     int disk_count;
     const char *name; // of the machine, for the title of the window

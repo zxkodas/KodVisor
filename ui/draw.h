@@ -3,6 +3,8 @@
 #ifndef DRAW_H
 #define DRAW_H
 
+#include "picture.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <windows.h>
@@ -29,6 +31,10 @@ typedef enum {
 #define ICON_ADD L"\xE710"
 #define ICON_CHECK L"\xE73E"
 #define ICON_DELETE L"\xE74D"
+#define ICON_RESTART L"\xE72C"
+#define ICON_KEYBOARD L"\xE765"
+#define ICON_CAMERA L"\xE722"
+#define ICON_POWER L"\xE7E8"
 
 typedef struct {
     uint32_t *pixels; // 0xRRGGBB, row after row
@@ -55,6 +61,9 @@ void draw_darken(Canvas *canvas); // makes everything so far darker, behind a me
 
 // Only the line, so that what is inside stays.
 void draw_ring(Canvas *canvas, RECT box, int radius, int line, uint32_t color);
+
+// Puts a picture in the middle of the box, as big as it fits, and keeps its shape.
+void draw_picture(Canvas *canvas, RECT box, const Picture *picture);
 
 // "format" says where the text goes in the box: DT_CENTER and so on, from Windows. Text that is
 // too long for one line ends with "...".

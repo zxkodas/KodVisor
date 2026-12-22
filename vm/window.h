@@ -1,22 +1,48 @@
-// A window of Windows that shows the guest's screen. It has its own thread, because it has to
-// answer the user even while the guest works.
+// A window of Windows that shows the guest's screen, with a toolbar above it and a status bar
+// below. It has its own thread, because it has to answer the user even while the guest works.
 #ifndef WINDOW_H
 #define WINDOW_H
 
+#include "../ui/button.h"
 #include "keyboard_chip.h"
 #include "vga.h"
 
 #include <stdbool.h>
 
-#define WINDOW_CLASS L"VM screen" // what Windows calls this kind of window. The tests use it
+// What Windows calls these kinds of windows. The tests and the launcher look for them.
+#define FRAME_CLASS L"VM window"   // the whole window, with the bars
+#define WINDOW_CLASS L"VM screen" // the part inside it with the guest's screen, and nothing else
+
+// A light in the status bar.
+typedef struct {
+    bool is_there; // the PC has this device
+    uint32_t uses; // changes while the device works
+} Light;
+
+// The window calls these functions from its own thread. "context" is the one of window_create.
+typedef struct {
+    // Makes a new picture, many times per second. Returns false if nothing changed.
+    bool (*draw)(void *context, VgaPicture *picture);
+    // For each key. Returns false if there was no room for it. See keyboard_chip.h for the numbers.
+    bool (*press)(void *context, uint16_t key, bool is_down);
+    // The guest's mouse moves, or a button changes. See mouse_move.
+    void (*move_mouse)(void *context, int x, int y, int wheel, uint8_t buttons);
+    void (*look)(void *context, Light *disk, Light *cd);
+    void (*restart)(void *context);
+    // The user turns the PC off or closes the window, which stays open until window_destroy.
+    void (*close)(void *context);
+} WindowActions;
+
+// The buttons of the toolbar. The last two are only there while it asks whether to turn the PC off.
+enum { TOOL_NONE = -1, TOOL_RESTART, TOOL_KEYS, TOOL_SCREENSHOT, TOOL_OFF, TOOL_CANCEL, TOOL_YES, TOOL_COUNT };
 
 typedef struct {
-    const char *name; // of the machine, for the title, or NULL. Set it before window_create
-    void *context; // passed to the functions
-    bool (*draw)(void *context, VgaPicture *picture);
-    bool (*press)(void *context, uint16_t key, bool is_down);
-    void (*close)(void *context);
-    void (*move_mouse)(void *context, int x, int y, int wheel, uint8_t buttons);
+    // Set these two before window_create, if you need them.
+    const char *name; // of the machine, for the title, or NULL
+    const wchar_t *screenshots; // the folder for them. NULL means the user's Pictures
+
+    void *context;
+    WindowActions actions;
     bool held[2][128]; // the keys that are down now: normal ones, and those with KEY_EXTENDED
     VgaPicture picture; // what the window shows
     // The mouse belongs to the guest after a click in the window, until Ctrl+Alt.
@@ -25,22 +51,30 @@ typedef struct {
     int last_x, last_y; // where the cursor was, in the window
     int wheel;          // a part of a wheel step, which some mice have
     uint8_t buttons;    // those that the guest knows to be down
+
+    // The bars. Both are in one picture, the status bar below the toolbar.
+    Canvas bars;
+    Button tools[TOOL_COUNT]; // those with an empty box aren't there now
+    int hot, down, focus;     // buttons, or TOOL_NONE. "focus" is only for the question
+    bool asks;                // the toolbar shows a question
+    bool has_words;           // the buttons have room for them
+    struct {
+        Light light;
+        uint64_t used_at; // when "uses" last changed, in milliseconds
+        bool is_on;
+    } disk, cd;
+    wchar_t notice[100]; // a message in the status bar, until this time
+    uint64_t notice_end;
+
     // These belong to Windows.
-    void *handle; // the window itself
+    HWND frame;  // the whole window
+    HWND handle; // the guest's screen in it
     void *ready;  // signals that the window exists, or that it failed
     void *thread;
 } Window;
 
-// These functions are called from the window's thread: "draw" many times per second, and it
-// returns false if nothing changed. "press" is called for each key, and returns false if there
-// was no room for it. See keyboard_chip.h for the numbers of the keys. "move_mouse" is called
-// when the guest's mouse moves or a button changes: see mouse_move. "close" is called when the
-// user closes the window, which stays open until window_destroy. The struct is big, so don't
-// keep it on the stack.
-bool window_create(Window *window, void *context, bool (*draw)(void *context, VgaPicture *picture),
-                   bool (*press)(void *context, uint16_t key, bool is_down),
-                   void (*move_mouse)(void *context, int x, int y, int wheel, uint8_t buttons),
-                   void (*close)(void *context));
-void window_destroy(Window *window); // also works if it was never created
+// The struct is big, so don't keep it on the stack. It must start with zeros.
+bool window_create(Window *window, void *context, const WindowActions *actions);
+void window_destroy(Window *window); // also works if it was never created. The picture stays
 
 #endif

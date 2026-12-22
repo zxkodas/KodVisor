@@ -1,0 +1,238 @@
+// Presses the buttons of our window's toolbar, without a VM behind it, and looks at the lights in
+// its status bar. It runs in vm-tests-window.exe, on the hidden desktop.
+#include "../ui/theme.h"
+#include "tests.h"
+#include "tests_screen.h"
+#include "window.h"
+
+#include <stdio.h>
+
+static int picture_width = SCREEN_WIDTH;
+static uint32_t keys[16]; // what the guest got. The highest bit means "it came up"
+static int key_count, restarts, closes;
+static volatile LONG disk_uses, cd_uses;
+
+static bool draw(void *context, VgaPicture *picture)
+{
+    (void)context;
+    if (picture->width == picture_width) return false;
+    picture->width = picture_width;
+    picture->height = 200;
+    for (int i = 0; i < picture->width * picture->height; i++) picture->pixels[i] = 0x123456;
+    picture->pixels[1] = 0xFF8000; // the second pixel of the first row
+    return true;
+}
+
+static bool press(void *context, uint16_t key, bool is_down)
+{
+    (void)context;
+    if (key_count < ARRAYSIZE(keys)) keys[key_count++] = key | (is_down ? 0 : 0x80000000);
+    return true;
+}
+
+static void move_mouse(void *context, int x, int y, int wheel, uint8_t buttons)
+{
+    (void)context, (void)x, (void)y, (void)wheel, (void)buttons;
+}
+
+static void look(void *context, Light *disk, Light *cd)
+{
+    (void)context;
+    *disk = (Light){true, (uint32_t)disk_uses};
+    *cd = (Light){true, (uint32_t)cd_uses};
+}
+
+static void restart(void *context)
+{
+    (void)context;
+    restarts++;
+}
+
+static void close_wanted(void *context)
+{
+    (void)context;
+    closes++;
+}
+
+static const WindowActions actions = {
+    .draw = draw, .press = press, .move_mouse = move_mouse, .look = look, .restart = restart, .close = close_wanted
+};
+
+// SendMessage waits until the window is done with the message, so the results are there afterwards.
+static void click(Window *window, int tool)
+{
+    RECT box = window->tools[tool].box;
+    LPARAM place = MAKELPARAM((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    CHECK(IsRectEmpty(&box), false);
+    SendMessageW(window->frame, WM_MOUSEMOVE, 0, place);
+    SendMessageW(window->frame, WM_LBUTTONDOWN, MK_LBUTTON, place);
+    SendMessageW(window->frame, WM_LBUTTONUP, 0, place);
+}
+
+static void press_key(Window *window, WPARAM key)
+{
+    SendMessageW(window->frame, WM_KEYDOWN, key, 1);
+}
+
+static void test_buttons(Window *window)
+{
+    click(window, TOOL_RESTART);
+    CHECK(restarts, 1);
+    // The button goes down on Restart, but comes up on the next one.
+    RECT box = window->tools[TOOL_RESTART].box, next = window->tools[TOOL_KEYS].box;
+    SendMessageW(window->frame, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(box.left + 5, box.top + 5));
+    SendMessageW(window->frame, WM_LBUTTONUP, 0, MAKELPARAM(next.left + 5, next.top + 5));
+    CHECK(restarts, 1);
+    CHECK(key_count, 0);
+
+    click(window, TOOL_KEYS);
+    const uint32_t expected[] = {0x1D, 0x38, 0xE053, 0x8000E053, 0x80000038, 0x8000001D};
+    CHECK(key_count, ARRAYSIZE(expected));
+    for (int i = 0; i < ARRAYSIZE(expected); i++) CHECK(keys[i], expected[i]);
+}
+
+static void test_turn_off(Window *window)
+{
+    click(window, TOOL_OFF); // it only asks
+    CHECK(window->asks, true);
+    CHECK(IsRectEmpty(&window->tools[TOOL_RESTART].box), true);
+    click(window, TOOL_CANCEL);
+    CHECK(window->asks, false);
+    click(window, TOOL_OFF);
+    press_key(window, VK_RETURN); // the question starts at Cancel
+    CHECK(window->asks, false);
+    click(window, TOOL_OFF);
+    press_key(window, VK_ESCAPE);
+    CHECK(window->asks, false);
+    click(window, TOOL_OFF); // a click on the guest's screen also means no
+    SendMessageW(window->handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 50));
+    CHECK(window->asks, false);
+    CHECK(window->has_mouse, true);
+    SendMessageW(window->handle, WM_KILLFOCUS, 0, 0);
+    CHECK(window->has_mouse, false);
+    CHECK(closes, 0);
+
+    click(window, TOOL_OFF);
+    click(window, TOOL_YES);
+    CHECK(closes, 1);
+    click(window, TOOL_OFF);
+    press_key(window, VK_TAB);
+    press_key(window, VK_RETURN);
+    CHECK(closes, 2);
+}
+
+// The picture must be the same in the file, pixel by pixel.
+static void test_screenshot(Window *window)
+{
+    wchar_t folder[MAX_PATH], path[MAX_PATH + 100];
+    GetTempPathW(MAX_PATH - 40, folder);
+    swprintf(folder + wcslen(folder), 40, L"vm-screenshots-%lu", GetCurrentProcessId());
+    CHECK(CreateDirectoryW(folder, NULL), true);
+    window->screenshots = folder;
+    click(window, TOOL_SCREENSHOT);
+    click(window, TOOL_SCREENSHOT); // doesn't replace the first one
+    CHECK(*window->notice != 0, true);
+
+    WIN32_FIND_DATAW found;
+    swprintf(path, ARRAYSIZE(path), L"%ls\\KodVisor *.png", folder);
+    HANDLE search = FindFirstFileW(path, &found);
+    int count = 0;
+    if (search != INVALID_HANDLE_VALUE) {
+        do {
+            Picture picture;
+            swprintf(path, ARRAYSIZE(path), L"%ls\\%ls", folder, found.cFileName);
+            CHECK(picture_load(path, &picture), true);
+            CHECK(picture.width, SCREEN_WIDTH);
+            CHECK(picture.height, 200);
+            int wrong = 0;
+            for (int i = 0; picture.pixels && i < picture.width * picture.height; i++) {
+                wrong += (picture.pixels[i] & 0xFFFFFF) != window->picture.pixels[i];
+            }
+            CHECK(wrong, 0);
+            picture_free(&picture);
+            DeleteFileW(path);
+            count++;
+        } while (FindNextFileW(search, &found));
+        FindClose(search);
+    }
+    CHECK(count, 2);
+    CHECK(RemoveDirectoryW(folder), true);
+    click(window, TOOL_SCREENSHOT); // now the folder is gone
+    CHECK(wcscmp(window->notice, L"Can't save in Pictures"), 0);
+}
+
+// Counts the orange pixels in one part of the status bar.
+static int count_orange(Window *window, int from, int to)
+{
+    RECT size;
+    GetClientRect(window->frame, &size);
+    screen_read(window->frame);
+    int count = 0;
+    for (int y = size.bottom - draw_scale(&window->bars, STATUS_HEIGHT); y < size.bottom; y++) {
+        for (int x = from; x < to; x++) count += (screen_pixels[y * size.right + x] & 0xFFFFFF) == THEME_MAIN;
+    }
+    return count;
+}
+
+static bool wait_for_light(Window *window, int from, int to, bool is_on, volatile LONG *uses)
+{
+    for (ULONGLONG start = GetTickCount64(); GetTickCount64() - start < PATIENCE; Sleep(20)) {
+        if (uses) (*uses)++; // it works all the time
+        if ((count_orange(window, from, to) > 0) == is_on) return true;
+    }
+    return false;
+}
+
+static void test_lights(Window *window)
+{
+    RECT size;
+    GetClientRect(window->frame, &size);
+    CHECK(screen_use_size(size.right, size.bottom), true);
+    int middle = draw_scale(&window->bars, 18 + 90), end = draw_scale(&window->bars, 18 + 180);
+    CHECK(wait_for_light(window, 0, size.right, false, NULL), true);
+    CHECK(wait_for_light(window, 0, middle, true, &disk_uses), true);
+    CHECK(count_orange(window, middle, size.right), 0);
+    CHECK(wait_for_light(window, 0, middle, false, NULL), true);
+    CHECK(wait_for_light(window, middle, end, true, &cd_uses), true);
+    CHECK(wait_for_light(window, 0, size.right, false, NULL), true);
+    SendMessageW(window->handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 50)); // the guest has the mouse
+    CHECK(wait_for_light(window, end, size.right, true, NULL), true);
+    SendMessageW(window->handle, WM_KILLFOCUS, 0, 0);
+    screen_use_size(SCREEN_WIDTH, SCREEN_HEIGHT);
+}
+
+// The bars must still fit around a narrow picture.
+static void test_narrow(Window *window)
+{
+    CHECK(window->has_words, true);
+    CHECK(window->tools[TOOL_RESTART].text != NULL, true);
+    picture_width = 320;
+    RECT size, bars;
+    for (int i = 0; i < 100 && window->has_words; i++) Sleep(20);
+    SendMessageW(window->frame, WM_NULL, 0, 0); // waits until the window is done
+    GetClientRect(window->handle, &size);
+    GetClientRect(window->frame, &bars);
+    CHECK(size.right, 320);
+    CHECK(size.bottom, 200);
+    CHECK(bars.right > 320, true);
+    CHECK(window->tools[TOOL_RESTART].text == NULL, true);
+    CHECK(window->tools[TOOL_SCREENSHOT].box.right < window->tools[TOOL_OFF].box.left, true);
+    CHECK(window->tools[TOOL_OFF].box.right < bars.right, true);
+    click(window, TOOL_OFF);
+    CHECK(window->tools[TOOL_CANCEL].box.left > draw_scale(&window->bars, 200), true); // room for the text
+    click(window, TOOL_CANCEL);
+}
+
+void test_toolbar(void)
+{
+    static Window window;
+    bool opened = window_create(&window, NULL, &actions);
+    CHECK(opened, true);
+    if (!opened) return;
+    test_buttons(&window);
+    test_turn_off(&window);
+    test_lights(&window);
+    test_screenshot(&window);
+    test_narrow(&window);
+    window_destroy(&window);
+}

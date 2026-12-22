@@ -30,7 +30,8 @@ void screen_end_vm(HWND window, PROCESS_INFORMATION *process);
 // which checks that it ended well.
 void screen_expect_off(HANDLE process);
 
-// Returns NULL if no window comes.
+// Returns the part of the VM's window with the guest's screen, or NULL if no window comes. The
+// whole window is GetAncestor(window, GA_ROOT).
 HWND screen_wait_for_window(void);
 
 // The size of the pictures that we read. At first it's the one of the text mode, which

@@ -26,6 +26,23 @@ static void close_message(Launcher *launcher)
     launcher->hot = launcher->down = NO_ITEM;
 }
 
+// Reads the picture again only if vm.exe has saved a new one.
+static void update_picture(Entry *entry)
+{
+    wchar_t path[PATH_ROOM];
+    WIN32_FILE_ATTRIBUTE_DATA file;
+    if (!machine_full_path(entry->machine.folder, PICTURE_FILE, path)
+        || !GetFileAttributesExW(path, GetFileExInfoStandard, &file)) {
+        picture_free(&entry->picture);
+        entry->picture_date = (FILETIME){0};
+        return;
+    }
+    if (CompareFileTime(&file.ftLastWriteTime, &entry->picture_date) == 0) return;
+    picture_free(&entry->picture);
+    picture_load(path, &entry->picture); // if it's damaged, the launcher says "No picture yet"
+    entry->picture_date = file.ftLastWriteTime;
+}
+
 // The VMs that we started stay with their machines, and the same machine stays chosen.
 void actions_load(Launcher *launcher)
 {
@@ -44,14 +61,19 @@ void actions_load(Launcher *launcher)
         for (int j = 0; j < old_count; j++) {
             if (_wcsicmp(old[j].machine.folder, found[i].folder) != 0) continue;
             if (j == old_chosen) launcher->chosen = i;
+            entry->picture = old[j].picture;
+            entry->picture_date = old[j].picture_date;
+            old[j].picture = (Picture){0};
             if (!old[j].process) continue;
             entry->process = old[j].process;
             entry->is_running = true; // look_at_machines notices if it ended
             old[j].process = NULL;
         }
+        update_picture(entry);
     }
     for (int i = 0; i < old_count; i++) {
         if (old[i].process) CloseHandle(old[i].process); // its folder is gone
+        picture_free(&old[i].picture);
     }
     if (!launcher->count && !launcher->title && !launcher->form.is_open) launcher->focus = ITEM_NEW;
 }

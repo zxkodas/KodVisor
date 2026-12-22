@@ -145,6 +145,25 @@ void machine_close(Machine *machine)
     machine_wake(machine); // so the main loop notices
 }
 
+void machine_restart(Machine *machine)
+{
+    machine->restart = true;
+    machine_wake(machine);
+}
+
+bool machine_look_at_disks(const Machine *machine, bool is_cd, uint32_t *uses)
+{
+    bool is_there = false;
+    *uses = 0;
+    for (int i = 0; i < DISK_CABLES; i++) {
+        const Disk *disk = &machine->disks[i];
+        if (!disk->storage.sector_count || disk->is_cd != is_cd) continue;
+        is_there = true;
+        *uses += disk->uses;
+    }
+    return is_there;
+}
+
 // Gives the guest a key, if there is one and it has read the previous one.
 static void update_serial(Machine *machine)
 {
@@ -234,6 +253,10 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
     bool halted = false;
     for (;;) {
         if (machine->close) return MACHINE_CLOSED;
+        if (machine->restart) {
+            machine->restart = false;
+            return MACHINE_RESTARTED;
+        }
         update_serial(machine);
         update_keyboard(machine);
         update_disks(machine);

@@ -56,7 +56,7 @@ static bool write_machines(const char *home)
 
 static void delete_machines(const char *home)
 {
-    static const char *const names[] = {"\\machine.ini", "\\vm.log", ""};
+    static const char *const names[] = {"\\machine.ini", "\\vm.log", "\\screen.png", ""};
     char path[MAX_PATH];
     for (int i = 0; i < ARRAYSIZE(machines); i++) {
         for (int j = 0; j < ARRAYSIZE(names); j++) {
@@ -86,20 +86,21 @@ static HANDLE expect_vm(HWND *window)
 }
 
 // Enter must show the window that is there, and not start a second VM.
-static void check_show_window(HWND launcher, HWND vm)
+static void check_show_window(HWND launcher, HWND screen)
 {
+    HWND vm = GetAncestor(screen, GA_ROOT);
     ShowWindow(vm, SW_MINIMIZE);
     CHECK(IsIconic(vm), true);
     press(launcher, VK_RETURN);
     for (int i = 0; i < 100 && IsIconic(vm); i++) Sleep(50);
     CHECK(IsIconic(vm), false);
     Sleep(A_MOMENT);
-    CHECK(FindWindowExW(NULL, vm, WINDOW_CLASS, NULL) == NULL, true);
+    CHECK(FindWindowExW(NULL, vm, FRAME_CLASS, NULL) == NULL, true);
 }
 
 static void close_vm(HWND window, HANDLE process)
 {
-    PostMessageW(window, WM_CLOSE, 0, 0);
+    PostMessageW(GetAncestor(window, GA_ROOT), WM_CLOSE, 0, 0);
     CHECK(WaitForSingleObject(process, PATIENCE), WAIT_OBJECT_0);
     TerminateProcess(process, 1); // does nothing if it ended
     CloseHandle(process);
@@ -186,9 +187,17 @@ static void test_form(HWND launcher, const wchar_t *home, const wchar_t *disk)
     CHECK(vm != NULL, true);
     if (!vm) return;
     screen_expect(vm, "What is your preferred language?");
-    GetWindowTextW(vm, title, ARRAYSIZE(title));
+    GetWindowTextW(GetAncestor(vm, GA_ROOT), title, ARRAYSIZE(title));
     CHECK(wcscmp(title, L"DOS \xF1 - KodVisor"), 0);
     close_vm(vm, open_vm(vm));
+    // It leaves a picture of its last screen for the launcher.
+    wchar_t path[PATH_ROOM];
+    Picture picture;
+    swprintf(path, PATH_ROOM, L"%ls\\" PICTURE_FILE, folder);
+    CHECK(picture_load(path, &picture), true);
+    CHECK(picture.width, SCREEN_WIDTH);
+    CHECK(picture.height, SCREEN_HEIGHT);
+    picture_free(&picture);
 
     press_times(launcher, VK_TAB, 2); // to Edit
     press(launcher, VK_RETURN);

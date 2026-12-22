@@ -55,7 +55,11 @@ bool screen_use_size(int width, int height)
 
 void screen_read(HWND window)
 {
-    PrintWindow(window, canvas, PW_CLIENTONLY); // asks the window to paint here too
+    // This asks the window to paint here too. A window of our own program can't: it has another
+    // thread, and that one may not use our canvas. Then Windows copies what the window shows.
+    DWORD owner = 0;
+    GetWindowThreadProcessId(window, &owner);
+    PrintWindow(window, canvas, PW_CLIENTONLY | (owner == GetCurrentProcessId() ? PW_RENDERFULLCONTENT : 0));
     GdiFlush();
 }
 
@@ -126,8 +130,8 @@ HWND screen_wait_for_window(void)
 {
     ULONGLONG start = GetTickCount64();
     while (GetTickCount64() - start < PATIENCE) {
-        HWND window = FindWindowW(WINDOW_CLASS, NULL); // only looks in our desktop
-        if (window && IsWindowVisible(window)) return window;
+        HWND window = FindWindowW(FRAME_CLASS, NULL); // only looks in our desktop
+        if (window && IsWindowVisible(window)) return FindWindowExW(window, NULL, WINDOW_CLASS, NULL);
         Sleep(20);
     }
     return NULL;
@@ -165,7 +169,7 @@ void screen_expect_off(HANDLE process)
 void screen_end_vm(HWND window, PROCESS_INFORMATION *process)
 {
     if (window) {
-        PostMessageW(window, WM_CLOSE, 0, 0); // as when the user clicks on the X
+        PostMessageW(GetAncestor(window, GA_ROOT), WM_CLOSE, 0, 0); // as when the user clicks on the X
         CHECK(WaitForSingleObject(process->hProcess, PATIENCE), WAIT_OBJECT_0);
         DWORD code = 99;
         GetExitCodeProcess(process->hProcess, &code);

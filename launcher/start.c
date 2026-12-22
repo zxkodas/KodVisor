@@ -2,7 +2,7 @@
 // nobody else may write there. So this file also says whether the machine is running: we only have
 // to try to open it. Windows closes the files of a program that crashes, so it's never wrong.
 #include "start.h"
-#include "../vm/window.h" // WINDOW_CLASS
+#include "../vm/window.h" // FRAME_CLASS
 
 #include <restartmanager.h>
 #include <stdio.h>
@@ -85,7 +85,8 @@ bool start_make_command(const SavedMachine *machine, const Programs *programs, w
     const wchar_t *folder = machine->folder;
     command[0] = 0;
     if (!add_quoted(command, programs->vm) || !add_file(command, L"--bios", folder, programs->bios)
-        || !add_file(command, L"--screen", folder, programs->screen)) return false;
+        || !add_file(command, L"--screen", folder, programs->screen)
+        || !add_file(command, L"--picture", folder, PICTURE_FILE)) return false;
     for (int i = 0; i < MACHINE_DISKS; i++) {
         if (!add_file(command, L"--disk", folder, machine->disks[i])) return false;
     }
@@ -148,7 +149,7 @@ const wchar_t *start_machine(const SavedMachine *machine, const Programs *progra
 static HWND find_window_of(DWORD process)
 {
     HWND window = NULL;
-    while ((window = FindWindowExW(NULL, window, WINDOW_CLASS, NULL)) != NULL) { // the next one
+    while ((window = FindWindowExW(NULL, window, FRAME_CLASS, NULL)) != NULL) { // the next one
         DWORD owner = 0;
         GetWindowThreadProcessId(window, &owner);
         if (owner == process) break;

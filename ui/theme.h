@@ -25,5 +25,7 @@
 #define RADIUS_PICTURE 4
 #define BUTTON_HEIGHT 40
 #define MAIN_BUTTON_HEIGHT 52
+#define TOOLBAR_HEIGHT 56 // of a VM's window
+#define STATUS_HEIGHT 36
 
 #endif

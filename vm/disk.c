@@ -129,6 +129,7 @@ static bool choose_sectors(Disk *disk, bool is_long)
 // Gets the next sector into "block".
 static bool read_block(Disk *disk)
 {
+    disk->uses++;
     if (!disk->storage.read(disk->storage.context, disk->next_sector, disk->block)) {
         fail(disk, ERROR_BAD_SECTOR);
         return false;
@@ -141,6 +142,7 @@ static bool read_block(Disk *disk)
 // Puts "block" on the disk.
 static bool write_block(Disk *disk)
 {
+    disk->uses++;
     if (!disk->storage.write(disk->storage.context, disk->next_sector, disk->block)) {
         fail(disk, ERROR_REFUSED);
         return false;

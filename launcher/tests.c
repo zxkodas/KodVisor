@@ -1,5 +1,6 @@
 // Tests the launcher without its window: the file of a machine, the command for vm.exe, and how
 // a VM that fails is explained.
+#include "../ui/picture.h"
 #include "../vm/tests.h"
 #include "form.h"
 #include "remove.h"
@@ -340,7 +341,8 @@ static void test_command(void)
     const Programs programs = {L"C:\\My Programs\\vm.exe", L"C:\\b\\bios.bin", L"C:\\b\\vga.bin"};
     SavedMachine machine = {.folder = L"C:\\Users\\Some One\\100% & more\\it's ^me^"};
 #define FOLDER L"C:\\Users\\Some One\\100% & more\\it's ^me^"
-#define START L"C:\\My Programs\\vm.exe", L"--bios", L"C:\\b\\bios.bin", L"--screen", L"C:\\b\\vga.bin"
+#define START L"C:\\My Programs\\vm.exe", L"--bios", L"C:\\b\\bios.bin", L"--screen", L"C:\\b\\vga.bin", \
+              L"--picture", FOLDER L"\\screen.png"
     const wchar_t *const nothing[] = {START};
     check_command(&machine, &programs, nothing, ARRAYSIZE(nothing));
 
@@ -392,6 +394,38 @@ static void test_start(const wchar_t *vm)
     wcscpy(programs.vm, L"C:\\nothing\\vm.exe");
     CHECK(start_machine(&machine, &programs, &process) != NULL, true);
     CHECK(start_is_running(&machine), false);
+}
+
+static void test_picture(void)
+{
+    static uint32_t pixels[1280 * 960];
+    wchar_t path[PATH_ROOM];
+    Picture picture;
+    swprintf(path, PATH_ROOM, L"%ls\\picture.png", home);
+    CHECK(picture_load(path, &picture), false); // it isn't there
+    for (int i = 0; i < 1280 * 960; i++) pixels[i] = i % 1280 < 640 ? 0xFF0000 : 0x0000FF;
+    CHECK(picture_save(path, pixels, 1280, 960, 800, 600), true);
+    CHECK(picture_load(path, &picture), true);
+    CHECK(picture.width, 800);
+    CHECK(picture.height, 600);
+    CHECK(picture.pixels[0] & 0xFFFFFF, 0xFF0000);
+    CHECK(picture.pixels[799] & 0xFFFFFF, 0x0000FF);
+    picture_free(&picture);
+    CHECK(picture_save(path, pixels, 640, 100, 800, 600), true); // a small one stays as it is
+    CHECK(picture_load(path, &picture), true);
+    CHECK(picture.width, 640);
+    CHECK(picture.height, 100);
+    picture_free(&picture);
+    write_file(home, L"picture.png", "not a picture", 13);
+    CHECK(picture_load(path, &picture), false);
+    CHECK(picture.pixels == NULL, true);
+    int width, height;
+    picture_fit(720, 400, 112, 84, &width, &height);
+    CHECK(width, 112);
+    CHECK(height, 62);
+    picture_fit(100, 400, 112, 84, &width, &height);
+    CHECK(width, 21);
+    CHECK(height, 84);
 }
 
 static void test_running(void)
@@ -449,6 +483,7 @@ int main(int argc, char **argv)
     test_command();
     test_start(vm);
     test_running();
+    test_picture();
     delete_folder(home);
     if (failures) return 1;
     printf("ok      the launcher's files and commands: %d checks\n", checks);

@@ -38,6 +38,7 @@ typedef struct {
     bool has_screen;
     bool has_local_time; // the RTC shows this PC's time zone. Otherwise it shows UTC
     volatile bool close; // the user asked for it. "volatile": another thread changes it
+    volatile bool restart; // the same
     Alarm alarm; // rings when the next tick is due
     void *context; // passed to read_key
     bool (*read_key)(void *context, char *key);
@@ -45,7 +46,7 @@ typedef struct {
 
 typedef enum {
     MACHINE_OFF,       // the guest turned itself off
-    MACHINE_RESTARTED, // the guest wants the PC to start again
+    MACHINE_RESTARTED, // the guest or the user wants the PC to start again
     MACHINE_CLOSED,    // the user closed it with machine_close
     MACHINE_CRASHED,   // the guest did something wrong
     MACHINE_FAILED     // Windows or our program did something wrong
@@ -80,6 +81,13 @@ void machine_move_mouse(Machine *machine, int x, int y, int wheel, uint8_t butto
 
 // Ends machine_run, even if the guest is stuck. Any thread can call it.
 void machine_close(Machine *machine);
+
+// Ends machine_run with MACHINE_RESTARTED, as the restart button of a PC. Any thread can call it.
+void machine_restart(Machine *machine);
+
+// Looks at the hard disks, or at the CD drive. Returns false if there is none. "uses" grows while
+// they work. Any thread can call it.
+bool machine_look_at_disks(const Machine *machine, bool is_cd, uint32_t *uses);
 
 // Runs the guest that is in memory until it ends. "start" says where it begins. NULL means
 // in the BIOS, as a real PC does.

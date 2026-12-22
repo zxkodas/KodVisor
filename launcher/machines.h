@@ -19,6 +19,7 @@
 #define MACHINES_MAX 64
 #define MACHINE_FILE L"machine.ini"
 #define LOG_FILE L"vm.log" // where vm.exe prints, in the machine's folder. See start.c
+#define PICTURE_FILE L"screen.png" // its last screen, from vm.exe
 #define USED_ROOM 40
 #define MEMORY_NORMAL 256 // in MB, if the file doesn't say it. The limits are those of vm.exe
 

@@ -69,6 +69,17 @@ static bool press(void *context, uint16_t key, bool is_down)
     return machine_press(context, key, is_down);
 }
 
+static void restart_wanted(void *context)
+{
+    machine_restart(context);
+}
+
+static void look(void *context, Light *disk, Light *cd)
+{
+    disk->is_there = machine_look_at_disks(context, false, &disk->uses);
+    cd->is_there = machine_look_at_disks(context, true, &cd->uses);
+}
+
 static void move_mouse(void *context, int x, int y, int wheel, uint8_t buttons)
 {
     machine_move_mouse(context, x, y, wheel, buttons);
@@ -162,7 +173,11 @@ static bool add_screen(Machine *machine, Window *window, const char *path, const
         printf("Can't use %s: %s\n", path, problem);
         return false;
     }
-    if (!window_create(window, machine, draw, press, move_mouse, close_wanted)) {
+    static const WindowActions actions = {
+        .draw = draw, .press = press, .move_mouse = move_mouse, .look = look,
+        .restart = restart_wanted, .close = close_wanted
+    };
+    if (!window_create(window, machine, &actions)) {
         printf("Can't open a window\n");
         return false;
     }
@@ -261,6 +276,17 @@ static int run(Machine *machine, const HvStart *start)
     }
 }
 
+// The launcher shows this picture with the machine. It isn't bigger than what fits there.
+static void save_picture(Machine *machine, VgaPicture *picture, const char *path)
+{
+    wchar_t wide[1024];
+    if (!picture->width || !MultiByteToWideChar(CP_ACP, 0, path, -1, wide, ARRAYSIZE(wide))) return;
+    machine_draw(machine, picture); // the window doesn't draw while it's minimized
+    if (!picture_save(wide, picture->pixels, picture->width, picture->height, 800, 600)) {
+        printf("Can't save the picture %s\n", path);
+    }
+}
+
 static int show_help(void)
 {
     options_show_help();
@@ -328,6 +354,7 @@ int main(int argc, char **argv)
     }
     window_destroy(&window); // first these two, because their threads use the machine
     keyboard_destroy(&keyboard);
+    if (options.picture) save_picture(&machine, &window.picture, options.picture);
     machine_destroy(&machine);
     for (int i = 0; i < DISK_CABLES; i++) disk_file_close(&disks[i]);
     disk_file_close(&cd_file);

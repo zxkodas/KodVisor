@@ -43,6 +43,8 @@ enum {
 
 typedef struct {
     SavedMachine machine;
+    Picture picture; // its last screen
+    FILETIME picture_date;
     HANDLE process; // the VM that we started, or NULL
     bool is_running;
     wchar_t used[USED_ROOM]; // when that was, in words

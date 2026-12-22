@@ -149,6 +149,21 @@ void draw_darken(Canvas *canvas)
     for (size_t i = 0; i < count; i++) canvas->pixels[i] = mix(canvas->pixels[i], 0, 160);
 }
 
+void draw_picture(Canvas *canvas, RECT box, const Picture *picture)
+{
+    int width, height;
+    picture_fit(picture->width, picture->height, box.right - box.left, box.bottom - box.top, &width, &height);
+    const BITMAPINFO format = {.bmiHeader = {
+        .biSize = sizeof(BITMAPINFOHEADER), .biPlanes = 1, .biBitCount = 32,
+        .biWidth = picture->width, .biHeight = -picture->height
+    }};
+    SetStretchBltMode(canvas->dc, HALFTONE); // mixes pixels, so small pictures stay readable
+    SetBrushOrgEx(canvas->dc, 0, 0, NULL);   // Windows wants this after HALFTONE
+    StretchDIBits(canvas->dc, (box.left + box.right - width) / 2, (box.top + box.bottom - height) / 2,
+                  width, height, 0, 0, picture->width, picture->height, picture->pixels, &format,
+                  DIB_RGB_COLORS, SRCCOPY);
+}
+
 static int use_text(Canvas *canvas, RECT *box, const wchar_t *text, Font font, uint32_t color,
                     UINT format)
 {

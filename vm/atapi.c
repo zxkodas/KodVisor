@@ -87,6 +87,7 @@ static bool load_block(Disk *disk)
     const int parts = CD_BLOCK_SIZE / SECTOR_SIZE;
     for (int i = 0; i < parts; i++) {
         uint64_t sector = (uint64_t)disk->cd.next_block * parts + i;
+        disk->uses++;
         if (!disk->storage.read(disk->storage.context, sector, disk->cd.data + i * SECTOR_SIZE)) {
             fail(disk, SENSE_MEDIUM_ERROR, CODE_UNREADABLE);
             return false;

@@ -9,6 +9,8 @@
 
 #define GRAY 0xAAAAAA
 
+void test_toolbar(void); // in tests_toolbar.c
+
 // --- Our window, without a VM ---
 
 static uint32_t keys[64]; // what the window gave us. The highest bit means "it came up"
@@ -61,13 +63,26 @@ static void move_mouse(void *context, int x, int y, int wheel, uint8_t buttons)
     if (move_count < ARRAYSIZE(moves)) moves[move_count++] = (Move){x, y, wheel, buttons};
 }
 
+static void look_at_nothing(void *context, Light *disk, Light *cd)
+{
+    (void)context, (void)disk, (void)cd;
+}
+
+static WindowActions actions_with(bool (*press_key)(void *context, uint16_t key, bool is_down),
+                                  void (*move)(void *context, int x, int y, int wheel, uint8_t buttons))
+{
+    return (WindowActions){.draw = draw, .press = press_key, .move_mouse = move, .look = look_at_nothing,
+                           .restart = do_nothing, .close = do_nothing};
+}
+
 #define UP 0x80000000
 
 static void test_keys(void)
 {
     static Window window;
     all_sent = CreateEventW(NULL, TRUE, FALSE, NULL); // TRUE: stays on once it's set
-    bool opened = window_create(&window, NULL, draw, press, move_nowhere, do_nothing);
+    WindowActions actions = actions_with(press, move_nowhere);
+    bool opened = window_create(&window, NULL, &actions);
     CHECK(opened, true);
     if (!opened) return;
     HWND handle = window.handle;
@@ -110,12 +125,13 @@ static void test_keys(void)
 static void test_big_window(void)
 {
     static Window window;
-    bool opened = window_create(&window, NULL, draw, press_nothing, move_nowhere, do_nothing);
+    WindowActions actions = actions_with(press_nothing, move_nowhere);
+    bool opened = window_create(&window, NULL, &actions);
     CHECK(opened, true);
     if (!opened) return;
-    SetWindowPos(window.handle, NULL, 0, 0, 9000, 9000, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(window.frame, NULL, 0, 0, 9000, 9000, SWP_NOZORDER | SWP_NOACTIVATE);
     RECT size;
-    GetWindowRect(window.handle, &size);
+    GetWindowRect(window.frame, &size);
     CHECK(size.right - size.left, 9000);
     CHECK(size.bottom - size.top, 9000);
     window_destroy(&window);
@@ -133,7 +149,8 @@ static void wait_for_moves(int count)
 static void test_clicks(void)
 {
     static Window window = {.name = "My PC"};
-    bool opened = window_create(&window, NULL, draw, press_nothing, move_mouse, do_nothing);
+    WindowActions actions = actions_with(press_nothing, move_mouse);
+    bool opened = window_create(&window, NULL, &actions);
     CHECK(opened, true);
     if (!opened) return;
     HWND handle = window.handle;
@@ -143,8 +160,9 @@ static void test_clicks(void)
     fake_mouse(handle, WM_MOUSEMOVE, 110, 95, 0);
     wait_for_moves(1);
     wchar_t title[64];
-    GetWindowTextW(handle, title, ARRAYSIZE(title));
-    CHECK(wcscmp(title, L"My PC - KodVisor - Ctrl+Alt frees the mouse"), 0);
+    GetWindowTextW(window.frame, title, ARRAYSIZE(title));
+    CHECK(wcscmp(title, L"My PC - KodVisor"), 0);
+    CHECK(window.has_mouse, true);
 
     fake_mouse(handle, WM_RBUTTONDOWN, 110, 95, MK_RBUTTON);
     fake_mouse(handle, WM_MOUSEMOVE, 100, 100, MK_RBUTTON);
@@ -168,8 +186,7 @@ static void test_clicks(void)
         CHECK(moves[i].wheel, expected[i].wheel);
         CHECK(moves[i].buttons, expected[i].buttons);
     }
-    GetWindowTextW(handle, title, ARRAYSIZE(title));
-    CHECK(wcscmp(title, L"My PC - KodVisor"), 0);
+    CHECK(window.has_mouse, false);
     window_destroy(&window);
 }
 
@@ -206,6 +223,14 @@ static void test_screen(HWND window, HANDLE vm)
     ULONGLONG used = screen_time_used(vm) - before;
     if (used > 200) printf("It used %llu ms of CPU in 2 seconds\n", used);
     CHECK(used <= 200, true);
+
+    // Restart is the first button of the toolbar.
+    HWND frame = GetAncestor(window, GA_ROOT);
+    int x = 30 * (int)GetDpiForSystem() / 96;
+    fake_mouse(frame, WM_LBUTTONDOWN, x, x, MK_LBUTTON);
+    fake_mouse(frame, WM_LBUTTONUP, x, x, 0);
+    screen_expect(window, "Press ESC for boot menu.");
+    screen_expect(window, "No bootable device.");
 }
 
 int main(int argc, char **argv)
@@ -216,6 +241,7 @@ int main(int argc, char **argv)
     test_keys();
     test_clicks();
     test_big_window();
+    test_toolbar();
     char options[1024];
     snprintf(options, sizeof(options), "--screen \"%s\" --bios \"%s\"", argv[3], argv[2]);
     PROCESS_INFORMATION process;
@@ -226,6 +252,6 @@ int main(int argc, char **argv)
         screen_end_vm(window, &process);
     }
     if (failures) return 1;
-    printf("ok      SeaBIOS in a window: %d checks\n", checks);
+    printf("ok      SeaBIOS in a window with a toolbar: %d checks\n", checks);
     return 0;
 }

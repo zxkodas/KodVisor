@@ -60,27 +60,27 @@ Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsani
 # New files in the vm folder are found here. The tests only get the parts that work without a
 # hypervisor and a window. Some tests are separate programs, which come below.
 $all = @(Get-ChildItem (Join-Path $root "vm\*.c") | ForEach-Object { "vm\$($_.Name)" })
-$whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_cpu', 'hypervisor_emulator', 'window', 'alarm', 'keyboard'
-$separate = 'tests_console', 'tests_window', 'tests_screen', 'tests_dos', 'tests_kolibri', 'tests_reactos', 'tests_xp'
+$whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_cpu', 'hypervisor_emulator', 'window', 'window_input', 'window_frame', 'alarm', 'keyboard'
+$separate = 'tests_console', 'tests_window', 'tests_toolbar', 'tests_screen', 'tests_dos', 'tests_kolibri', 'tests_reactos', 'tests_xp'
 $notInTests = @($whole + $separate | ForEach-Object { "vm\$_.c" })
-Invoke-Compile 'vm' (@($all -notlike 'vm\tests*') + 'vm\vm.rc') @('/O2')
+$ui = 'ui\draw.c', 'ui\button.c', 'ui\picture.c'
+Invoke-Compile 'vm' (@($all -notlike 'vm\tests*') + $ui + 'vm\vm.rc') @('/O2')
 Invoke-Compile 'vm-tests' @($all | Where-Object { $notInTests -notcontains $_ }) @('/Od', '/Zi', '/fsanitize=address')
 
 # A separate program, because it needs a console of its own.
 Invoke-Compile 'vm-tests-console' @('vm\tests_console.c') @('/Od', '/Zi')
 # And this one gets a desktop of its own.
-Invoke-Compile 'vm-tests-window' @('vm\tests_window.c', 'vm\tests_screen.c', 'vm\window.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-window' (@('vm\tests_window.c', 'vm\tests_toolbar.c', 'vm\tests_screen.c', 'vm\window.c', 'vm\window_input.c', 'vm\window_frame.c') + $ui) @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-dos' @('vm\tests_dos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-kolibri' @('vm\tests_kolibri.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-reactos' @('vm\tests_reactos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-xp' @('vm\tests_xp.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 
 # The launcher. "/SUBSYSTEM:WINDOWS" means that it gets no console.
-$ui = 'ui\draw.c', 'ui\button.c'
 $launcher = 'launcher\machines.c', 'launcher\start.c', 'launcher\form.c', 'launcher\remove.c', 'vm\disk_file.c', 'launcher\launcher.rc'
 Invoke-Compile 'KodVisor' ($ui + $launcher + 'launcher\view.c', 'launcher\view_form.c', 'launcher\fields.c', 'launcher\actions.c', 'launcher\main.c') @('/O2') $null @('/SUBSYSTEM:WINDOWS')
-Invoke-Compile 'launcher-tests' ($launcher + 'launcher\tests.c') @('/Od', '/Zi', '/fsanitize=address')
-Invoke-Compile 'launcher-tests-window' @('launcher\tests_window.c', 'launcher\machines.c', 'vm\tests_screen.c') @('/Od', '/Zi')
+Invoke-Compile 'launcher-tests' ($launcher + 'ui\picture.c' + 'launcher\tests.c') @('/Od', '/Zi', '/fsanitize=address')
+Invoke-Compile 'launcher-tests-window' @('launcher\tests_window.c', 'launcher\machines.c', 'ui\picture.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 
 # KodasOS runs without Windows. /GS- and /Zl leave out the parts of C that need
 # Windows or the C library. /BASE is the address where the VM loads it.
