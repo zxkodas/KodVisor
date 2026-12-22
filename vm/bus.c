@@ -97,6 +97,12 @@ static uint64_t date_now(bool is_local)
     return now.tv_sec * 1000000000ull + now.tv_nsec;
 }
 
+// After a write to a disk or its bus master, a move by DMA may be ready to happen.
+static void run_dma(Machine *machine, Disk *disk)
+{
+    disk_dma_run(disk, machine->hv.memory, machine->hv.memory_size);
+}
+
 // The ports of the two cables for disks. Returns false if this port isn't one of them.
 static bool use_disk(Machine *machine, uint16_t port, uint8_t size, bool is_write,
                      uint32_t written, uint32_t *answer)
@@ -105,8 +111,12 @@ static bool use_disk(Machine *machine, uint16_t port, uint8_t size, bool is_writ
         Disk *disk = &machine->disks[i];
         uint16_t first = (uint16_t)(DISK_PORT - i * DISK_NEXT_CABLE);
         if (owns(port, first, DISK_PORT_COUNT)) {
-            if (is_write) disk_write(disk, port - first, size, written);
-            else *answer = disk_read(disk, port - first, size);
+            if (is_write) {
+                disk_write(disk, port - first, size, written);
+                run_dma(machine, disk);
+            } else {
+                *answer = disk_read(disk, port - first, size);
+            }
             return true;
         }
         if (port == DISK_CONTROL_PORT - i * DISK_NEXT_CABLE) {
@@ -121,8 +131,12 @@ static bool use_disk(Machine *machine, uint16_t port, uint8_t size, bool is_writ
     if (dma_port && owns(port, dma_port, PCI_IDE_DMA_PORT_COUNT)) {
         int cable = (port - dma_port) / DISK_DMA_PORT_COUNT;
         uint16_t offset = (port - dma_port) % DISK_DMA_PORT_COUNT;
-        if (is_write) disk_dma_write(&machine->disks[cable], offset, size, written);
-        else *answer = disk_dma_read(&machine->disks[cable], offset, size);
+        if (is_write) {
+            disk_dma_write(&machine->disks[cable], offset, size, written);
+            run_dma(machine, &machine->disks[cable]);
+        } else {
+            *answer = disk_dma_read(&machine->disks[cable], offset, size);
+        }
         return true;
     }
     return false;

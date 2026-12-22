@@ -7,6 +7,7 @@
 #define DISK_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 // A PC has two cables for disks, with these ports. Each cable can have two disks, but ours only
@@ -60,6 +61,7 @@ typedef struct {
         uint32_t blocks_left;
         int packet_position;      // how many bytes of the command came already
         bool wants_packet;
+        bool by_dma; // the guest asked for the answer by DMA
         uint8_t sense_key, sense_code; // why the last command failed
     } cd;
     // The cable's part of the bus master (see disk_dma.c).
@@ -67,6 +69,8 @@ typedef struct {
         uint8_t command;
         uint8_t status;
         uint32_t table; // where the list of memory pieces is
+        bool pending;   // a command waits for the bus master to move its bytes
+        uint8_t mode;   // the speed that the guest chose with SET FEATURES
     } dma;
 } Disk;
 
@@ -92,12 +96,16 @@ uint8_t disk_read_control(const Disk *disk);
 bool disk_take_call(Disk *disk);
 
 // The bus master: a part of the PCI IDE chip that can move sectors to and from the memory by
-// itself ("DMA", direct memory access). Each cable has 8 of its ports. Ours can't move anything
-// yet, and the disks say so, but drivers need its ports anyway: its status says whether a cable
-// called the CPU. "offset" is the port minus the cable's first port of the bus master.
+// itself ("DMA", direct memory access). The CPU only says where, so it doesn't have to carry
+// each byte. Each cable has 8 of its ports: "offset" is the port minus the cable's first one.
 #define DISK_DMA_PORT_COUNT 8
 #define DISK_DMA_CALLED 0x04 // in its status: the cable called the CPU
 void disk_dma_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value);
 uint32_t disk_dma_read(const Disk *disk, uint16_t offset, uint8_t size);
+
+// Moves what a command has waiting, if the guest started the bus master. Call it after each write
+// to the disk's ports or the bus master's, because a guest may do those in any order. "memory" is
+// the guest's memory, from its address 0.
+void disk_dma_run(Disk *disk, uint8_t *memory, size_t memory_size);
 
 #endif

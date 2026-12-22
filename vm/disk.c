@@ -1,7 +1,6 @@
 // The hard disk. It does each command at once, so the guest never sees it busy.
-// Some things are missing, because no guest needs them yet: a second disk on the same cable, and
-// DMA. That is when the disk writes to the memory itself, and the CPU can do something else
-// meanwhile.
+// The guest can move the sectors itself through the data port ("PIO"), or let the bus master do
+// it ("DMA", see disk_dma.c). A second disk on the same cable is missing: no guest needs it yet.
 #include "disk.h"
 
 #include "atapi.h"
@@ -15,6 +14,10 @@
 #define READ_SECTORS_LONG 0x24
 #define WRITE_SECTORS 0x30
 #define WRITE_SECTORS_LONG 0x34
+#define READ_DMA 0xC8 // the same four, but the bus master moves the sectors
+#define READ_DMA_LONG 0x25
+#define WRITE_DMA 0xCA
+#define WRITE_DMA_LONG 0x35
 #define IDENTIFY 0xEC // "who are you?"
 #define SET_GEOMETRY 0x91 // how many heads and sectors to pretend. See find_sector
 // Commands with nothing to do here, which real disks accept. Systems send them while they start.
@@ -43,17 +46,18 @@ static void reset(Disk *disk)
     disk->status = STATUS_READY;
     disk->error = 1; // after a reset this isn't an error. It means "I'm fine"
     disk->is_calling = false;
+    disk->dma.pending = false; // the speed stays, as on a real disk
 }
 
 void disk_init(Disk *disk, const DiskStorage *storage)
 {
-    *disk = (Disk){.storage = *storage};
+    *disk = (Disk){.storage = *storage, .dma.mode = DISK_DMA_MODE};
     reset(disk);
 }
 
 void disk_init_cd(Disk *disk, const DiskStorage *storage)
 {
-    *disk = (Disk){.storage = *storage, .is_cd = true};
+    *disk = (Disk){.storage = *storage, .is_cd = true, .dma.mode = DISK_DMA_MODE};
     reset(disk);
 }
 
@@ -70,6 +74,7 @@ static void answer(Disk *disk, uint8_t status, uint8_t error)
     disk->error = error;
     disk->position = 0;
     disk->is_calling = true;
+    disk->dma.pending = false; // whatever it says, the command is over
 }
 
 static void fail(Disk *disk, uint8_t error)
@@ -121,28 +126,84 @@ static bool choose_sectors(Disk *disk, bool is_long)
     return true;
 }
 
-// Gets the next sector, so the guest can read it.
-static void load_block(Disk *disk)
+// Gets the next sector into "block".
+static bool read_block(Disk *disk)
 {
     if (!disk->storage.read(disk->storage.context, disk->next_sector, disk->block)) {
         fail(disk, ERROR_BAD_SECTOR);
-        return;
+        return false;
     }
     disk->next_sector++;
     disk->sectors_left--;
-    answer(disk, STATUS_DATA, 0);
+    return true;
 }
 
-// The guest filled the block.
-static void save_block(Disk *disk)
+// Puts "block" on the disk.
+static bool write_block(Disk *disk)
 {
     if (!disk->storage.write(disk->storage.context, disk->next_sector, disk->block)) {
         fail(disk, ERROR_REFUSED);
-        return;
+        return false;
     }
     disk->next_sector++;
     disk->sectors_left--;
-    answer(disk, disk->sectors_left ? STATUS_DATA : 0, 0);
+    return true;
+}
+
+// Gets the next sector, so the guest can read it through the data port.
+static void load_block(Disk *disk)
+{
+    if (read_block(disk)) answer(disk, STATUS_DATA, 0);
+}
+
+// The guest filled the block through the data port.
+static void save_block(Disk *disk)
+{
+    if (write_block(disk)) answer(disk, disk->sectors_left ? STATUS_DATA : 0, 0);
+}
+
+// Waits for the bus master to start. No interrupt until everything has moved.
+static void start_dma(Disk *disk, bool is_writing)
+{
+    disk->is_writing = is_writing;
+    disk->dma.pending = true;
+    // When reading, "block" has nothing yet, as if all of it had moved already.
+    disk->position = is_writing ? 0 : SECTOR_SIZE;
+    disk->status = STATUS_READY | STATUS_DATA;
+    disk->error = 0;
+}
+
+uint32_t disk_dma_part(Disk *disk, uint8_t **bytes)
+{
+    if (disk->is_cd) return atapi_dma_part(disk, bytes);
+    if (!disk->is_writing && disk->position == SECTOR_SIZE) {
+        if (!disk->sectors_left || !read_block(disk)) return 0;
+        disk->position = 0;
+    }
+    if (disk->is_writing && !disk->sectors_left) return 0;
+    *bytes = disk->block + disk->position;
+    return SECTOR_SIZE - disk->position;
+}
+
+void disk_dma_moved(Disk *disk, uint32_t count)
+{
+    if (disk->is_cd) {
+        disk->cd.position += count;
+        return;
+    }
+    disk->position += count;
+    if (disk->is_writing && disk->position == SECTOR_SIZE && write_block(disk)) disk->position = 0;
+}
+
+bool disk_dma_end(Disk *disk)
+{
+    bool all = disk->is_cd ? disk->cd.position == disk->cd.size && !disk->cd.blocks_left
+                           : !disk->sectors_left
+                             && disk->position == (disk->is_writing ? 0 : SECTOR_SIZE);
+    if (disk->is_cd) atapi_dma_end(disk, all);
+    else if (all) answer(disk, 0, 0);
+    else fail(disk, ERROR_REFUSED);
+    return all;
 }
 
 // The answer to IDENTIFY is made of numbers of 2 bytes.
@@ -178,14 +239,18 @@ static void identify(Disk *disk)
     set_text(disk, 27, 40, "VM disk");
     // Several sectors per interrupt (READ MULTIPLE): no. Bit 15 must be on anyway.
     set_word(disk, 47, 0x8000);
-    set_word(disk, 49, 0x0200); // it knows sector numbers
-    set_word(disk, 53, 0x0002); // words 64 to 70 are filled
+    set_word(disk, 49, 0x0300); // it knows sector numbers and DMA
+    set_word(disk, 53, 0x0006); // words 64 to 70 and 88 are filled
     set_word(disk, 60, short_count);
     set_word(disk, 61, short_count >> 16);
     // The speeds when the CPU moves the data ("PIO modes"). Modes 0 to 2 always work, and 3 and
     // 4 are here. A guest picks one with SET FEATURES. For us they're all the same.
     set_word(disk, 64, 0x0003);
     for (int i = 65; i <= 68; i++) set_word(disk, i, 120); // the fastest timing, in nanoseconds
+    uint16_t multiword, ultra;
+    disk_dma_speeds(disk, &multiword, &ultra);
+    set_word(disk, 63, multiword);
+    set_word(disk, 88, ultra);
     set_word(disk, 80, 0x0040); // it follows version 6 of the ATA rules
     set_word(disk, 83, 0x7400); // it knows the long commands and both FLUSH CACHE
     set_word(disk, 84, 0x4000);
@@ -203,6 +268,7 @@ static void start_command(Disk *disk, uint8_t command)
     }
     disk->is_writing = false;
     disk->sectors_left = 0;
+    disk->dma.pending = false;
     switch (command) {
     case READ_SECTORS:
     case READ_SECTORS_LONG:
@@ -215,6 +281,14 @@ static void start_command(Disk *disk, uint8_t command)
         answer(disk, STATUS_DATA, 0);
         disk->is_calling = false; // the guest knows already that it has to give the first one
         break;
+    case READ_DMA:
+    case READ_DMA_LONG:
+        if (choose_sectors(disk, command == READ_DMA_LONG)) start_dma(disk, false);
+        break;
+    case WRITE_DMA:
+    case WRITE_DMA_LONG:
+        if (choose_sectors(disk, command == WRITE_DMA_LONG)) start_dma(disk, true);
+        break;
     case IDENTIFY:
         identify(disk);
         break;
@@ -226,8 +300,11 @@ static void start_command(Disk *disk, uint8_t command)
     case RECALIBRATE:
     case FLUSH_CACHE:
     case FLUSH_CACHE_LONG:
-    case SET_FEATURES:
         answer(disk, 0, 0); // done
+        break;
+    case SET_FEATURES:
+        if (disk_set_features(disk)) answer(disk, 0, 0);
+        else fail(disk, ERROR_REFUSED);
         break;
     default: // SeaBIOS tries a command for CD drives here, to see whether this is one
         fail(disk, ERROR_REFUSED);
@@ -258,7 +335,7 @@ void disk_write(Disk *disk, uint16_t offset, uint8_t size, uint32_t value)
             return;
         }
         for (int i = 0; i < size; i++) {
-            if (!(disk->status & STATUS_DATA) || !disk->is_writing) return;
+            if (!(disk->status & STATUS_DATA) || !disk->is_writing || disk->dma.pending) return;
             disk->block[disk->position] = (uint8_t)(value >> 8 * i);
             move_on(disk);
         }
@@ -280,7 +357,7 @@ uint32_t disk_read(Disk *disk, uint16_t offset, uint8_t size)
         if (disk->is_cd) return atapi_read_data(disk, size);
         uint32_t value = 0;
         for (int i = 0; i < size; i++) {
-            if (!(disk->status & STATUS_DATA) || disk->is_writing) break;
+            if (!(disk->status & STATUS_DATA) || disk->is_writing || disk->dma.pending) break;
             value |= (uint32_t)disk->block[disk->position] << 8 * i;
             move_on(disk);
         }

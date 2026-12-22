@@ -3,8 +3,12 @@
 //   port 0: command. Bit 0 starts or stops a move, bit 3 says which way.
 //   port 2: status. See below.
 //   ports 4 to 7: the address of a table in memory. It lists the pieces of memory to fill.
-// The moves themselves aren't here yet: the disks say that they can't do DMA, so nobody asks.
-#include "disk.h"
+// Each entry of the table is 8 bytes: an address, a size (0 means 64 KiB), and a mark on the
+// last one. A guest needs such a list because what looks like one piece to a program is often
+// scattered in the memory. The moves happen at once, so the guest never sees one going on.
+#include "disk_ports.h"
+
+#include <string.h>
 
 #define COMMAND 0
 #define STATUS 2
@@ -14,7 +18,15 @@
 #define ERROR 0x02
 #define CALLED DISK_DMA_CALLED // a driver looks here to know whether its cable called the CPU
 #define DMA_ABLE 0x60   // the BIOS writes here which of the 2 disks may move data alone
-#define COMMAND_BITS 0x09 // start and direction. The rest doesn't exist
+#define START 0x01
+#define TO_MEMORY 0x08 // the direction: on means a read from the disk
+#define COMMAND_BITS (START | TO_MEMORY) // the rest doesn't exist
+
+#define ENTRY_SIZE 8
+#define LAST_ENTRY 0x8000
+#define MOST_ENTRIES 0x10000 // a table without its mark must still end
+
+#define SET_SPEED 0x03 // the one of SET FEATURES that we remember
 
 static uint8_t read_byte(const Disk *disk, uint16_t offset)
 {
@@ -60,4 +72,66 @@ uint32_t disk_dma_read(const Disk *disk, uint16_t offset, uint8_t size)
         value |= (uint32_t)read_byte(disk, (uint16_t)(offset + i)) << 8 * i;
     }
     return value;
+}
+
+// The speeds for DMA: the old "multiword" modes and the faster "Ultra DMA" ones. We offer 0 to
+// 2 of each, and they're all the same for us. Faster ones would need a special cable.
+void disk_dma_speeds(const Disk *disk, uint16_t *multiword, uint16_t *ultra)
+{
+    int chosen = disk->dma.mode & 7;
+    *multiword = (uint16_t)(0x0007 | ((disk->dma.mode & 0xF8) == 0x20 ? 0x100 << chosen : 0));
+    *ultra = (uint16_t)(0x0007 | ((disk->dma.mode & 0xF8) == 0x40 ? 0x100 << chosen : 0));
+}
+
+// SET FEATURES. A guest says which speed it will use, and IDENTIFY shows it from then on.
+bool disk_set_features(Disk *disk)
+{
+    if (disk->registers[ERROR_OR_FEATURES] != SET_SPEED) return true;
+    uint8_t mode = disk->registers[COUNT];
+    bool is_dma = mode >= 0x20;
+    if (is_dma && ((mode & 0xF8) != 0x20 && (mode & 0xF8) != 0x40)) return false;
+    if (is_dma && (mode & 7) > 2) return false;
+    if (is_dma) disk->dma.mode = mode;
+    return true;
+}
+
+// Goes through the table. Returns false if the memory that it names isn't enough, or isn't
+// there: the guest chose the addresses, and they must not reach the memory of our program.
+static bool move(Disk *disk, uint8_t *memory, size_t memory_size)
+{
+    bool to_memory = disk->dma.command & TO_MEMORY;
+    if (to_memory == disk->is_writing) return false; // the disk goes the other way
+    for (int i = 0; i < MOST_ENTRIES; i++) {
+        uint64_t at = (uint64_t)disk->dma.table + (uint64_t)i * ENTRY_SIZE;
+        if (at + ENTRY_SIZE > memory_size) return false;
+        uint32_t address;
+        uint16_t size, flags;
+        memcpy(&address, memory + at, sizeof(address));
+        memcpy(&size, memory + at + 4, sizeof(size));
+        memcpy(&flags, memory + at + 6, sizeof(flags));
+        address &= ~1u; // both are even numbers
+        uint32_t room = size & ~1u ? size & ~1u : 0x10000;
+        if ((uint64_t)address + room > memory_size) return false;
+        while (room) {
+            uint8_t *bytes;
+            uint32_t count = disk_dma_part(disk, &bytes);
+            if (!count) return true; // all done, or the disk failed and said so
+            if (count > room) count = room;
+            if (to_memory) memcpy(memory + address, bytes, count);
+            else memcpy(bytes, memory + address, count);
+            disk_dma_moved(disk, count);
+            address += count;
+            room -= count;
+            if (!disk->dma.pending) return true; // writing failed
+        }
+        if (flags & LAST_ENTRY) return true;
+    }
+    return false;
+}
+
+void disk_dma_run(Disk *disk, uint8_t *memory, size_t memory_size)
+{
+    if (!disk->dma.pending || !(disk->dma.command & START)) return;
+    bool could_move = move(disk, memory, memory_size);
+    if (disk->dma.pending && (!disk_dma_end(disk) || !could_move)) disk->dma.status |= ERROR;
 }

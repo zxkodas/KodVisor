@@ -1,6 +1,19 @@
-// What disk.c and atapi.c share: the ports of a cable, and the numbers of its status and errors.
+// What disk.c, atapi.c and disk_dma.c share: the ports of a cable, the numbers of its status and
+// errors, and the steps of a move by DMA.
 #ifndef DISK_PORTS_H
 #define DISK_PORTS_H
+
+#include "disk.h"
+
+#define DISK_DMA_MODE 0x42 // the speed after power on: Ultra DMA 2
+
+void disk_dma_speeds(const Disk *disk, uint16_t *multiword, uint16_t *ultra);
+bool disk_set_features(Disk *disk);
+
+// The next bytes of the command that is waiting, or 0 if there are none left, or it failed.
+uint32_t disk_dma_part(Disk *disk, uint8_t **bytes);
+void disk_dma_moved(Disk *disk, uint32_t count); // "count" of those bytes are done
+bool disk_dma_end(Disk *disk); // ends the command. False if the memory had too little room
 
 // The ports.
 enum {

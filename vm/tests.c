@@ -109,6 +109,7 @@ int main(void)
     test_acpi();
     test_disk();
     test_cd();
+    test_dma();
     test_keyboard();
     test_mouse();
     test_vga();

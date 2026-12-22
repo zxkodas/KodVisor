@@ -1,6 +1,6 @@
 // The CD drive. It only reads, and it does each command at once, like the hard disk.
 // Missing, because nothing we run needs it yet: a disc that is taken out, the commands that
-// ask about the drive's features (MODE SENSE, GET CONFIGURATION), and DMA.
+// ask about the drive's features (MODE SENSE, GET CONFIGURATION).
 #include "atapi.h"
 
 #include "disk_ports.h"
@@ -11,7 +11,8 @@
 #define DEVICE_RESET 0x08
 #define PACKET 0xA0
 #define IDENTIFY_PACKET 0xA1
-#define SET_FEATURES 0xEF // speeds and such. Nothing to choose here
+#define SET_FEATURES 0xEF // speeds and such
+#define BY_DMA 0x01 // in FEATURES, with PACKET: the bus master takes the answer
 
 // In COUNT, while a packet is going on.
 #define REASON_COMMAND 0x01 // the drive waits for the packet
@@ -57,6 +58,7 @@ static void finish(Disk *disk)
     disk->status = STATUS_READY;
     disk->error = 0;
     disk->is_calling = true;
+    disk->dma.pending = false;
 }
 
 static void fail(Disk *disk, uint8_t key, uint8_t code)
@@ -67,6 +69,7 @@ static void fail(Disk *disk, uint8_t key, uint8_t code)
     disk->status = STATUS_READY | STATUS_ERROR;
     disk->error = (uint8_t)(key << 4);
     disk->is_calling = true;
+    disk->dma.pending = false;
 }
 
 // Disk commands that a CD drive doesn't have. It says no, and says what it is again.
@@ -116,6 +119,14 @@ static void start_chunk(Disk *disk)
 // Goes on after the guest took a piece, and also starts the first one.
 static void continue_transfer(Disk *disk)
 {
+    if (disk->cd.by_dma && (disk->cd.size || disk->cd.blocks_left)) {
+        // There are no pieces and no interrupts in between: the bus master takes everything.
+        disk->dma.pending = true;
+        disk->registers[COUNT] = REASON_TO_GUEST;
+        disk->status = STATUS_READY | STATUS_DATA;
+        disk->error = 0;
+        return;
+    }
     if (disk->cd.position == disk->cd.size) {
         if (!disk->cd.blocks_left) {
             finish(disk);
@@ -133,6 +144,21 @@ static void send(Disk *disk, uint32_t size, uint32_t most)
     disk->cd.position = 0;
     disk->cd.blocks_left = 0;
     continue_transfer(disk);
+}
+
+uint32_t atapi_dma_part(Disk *disk, uint8_t **bytes)
+{
+    if (disk->cd.position == disk->cd.size) {
+        if (!disk->cd.blocks_left || !load_block(disk)) return 0;
+    }
+    *bytes = disk->cd.data + disk->cd.position;
+    return disk->cd.size - disk->cd.position;
+}
+
+void atapi_dma_end(Disk *disk, bool worked)
+{
+    if (worked) finish(disk);
+    else fail(disk, SENSE_ILLEGAL_REQUEST, CODE_BAD_FIELD);
 }
 
 static void put_big(uint8_t *to, uint32_t value)
@@ -296,7 +322,12 @@ static void identify_packet(Disk *disk)
     set_text(data + 46, 8, "1.0", true);
     set_text(data + 54, 40, "VM CD-ROM", true);
     data[98] = 0x00; // word 49: it knows block numbers
-    data[99] = 0x02;
+    data[99] = 0x03; // and DMA
+    data[106] = 0x04; // word 53: word 88 is filled
+    uint16_t multiword, ultra;
+    disk_dma_speeds(disk, &multiword, &ultra);
+    data[126] = (uint8_t)multiword, data[127] = (uint8_t)(multiword >> 8); // word 63
+    data[176] = (uint8_t)ultra, data[177] = (uint8_t)(ultra >> 8);         // word 88
     disk->cd.limit = SECTOR_SIZE; // always all at once
     send(disk, SECTOR_SIZE, SECTOR_SIZE);
 }
@@ -307,10 +338,13 @@ void atapi_command(Disk *disk, uint8_t command)
     disk->cd.position = disk->cd.size = 0;
     disk->cd.blocks_left = 0;
     disk->cd.wants_packet = false;
+    disk->cd.by_dma = false;
+    disk->dma.pending = false;
     switch (command) {
     case PACKET:
         // Before the command, the guest said in 2 registers how much it takes at a time.
         disk->cd.limit = disk->registers[SECTOR_MIDDLE] | disk->registers[SECTOR_HIGH] << 8;
+        disk->cd.by_dma = disk->registers[ERROR_OR_FEATURES] & BY_DMA;
         disk->cd.wants_packet = true;
         disk->cd.packet_position = 0;
         disk->registers[COUNT] = REASON_COMMAND;
@@ -326,7 +360,8 @@ void atapi_command(Disk *disk, uint8_t command)
         disk->is_calling = true;
         break;
     case SET_FEATURES:
-        finish(disk);
+        if (disk_set_features(disk)) finish(disk);
+        else refuse(disk);
         break;
     default: // all the commands for hard disks
         refuse(disk);
@@ -351,7 +386,7 @@ uint32_t atapi_read_data(Disk *disk, uint8_t size)
 {
     uint32_t value = 0;
     for (int i = 0; i < size; i++) {
-        if (!(disk->status & STATUS_DATA) || disk->cd.wants_packet) break;
+        if (!(disk->status & STATUS_DATA) || disk->cd.wants_packet || disk->dma.pending) break;
         value |= (uint32_t)disk->cd.data[disk->cd.position++] << 8 * i;
         if (disk->cd.position == disk->cd.chunk_end) continue_transfer(disk);
     }

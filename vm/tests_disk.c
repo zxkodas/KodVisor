@@ -97,6 +97,10 @@ static void test_identify(Disk *disk)
     CHECK(words[27], 'V' << 8 | 'M');
     CHECK(words[46], ' ' << 8 | ' ');
     CHECK(words[47], 0x8000); // no READ MULTIPLE
+    CHECK(words[49], 0x0300); // sector numbers and DMA
+    CHECK(words[53], 0x0006);
+    CHECK(words[63], 0x0007); // the DMA speeds, and the one in use
+    CHECK(words[88], 0x0407);
     CHECK(words[64], 3);      // PIO modes 3 and 4
     CHECK(words[83], 0x7400); // long commands, FLUSH CACHE and FLUSH CACHE LONG
     CHECK(words[86], 0x3400);
@@ -257,7 +261,7 @@ static void test_settings(Disk *disk)
     CHECK(disk_read(disk, STATUS, 1), FAILED);
 }
 
-// The bus master's ports. Ours moves nothing yet, but its status says when the cable called.
+// The bus master's ports. The moves are in tests_dma.c.
 static void test_bus_master(Disk *disk)
 {
     disk_dma_write(disk, 4, 4, 0x12345677);
