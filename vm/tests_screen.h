@@ -39,6 +39,10 @@ void screen_read(HWND window);
 // The CPU time that a process used, in milliseconds.
 uint64_t screen_time_used(HANDLE process);
 
+// Checks that the VM rests: at most 600 ms of CPU time in 3 seconds. A big system is still busy
+// for a while after its desktop comes, so this tries again for up to 90 seconds.
+void screen_check_rest(HANDLE process);
+
 // Waits until this text is on the screen. Returns false if it doesn't come.
 bool screen_expect(HWND window, const char *expected);
 

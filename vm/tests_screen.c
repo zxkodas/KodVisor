@@ -9,9 +9,9 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 
-#define DESKTOP "vm-tests"
 #define COLUMNS 80
 #define ROWS 25
+#define REST_TIME 90000 // milliseconds
 
 int checks, failures;
 uint32_t *screen_pixels;
@@ -20,6 +20,7 @@ static uint8_t program[0x10000]; // the one of the graphics card, which has the 
 static const uint8_t *font;      // 16 bytes for each letter
 static HDC canvas; // what we draw there ends up in "screen_pixels"
 static bool is_visible; // the windows are on the user's desktop
+static char desktop_name[32]; // each test program has its own, so two can run at the same time
 
 // Finds the font by the shape of the letter A.
 static bool find_font(const char *path)
@@ -64,6 +65,20 @@ uint64_t screen_time_used(HANDLE process)
     ULARGE_INTEGER kernel, user; // both have the same two halves as a FILETIME
     GetProcessTimes(process, &created, &ended, (FILETIME *)&kernel, (FILETIME *)&user);
     return (kernel.QuadPart + user.QuadPart) / 10000;
+}
+
+// When nobody does anything, a guest halts its CPU, and then our VM uses almost none of ours.
+void screen_check_rest(HANDLE process)
+{
+    ULONGLONG start = GetTickCount64();
+    uint64_t used;
+    do {
+        uint64_t before = screen_time_used(process);
+        Sleep(3000);
+        used = screen_time_used(process) - before;
+    } while (used > 600 && GetTickCount64() - start < REST_TIME);
+    if (used > 600) printf("It still used %llu ms of CPU in 3 seconds\n", used);
+    CHECK(used <= 600, true);
 }
 
 static char read_letter(int row, int column)
@@ -122,7 +137,8 @@ bool screen_prepare(const char *font_path)
 {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE); // or sizes are wrong
     is_visible = getenv("VM_TESTS_VISIBLE") != NULL;
-    HDESK desktop = is_visible ? NULL : CreateDesktopA(DESKTOP, NULL, NULL, 0, GENERIC_ALL, NULL);
+    snprintf(desktop_name, sizeof(desktop_name), "vm-tests-%lu", GetCurrentProcessId());
+    HDESK desktop = is_visible ? NULL : CreateDesktopA(desktop_name, NULL, NULL, 0, GENERIC_ALL, NULL);
     if ((is_visible || (desktop && SetThreadDesktop(desktop))) && find_font(font_path)
         && screen_use_size(SCREEN_WIDTH, SCREEN_HEIGHT)) return true;
     printf("FAILED  the window test can't start\n");
@@ -133,7 +149,7 @@ bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATI
 {
     char command[2048];
     snprintf(command, sizeof(command), "\"%s\" %s", vm_path, options);
-    STARTUPINFOA startup = {.cb = sizeof(startup), .lpDesktop = is_visible ? NULL : DESKTOP};
+    STARTUPINFOA startup = {.cb = sizeof(startup), .lpDesktop = is_visible ? NULL : desktop_name};
     // It gets a console that nobody sees, so its text doesn't mix with ours.
     BOOL started = CreateProcessA(NULL, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL,
                                   &startup, process);

@@ -69,12 +69,7 @@ static void use_reactos(HWND window, HANDLE vm)
     if (!screen_expect(window, "Booting from Hard Disk...") || !wait_for_desktop(window)) return;
     check_desktop(window);
 
-    // Nobody does anything, so ReactOS waits with the CPU halted, and our VM rests too.
-    uint64_t before = screen_time_used(vm);
-    Sleep(3000);
-    uint64_t used = screen_time_used(vm) - before;
-    if (used > 600) printf("It used %llu ms of CPU in 3 seconds\n", used);
-    CHECK(used <= 600, true);
+    screen_check_rest(vm);
 }
 
 int main(int argc, char **argv)

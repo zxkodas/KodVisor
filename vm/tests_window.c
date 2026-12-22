@@ -106,6 +106,21 @@ static void test_keys(void)
     CloseHandle(all_sent);
 }
 
+// A guest's picture can be bigger than the user's screen. The window must not be cut then.
+static void test_big_window(void)
+{
+    static Window window;
+    bool opened = window_create(&window, NULL, draw, press_nothing, move_nowhere, do_nothing);
+    CHECK(opened, true);
+    if (!opened) return;
+    SetWindowPos(window.handle, NULL, 0, 0, 9000, 9000, SWP_NOZORDER | SWP_NOACTIVATE);
+    RECT size;
+    GetWindowRect(window.handle, &size);
+    CHECK(size.right - size.left, 9000);
+    CHECK(size.bottom - size.top, 9000);
+    window_destroy(&window);
+}
+
 static void wait_for_moves(int count)
 {
     ULONGLONG start = GetTickCount64();
@@ -200,6 +215,7 @@ int main(int argc, char **argv)
 
     test_keys();
     test_clicks();
+    test_big_window();
     char options[1024];
     snprintf(options, sizeof(options), "--screen \"%s\" --bios \"%s\"", argv[3], argv[2]);
     PROCESS_INFORMATION process;

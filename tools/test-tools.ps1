@@ -13,6 +13,21 @@ function Invoke-TestProgram($name) {
     if ($LASTEXITCODE -ne 0) { $script:failed = $true }
 }
 
+# The same in two parts, so that other things can run meanwhile. Complete-TestProgram waits for
+# the end and prints the results.
+function Start-TestProgram($name) {
+    $info = New-Object Diagnostics.ProcessStartInfo "$build\$name.exe", (($args | ForEach-Object { "`"$_`"" }) -join ' ')
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    return [Diagnostics.Process]::Start($info)
+}
+
+function Complete-TestProgram($process) {
+    Write-Host $process.StandardOutput.ReadToEnd().Trim()
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) { $script:failed = $true }
+}
+
 # Starts a guest. Afterwards, $guest has everything about it.
 function Start-Guest($files) {
     $info = New-Object Diagnostics.ProcessStartInfo "$build\vm.exe", (($files | ForEach-Object { "`"$_`"" }) -join ' ')

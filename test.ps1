@@ -212,16 +212,27 @@ if ((Test-Path $bios) -and (Test-Path $floppy)) {
     Write-Result 'KolibriOS' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
 }
 
-# The user installs ReactOS once, as docs\lessons\12-reactos.md shows. The test works on a copy,
-# because closing the VM is like pulling the plug, and the disk in the pc folder is the user's.
-$reactos = Join-Path $PSScriptRoot 'pc\reactos.img'
-if ((Test-Path $bios) -and (Test-Path $reactos)) {
-    $copy = "$build\tests-reactos.img"
-    Copy-Item $reactos $copy
-    Invoke-TestProgram 'vm-tests-reactos' "$build\vm.exe" $bios $vgabios $copy
-    Remove-Item $copy
-} else {
-    Write-Result 'ReactOS' $false 'It is missing. Install it as docs\lessons\12-reactos.md shows.'
+# The user installs these two once, as the lessons show. The tests work on copies, because closing
+# the VM is like pulling the plug, and the disks in the pc folder are the user's. Both take about
+# a minute to start, so they run at the same time. With visible windows that isn't possible,
+# because each test would find the window of the other one.
+$running = @()
+foreach ($system in @{ Name = 'ReactOS'; Test = 'reactos'; Disk = 'reactos.img'; Lesson = '12-reactos.md' },
+                    @{ Name = 'Windows XP'; Test = 'xp'; Disk = 'windows.img'; Lesson = '13-windows-xp.md' }) {
+    $installed = Join-Path $PSScriptRoot "pc\$($system.Disk)"
+    if (-not ((Test-Path $bios) -and (Test-Path $installed))) {
+        Write-Result $system.Name $false "It is missing. Install it as docs\lessons\$($system.Lesson) shows."
+        continue
+    }
+    $copy = "$build\tests-$($system.Test).img"
+    Copy-Item $installed $copy
+    $test = Start-TestProgram "vm-tests-$($system.Test)" "$build\vm.exe" $bios $vgabios $copy
+    if ($env:VM_TESTS_VISIBLE) { $test.WaitForExit() }
+    $running += @{ Test = $test; Copy = $copy }
+}
+foreach ($one in $running) {
+    Complete-TestProgram $one.Test
+    Remove-Item $one.Copy
 }
 
 $kernel = Join-Path $PSScriptRoot 'linux\vmlinuz-virt'

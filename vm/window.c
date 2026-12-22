@@ -7,6 +7,7 @@
 #pragma comment(lib, "gdi32.lib")  // and the ones that draw
 
 #define STYLE (WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX)) // can't be resized
+#define MAX_SIZE 10000 // more than any picture
 #define TIMER 1
 #define TIME_BETWEEN_PICTURES 33 // milliseconds. That's 30 pictures per second
 #define MESSAGE_END WM_APP       // our own message, from window_destroy
@@ -238,6 +239,11 @@ static LRESULT CALLBACK handle_message(HWND handle, UINT message, WPARAM wparam,
             return TRUE;
         }
         return DefWindowProcW(handle, message, wparam, lparam);
+    case WM_GETMINMAXINFO: // Windows asks how big the window may get
+        // Normally not bigger than the screen, and then a big picture would be cut. Now a part of
+        // it is outside the screen, and the user can move the window to see it.
+        ((MINMAXINFO *)lparam)->ptMaxTrackSize = (POINT){MAX_SIZE, MAX_SIZE};
+        return 0;
     case WM_KILLFOCUS:
         release_keys(window);
         free_mouse(window);

@@ -19,6 +19,8 @@
 | **SeaBIOS** | The PC starts in 16-bit mode, like a real one, and looks for a disk |
 | **FreeDOS** | Starts from a hard disk, installs itself on a second one, and restarts the PC |
 | **KolibriOS** | A desktop in high resolution, from a floppy disk of 1.44 MB |
+| **ReactOS** | A free system like Windows. It installs from its CD onto a hard disk |
+| **Windows XP** | The same with your own CD image and product key, up to the desktop with the green hill |
 
 <p align="center">
   <img src="docs/images/kolibrios.png" alt="The KolibriOS desktop, with icons, a drawing of a small planet and a bar at the bottom" width="720">
@@ -108,6 +110,11 @@ Each lesson is about one page. It explains one idea, shows where it is in the co
 6. [Connections](docs/lessons/06-tcp.md): TCP
 7. [Starting like a real PC](docs/lessons/07-bios.md)
 8. [Your own FreeDOS](docs/lessons/08-disks.md): disks and restarts
+9. [The mouse](docs/lessons/09-mouse.md)
+10. [PCI](docs/lessons/10-pci.md)
+11. [The CD drive](docs/lessons/11-cd.md)
+12. [ReactOS](docs/lessons/12-reactos.md)
+13. [Windows XP](docs/lessons/13-windows-xp.md)
 
 The comments in the code say *why* something is done, in plain words.
 
@@ -116,8 +123,8 @@ The comments in the code say *why* something is done, in plain words.
 - [x] A first virtual machine: LC-3
 - [x] A real hypervisor, and an OS for it
 - [x] Linux, with internet
-- [ ] **Now:** BIOS, disks and a window. FreeDOS and the KolibriOS desktop work. A mouse comes next
-- [ ] More PC hardware: ReactOS, Windows 2000 or XP
+- [x] BIOS, disks, a window and a mouse, with FreeDOS and the KolibriOS desktop
+- [ ] **Now:** more PC hardware. ReactOS and Windows XP start to their desktops. Turning off and faster disks come next
 - [ ] The app, with a list of VMs and their settings
 - [ ] Modern Windows
 
