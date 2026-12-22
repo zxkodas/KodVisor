@@ -1,14 +1,12 @@
 // KodVisor.exe: shows the user's machines and starts them. Each machine runs in its own vm.exe,
 // so they go on when this window closes.
-#include "view.h"
+#include "actions.h"
+#include "fields.h"
 
 #include <dwmapi.h>
-#include <shellapi.h>
-#include <shlobj.h>
 #include <windowsx.h> // GET_X_LPARAM
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "dwmapi.lib") // the title bar
-#pragma comment(lib, "shell32.lib") // opens folders
 
 #define WINDOW_CLASS L"KodVisor launcher"
 #define TIMER 1
@@ -21,127 +19,17 @@
 static Launcher launcher; // "static" because they're big. They start with zeros
 static Canvas canvas;
 
+// Call this after every change. It puts everything in its place, and then Windows will ask us to
+// paint.
 static void redraw(HWND window)
 {
-    InvalidateRect(window, NULL, FALSE); // Windows will ask us to paint
-}
-
-// Shows it until the user closes it. "text" is copied if it isn't there already.
-static void show_message(HWND window, const wchar_t *title, const wchar_t *text)
-{
-    if (text != launcher.message) wcsncpy_s(launcher.message, END_ROOM, text, _TRUNCATE);
-    if (!launcher.title) launcher.old_focus = launcher.focus;
-    launcher.title = title;
-    launcher.focus = ITEM_OK;
-    launcher.hot = launcher.down = NO_ITEM;
-    redraw(window);
-}
-
-static void close_message(void)
-{
-    launcher.title = NULL;
-    launcher.focus = launcher.old_focus;
-    launcher.hot = launcher.down = NO_ITEM;
-}
-
-// Reads the machines again, because the user may have changed them in another program. The VMs
-// that we started stay with their machines, and the same machine stays chosen.
-static void load_machines(void)
-{
-    static SavedMachine found[MACHINES_MAX];
-    static Entry old[MACHINES_MAX];
-    int old_count = launcher.count, old_chosen = launcher.chosen;
-    memcpy(old, launcher.entries, sizeof(old));
-    launcher.count = machines_list(launcher.home, found, MACHINES_MAX);
-    launcher.chosen = max(0, min(old_chosen, launcher.count - 1)); // if the old one is gone
-    SYSTEMTIME today;
-    GetLocalTime(&today);
-    for (int i = 0; i < launcher.count; i++) {
-        Entry *entry = &launcher.entries[i];
-        *entry = (Entry){.machine = found[i], .is_running = start_is_running(&found[i])};
-        machine_used_text(found[i].last_used, &today, entry->used);
-        for (int j = 0; j < old_count; j++) {
-            if (_wcsicmp(old[j].machine.folder, found[i].folder) != 0) continue;
-            if (j == old_chosen) launcher.chosen = i;
-            if (!old[j].process) continue;
-            entry->process = old[j].process;
-            entry->is_running = true; // look_at_machines notices if it ended
-            old[j].process = NULL;
-        }
-    }
-    for (int i = 0; i < old_count; i++) {
-        if (old[i].process) CloseHandle(old[i].process); // its folder is gone
-    }
-    if (!launcher.count && launcher.focus != ITEM_OK) launcher.focus = ITEM_FOLDER;
-}
-
-// Looks which VMs are still running, and explains those that failed.
-static void look_at_machines(HWND window)
-{
-    bool has_changed = false;
-    for (int i = 0; i < launcher.count; i++) {
-        Entry *entry = &launcher.entries[i];
-        bool is_running;
-        if (entry->process) {
-            is_running = WaitForSingleObject(entry->process, 0) == WAIT_TIMEOUT;
-            if (!is_running) {
-                if (launcher.title) continue; // one message at a time. This one comes later
-                DWORD code = 1;
-                GetExitCodeProcess(entry->process, &code);
-                CloseHandle(entry->process);
-                entry->process = NULL;
-                if (code != 0) {
-                    start_explain_end(&entry->machine, code, launcher.message);
-                    show_message(window, L"The machine stopped", launcher.message);
-                }
-            }
-        } else {
-            is_running = start_is_running(&entry->machine);
-        }
-        has_changed = has_changed || is_running != entry->is_running;
-        entry->is_running = is_running;
-    }
-    if (!has_changed) return;
-    load_machines(); // the date and the order changed too
-    redraw(window);
-}
-
-// Starts the chosen machine, or shows its window if it's running.
-static void use_machine(HWND window)
-{
-    if (!view_can_focus(&launcher, ITEM_START)) return;
-    Entry *entry = &launcher.entries[launcher.chosen];
-    if (entry->is_running) {
-        if (!start_show_window(&entry->machine)) {
-            show_message(window, L"There is no window yet", L"The machine is still starting. Try again in a moment.");
-        }
-        return;
-    }
-    Programs programs;
-    const wchar_t *problem = start_find_programs(&programs);
-    if (!problem) problem = start_machine(&entry->machine, &programs, &entry->process);
-    if (problem) show_message(window, L"The machine can't start", problem);
-    else entry->is_running = true;
-}
-
-static void open_folder(HWND window)
-{
-    SHCreateDirectoryExW(window, launcher.home, NULL); // does nothing if it exists
-    // More than 32 means that it worked. The reason is from the time of 16-bit Windows.
-    if ((INT_PTR)ShellExecuteW(window, L"open", launcher.home, NULL, NULL, SW_SHOWNORMAL) <= 32) {
-        show_message(window, L"The folder doesn't open", launcher.home);
-    }
-}
-
-static void press_item(HWND window, int item)
-{
-    if (!view_can_focus(&launcher, item)) return;
-    switch (item) {
-    case ITEM_OK: close_message(); break;
-    case ITEM_FOLDER: open_folder(window); break;
-    default: use_machine(window); break; // Enter in the list does the same as Start
-    }
-    redraw(window);
+    RECT size;
+    GetClientRect(window, &size);
+    if (!size.right || !size.bottom || !draw_resize(&canvas, size.right, size.bottom)) return; // minimized
+    view_place(&launcher, &canvas);
+    fields_place(&launcher, &canvas);
+    fields_focus(window, &launcher);
+    InvalidateRect(window, NULL, FALSE);
 }
 
 static void move_focus(int step)
@@ -154,7 +42,7 @@ static void move_focus(int step)
 
 static void choose(int number)
 {
-    if (launcher.title || !launcher.count) return;
+    if (launcher.title || launcher.form.is_open || !launcher.count) return;
     launcher.chosen = max(0, min(number, launcher.count - 1));
     launcher.focus = ITEM_LIST;
     view_show_chosen(&launcher, &canvas);
@@ -170,11 +58,12 @@ static void use_key(HWND window, WPARAM key, bool is_repeated)
     case VK_END: choose(launcher.count - 1); break;
     case VK_RETURN: case VK_SPACE:
         // A key that stays down must not close a message that it just opened.
-        if (!is_repeated) press_item(window, launcher.focus);
-        return;
+        if (is_repeated) return;
+        actions_press(&launcher, window, launcher.focus);
+        break;
     case VK_ESCAPE:
-        if (launcher.title) press_item(window, ITEM_OK);
-        return;
+        actions_press(&launcher, window, launcher.title ? ITEM_OK : ITEM_CANCEL);
+        break;
     default:
         return;
     }
@@ -190,7 +79,8 @@ static void use_mouse(HWND window, UINT message, int x, int y)
     // The second click of a double click comes as a message of its own. On a button, it's a
     // click like any other.
     if (message == WM_LBUTTONDBLCLK && hot >= FIRST_ROW) {
-        press_item(window, ITEM_START); // the first click chose the machine
+        actions_press(&launcher, window, ITEM_START); // the first click chose the machine
+        redraw(window);
     } else if (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK) {
         launcher.down = hot;
         launcher.shows_focus = false;
@@ -204,7 +94,10 @@ static void use_mouse(HWND window, UINT message, int x, int y)
         ReleaseCapture();
         redraw(window);
         // As everywhere in Windows, the user can still change their mind by moving away.
-        if (down != NO_ITEM && down < FIRST_ROW && down == hot) press_item(window, down);
+        if (down != NO_ITEM && down < FIRST_ROW && down == hot) {
+            actions_press(&launcher, window, down);
+            redraw(window);
+        }
     } else {
         TRACKMOUSEEVENT leave = {.cbSize = sizeof(leave), .dwFlags = TME_LEAVE, .hwndTrack = window};
         TrackMouseEvent(&leave); // asks for WM_MOUSELEAVE
@@ -215,11 +108,9 @@ static void paint(HWND window)
 {
     PAINTSTRUCT paint;
     HDC screen = BeginPaint(window, &paint);
-    RECT size;
-    GetClientRect(window, &size);
-    if (size.right > 0 && size.bottom > 0 && draw_resize(&canvas, size.right, size.bottom)) {
+    if (canvas.bitmap) {
         view_draw(&launcher, &canvas);
-        BitBlt(screen, 0, 0, size.right, size.bottom, canvas.dc, 0, 0, SRCCOPY);
+        BitBlt(screen, 0, 0, canvas.width, canvas.height, canvas.dc, 0, 0, SRCCOPY);
     }
     EndPaint(window, &paint);
 }
@@ -237,14 +128,28 @@ static LRESULT CALLBACK handle_message(HWND window, UINT message, WPARAM wparam,
         redraw(window);
         return 0;
     case WM_TIMER:
-        look_at_machines(window);
+        if (actions_look(&launcher)) redraw(window);
         return 0;
     case WM_ACTIVATE: // the user comes back, maybe from the folder
         if (LOWORD(wparam) != WA_INACTIVE) {
-            load_machines();
+            actions_load(&launcher);
             redraw(window);
         }
         return DefWindowProcW(window, message, wparam, lparam); // gives us the keys
+    case WM_SETFOCUS: // and maybe a text field should have them
+        fields_focus(window, &launcher);
+        return 0;
+    case WM_COMMAND: // from a text field
+        if (HIWORD(wparam) == EN_SETFOCUS) { // the user clicked on it
+            launcher.focus = view_item_of(LOWORD(wparam) - FIRST_FIELD_ID);
+            redraw(window);
+        } else if (HIWORD(wparam) == EN_CHANGE
+                   && fields_update(&launcher.form, LOWORD(wparam) - FIRST_FIELD_ID)) {
+            redraw(window);
+        }
+        return 0;
+    case WM_CTLCOLOREDIT: // it asks for its colors
+        return (LRESULT)fields_color((HDC)wparam);
     case WM_KEYDOWN:
         use_key(window, wparam, (lparam & 1 << 30) != 0); // bit 30: it was down before
         return 0;
@@ -261,8 +166,7 @@ static LRESULT CALLBACK handle_message(HWND window, UINT message, WPARAM wparam,
     case WM_MOUSEWHEEL:
         if (launcher.title) return 0;
         launcher.scroll -= MulDiv(GET_WHEEL_DELTA_WPARAM(wparam), draw_scale(&canvas, 80), WHEEL_DELTA);
-        view_place(&launcher, &canvas); // also corrects it at both ends
-        redraw(window);
+        redraw(window); // also corrects it at both ends
         return 0;
     case WM_GETMINMAXINFO: // how small the window may get
         if (canvas.dpi) {
@@ -290,10 +194,10 @@ static HWND open_window(HINSTANCE program)
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &free, 0);
     int width = min(draw_scale(&canvas, NORMAL_WIDTH), free.right - free.left);
     int height = min(draw_scale(&canvas, NORMAL_HEIGHT), free.bottom - free.top);
-    HWND window = CreateWindowExW(0, WINDOW_CLASS, L"KodVisor", WS_OVERLAPPEDWINDOW,
+    HWND window = CreateWindowExW(0, WINDOW_CLASS, L"KodVisor", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                                   (free.left + free.right - width) / 2, (free.top + free.bottom - height) / 2,
                                   width, height, NULL, NULL, program, NULL);
-    if (!window) return NULL;
+    if (!window || !fields_create(window, &canvas)) return NULL;
     BOOL dark = TRUE; // a title bar that fits our colors. An older Windows ignores it
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     return window;
@@ -324,14 +228,21 @@ int WINAPI wWinMain(_In_ HINSTANCE program, _In_opt_ HINSTANCE unused, _In_ PWST
     if (!machines_find_home(launcher.home)) return fail(L"Can't find your folder for the machines.");
     if (!draw_create(&canvas, GetDpiForSystem())) return fail(L"Can't draw the window.");
     launcher.hot = launcher.down = NO_ITEM;
-    load_machines();
-    launcher.focus = launcher.count ? ITEM_LIST : ITEM_FOLDER;
+    actions_load(&launcher);
+    launcher.focus = launcher.count ? ITEM_LIST : ITEM_NEW;
 
     HWND window = open_window(program);
     if (!window || !SetTimer(window, TIMER, TIME_BETWEEN_LOOKS, NULL)) return fail(L"Can't open the window.");
     ShowWindow(window, show);
     MSG message;
-    while (GetMessageW(&message, NULL, 0, 0) > 0) DispatchMessageW(&message);
+    while (GetMessageW(&message, NULL, 0, 0) > 0) {
+        // Some keys are for the whole form, even while the user is typing in a field.
+        bool is_ours = message.message == WM_KEYDOWN && fields_has(message.hwnd)
+                    && (message.wParam == VK_TAB || message.wParam == VK_RETURN || message.wParam == VK_ESCAPE);
+        if (is_ours) message.hwnd = window;
+        else TranslateMessage(&message); // makes letters from keys, for the text fields
+        DispatchMessageW(&message);
+    }
     draw_destroy(&canvas);
     return 0;
 }

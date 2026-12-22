@@ -25,6 +25,7 @@ void button_draw(Canvas *canvas, const Button *button, ButtonState state)
     } else {
         draw_box(canvas, button->box, radius, color_of(button, state));
         if (button->is_main) text_color = THEME_MAIN_TEXT;
+        if (button->is_chosen) draw_ring(canvas, button->box, radius, draw_scale(canvas, 2), THEME_MAIN);
     }
 
     Font font = button->is_main ? FONT_MAIN : FONT_BOLD;

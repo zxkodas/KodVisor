@@ -3,6 +3,7 @@
 #include "../vm/tests.h"
 #include "../vm/tests_screen.h"
 #include "../vm/window.h"
+#include "fields.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -126,10 +127,103 @@ static void test_choosing(HWND launcher, const char *home)
     press(launcher, VK_END); // the one that was used is the first now
 }
 
+// --- The form ---
+
+static void press_times(HWND window, WPARAM key, int times)
+{
+    for (int i = 0; i < times; i++) press(window, key);
+}
+
+// Writes in one of the form's text fields. It waits until the field is there, because the launcher
+// may still be busy with the last keys.
+static void write_field(HWND launcher, Field field, const wchar_t *text)
+{
+    HWND edit = GetDlgItem(launcher, FIRST_FIELD_ID + field);
+    for (int i = 0; i < 100 && !IsWindowVisible(edit); i++) Sleep(50);
+    CHECK(IsWindowVisible(edit), true);
+    SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)text);
+}
+
+static void expect_form_closed(HWND launcher)
+{
+    HWND edit = GetDlgItem(launcher, FIRST_FIELD_ID + FIELD_NAME);
+    for (int i = 0; i < 100 && IsWindowVisible(edit); i++) Sleep(50);
+    CHECK(IsWindowVisible(edit), false);
+}
+
+static bool exists(const wchar_t *path)
+{
+    return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+}
+
+// Makes a machine, starts FreeDOS in it, changes the machine, and removes it. Its name has a
+// letter that isn't English. Tab goes through the items in the order of view.h.
+static void test_form(HWND launcher, const wchar_t *home, const wchar_t *disk)
+{
+    wchar_t folder[PATH_ROOM], title[100];
+    SavedMachine machine;
+    swprintf(folder, PATH_ROOM, L"%ls\\DOS \xF1", home);
+    press_times(launcher, VK_TAB, 3); // from the list to New machine
+    press(launcher, VK_RETURN);
+    write_field(launcher, FIELD_MEMORY, L"100");
+    // This key goes to the text field, as from a real keyboard. There is no name yet, so it must not
+    // close the form.
+    press(GetDlgItem(launcher, FIRST_FIELD_ID + FIELD_MEMORY), VK_RETURN);
+    Sleep(A_MOMENT);
+    write_field(launcher, FIELD_NAME, L"DOS \xF1");
+    press_times(launcher, VK_TAB, 3); // to "A file"
+    press(launcher, VK_RETURN);
+    write_field(launcher, FIELD_DISK, disk);
+    press_times(launcher, VK_TAB, 2); // to the field, where Enter saves
+    press(launcher, VK_RETURN);
+    expect_form_closed(launcher);
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.memory, 100);
+    CHECK(wcscmp(machine.disks[0], disk), 0);
+
+    press(launcher, VK_RETURN); // it's chosen now, so this starts it
+    HWND vm = screen_wait_for_window();
+    CHECK(vm != NULL, true);
+    if (!vm) return;
+    screen_expect(vm, "What is your preferred language?");
+    GetWindowTextW(vm, title, ARRAYSIZE(title));
+    CHECK(wcscmp(title, L"DOS \xF1 - KodVisor"), 0);
+    close_vm(vm, open_vm(vm));
+
+    press_times(launcher, VK_TAB, 2); // to Edit
+    press(launcher, VK_RETURN);
+    write_field(launcher, FIELD_NAME, L"Changed");
+    press_times(launcher, VK_TAB, 2); // to "New disk"
+    press(launcher, VK_RETURN);
+    write_field(launcher, FIELD_SIZE, L"1");
+    press_times(launcher, VK_TAB, 3); // to the size
+    press(launcher, VK_RETURN);
+    expect_form_closed(launcher);
+    CHECK(machine_read(folder, &machine), true); // the folder keeps its name
+    CHECK(wcscmp(machine.name, L"Changed"), 0);
+    CHECK(wcscmp(machine.disks[0], L"disk.img"), 0);
+
+    press_times(launcher, VK_TAB, 2);
+    press(launcher, VK_RETURN);
+    press_times(launcher, VK_TAB, ITEM_REMOVE - ITEM_NAME - 1); // one item isn't there: the size
+    press(launcher, VK_RETURN);
+    press(launcher, VK_RETURN); // the question starts at Cancel
+    Sleep(A_MOMENT);
+    CHECK(exists(folder), true);
+    press(launcher, VK_RETURN); // asks again
+    press(launcher, VK_TAB);
+    press(launcher, VK_RETURN); // Remove
+    expect_form_closed(launcher);
+    for (int i = 0; i < 100 && exists(folder); i++) Sleep(50);
+    CHECK(exists(folder), false);
+    CHECK(exists(disk), true); // it's outside the machine's folder
+}
+
 int main(int argc, char **argv)
 {
-    // KodVisor.exe, the graphics card's program, and a folder that we make and delete
-    if (argc != 4) return 2;
+    // KodVisor.exe, the graphics card's program, a folder that we make and delete, and a disk
+    // with FreeDOS
+    if (argc != 5) return 2;
     const char *home = argv[3];
     if (!screen_prepare(argv[2]) || !write_machines(home)) return 1;
     SetEnvironmentVariableA("KODVISOR_HOME", home);
@@ -166,8 +260,17 @@ int main(int argc, char **argv)
             close_vm(vm, running);
         }
     }
+    if (screen_start_vm(argv[1], "", &process)) {
+        wchar_t wide_home[PATH_ROOM], disk[PATH_ROOM];
+        MultiByteToWideChar(CP_ACP, 0, home, -1, wide_home, PATH_ROOM);
+        MultiByteToWideChar(CP_ACP, 0, argv[4], -1, disk, PATH_ROOM);
+        HWND launcher = wait_for_launcher();
+        CHECK(launcher != NULL, true);
+        if (launcher) test_form(launcher, wide_home, disk);
+        screen_end_vm(launcher, &process);
+    }
     delete_machines(home);
     if (failures) return 1;
-    printf("ok      the launcher chooses and starts machines: %d checks\n", checks);
+    printf("ok      the launcher makes, starts, changes and removes machines: %d checks\n", checks);
     return 0;
 }

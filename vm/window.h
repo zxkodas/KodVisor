@@ -11,6 +11,7 @@
 #define WINDOW_CLASS L"VM screen" // what Windows calls this kind of window. The tests use it
 
 typedef struct {
+    const char *name; // of the machine, for the title, or NULL. Set it before window_create
     void *context; // passed to the functions
     bool (*draw)(void *context, VgaPicture *picture);
     bool (*press)(void *context, uint16_t key, bool is_down);

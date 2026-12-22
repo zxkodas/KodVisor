@@ -1,2 +1,4 @@
 // The icon of KodVisor.exe, the same as the one of vm.exe.
 1 ICON "../vm/vm.ico"
+// UTF-8 for all text. 24 is the number of this kind of resource.
+1 24 "../ui/program.manifest"

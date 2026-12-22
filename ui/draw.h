@@ -25,6 +25,10 @@ typedef enum {
 #define ICON_FOLDER L"\xE838"
 #define ICON_COMPUTER L"\xE7F4"
 #define ICON_WARNING L"\xE7BA"
+#define ICON_EDIT L"\xE70F"
+#define ICON_ADD L"\xE710"
+#define ICON_CHECK L"\xE73E"
+#define ICON_DELETE L"\xE74D"
 
 typedef struct {
     uint32_t *pixels; // 0xRRGGBB, row after row

@@ -32,9 +32,9 @@ A complete PC (graphics card, disks, clock, network card) written from zero in r
 
 ## Capabilities and Constraints
 
-- Each machine is a folder with `machine.ini`: name, up to two disks, a CD, a floppy.
-- Works now: list, start, running or off, and an explanation when a VM fails.
-- Planned for 0.1.0: new, edit and remove, toolbar and status lights, a picture of the last screen, resize, full screen, pause, changing the CD, a BIOS start screen and its setup.
+- Each machine is a folder with `machine.ini`: name, memory, up to two disks, a CD, a floppy.
+- Works now: list, new, edit, remove, start, running or off, and an explanation when a VM fails.
+- Planned for 0.1.0: toolbar and status lights, a picture of the last screen, resize, full screen, pause, changing the CD, a BIOS start screen and its setup.
 - Not in 0.1.0: snapshots, sound, USB, saved states. "Start" therefore turns a PC on. It doesn't continue where it was, and no text may promise that.
 - Drawing is done by the CPU. The BIOS setup has a fixed low resolution and no Windows fonts.
 

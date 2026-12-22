@@ -89,6 +89,12 @@ bool start_make_command(const SavedMachine *machine, const Programs *programs, w
     for (int i = 0; i < MACHINE_DISKS; i++) {
         if (!add_file(command, L"--disk", folder, machine->disks[i])) return false;
     }
+    if (machine->memory) {
+        wchar_t memory[12];
+        swprintf(memory, ARRAYSIZE(memory), L"%d", machine->memory);
+        if (!add_quoted(command, L"--memory") || !add_quoted(command, memory)) return false;
+    }
+    if (*machine->name && (!add_quoted(command, L"--name") || !add_quoted(command, machine->name))) return false;
     return add_file(command, L"--cd", folder, machine->cd)
         && add_file(command, L"--floppy", folder, machine->floppy);
 }
@@ -203,7 +209,7 @@ void start_explain_end(const SavedMachine *machine, DWORD code, wchar_t *text)
         if (SetFilePointerEx(log, start, NULL, FILE_BEGIN)) ReadFile(log, bytes, sizeof(bytes), &count, NULL);
         CloseHandle(log);
         while (count && strchr("\r\n ", bytes[count - 1])) count--;
-        // vm.exe prints in the old code page of this Windows, which CP_ACP is.
+        // Both programs use the same one, which is UTF-8. See program.manifest.
         if (count) printed[MultiByteToWideChar(CP_ACP, 0, bytes, count, printed, END_ROOM / 2)] = 0;
     }
     if (code == CODE_MISSING_FILE || wcsstr(printed, NO_HYPERVISOR)) {

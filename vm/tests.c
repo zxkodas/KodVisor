@@ -119,6 +119,7 @@ int main(void)
     test_internet();
     test_tcp();
     test_nat_tcp();
+    test_options();
     test_boot();
     test_linux();
 

@@ -1,8 +1,10 @@
 #include "machines.h"
 
+#include <shlobj.h> // SHCreateDirectoryExW
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#pragma comment(lib, "shell32.lib")
 
 #define FILE_ROOM 16384 // bytes. The longest possible file is smaller
 
@@ -17,10 +19,15 @@ bool machines_find_home(wchar_t *home)
     return length && length < PATH_ROOM && swprintf(home, PATH_ROOM, L"%ls\\KodVisor", user) > 0;
 }
 
-bool machine_full_path(const wchar_t *folder, const wchar_t *path, wchar_t *full)
+bool machine_path_is_full(const wchar_t *path)
 {
     // "\\server\file", "\file" and "C:\file" don't start in the folder.
-    bool is_full = path[0] == L'\\' || path[0] == L'/' || (path[0] && path[1] == L':');
+    return path[0] == L'\\' || path[0] == L'/' || (path[0] && path[1] == L':');
+}
+
+bool machine_full_path(const wchar_t *folder, const wchar_t *path, wchar_t *full)
+{
+    bool is_full = machine_path_is_full(path);
     wchar_t joined[2 * PATH_ROOM];
     swprintf(joined, 2 * PATH_ROOM, L"%ls%ls%ls", is_full ? L"" : folder, is_full ? L"" : L"\\", path);
     DWORD length = GetFullPathNameW(joined, PATH_ROOM, full, NULL); // also solves ".."
@@ -49,6 +56,14 @@ static wchar_t *trim(wchar_t *text)
     return text;
 }
 
+bool machine_read_number(const wchar_t *text, int min, int max, int *number)
+{
+    wchar_t *end;
+    long value = wcstol(text, &end, 10);
+    *number = (int)value;
+    return end != text && !*end && value >= min && value <= max;
+}
+
 static void read_line(SavedMachine *machine, wchar_t *line)
 {
     // Only the first "=" counts, so a name can have one too.
@@ -57,9 +72,14 @@ static void read_line(SavedMachine *machine, wchar_t *line)
     *value++ = 0;
     size_t room;
     // Unknown keys are for a newer KodVisor, so they aren't a mistake.
-    wchar_t *place = find_place(machine, trim(line), &room);
-    if (!place) return;
+    const wchar_t *key = trim(line);
+    wchar_t *place = find_place(machine, key, &room);
     value = trim(value);
+    if (wcscmp(key, L"memory") == 0 && *value
+        && !machine_read_number(value, MEMORY_MIN, MEMORY_MAX, &machine->memory)) {
+        machine->problem = L"Its memory in machine.ini isn't from 64 to 2048";
+    }
+    if (!place) return;
     if (wcslen(value) < room) wcscpy(place, value);
     else machine->problem = too_long;
 }
@@ -175,7 +195,10 @@ bool machine_write(const SavedMachine *machine)
     static wchar_t text[FILE_ROOM];
     static char bytes[FILE_ROOM];
     text[0] = 0;
-    if (!add_line(text, L"name", machine->name) || !add_line(text, L"disk", machine->disks[0])
+    wchar_t memory[12] = L"";
+    if (machine->memory) swprintf(memory, ARRAYSIZE(memory), L"%d", machine->memory);
+    if (!add_line(text, L"name", machine->name) || !add_line(text, L"memory", memory)
+        || !add_line(text, L"disk", machine->disks[0])
         || !add_line(text, L"disk2", machine->disks[1]) || !add_line(text, L"cd", machine->cd)
         || !add_line(text, L"floppy", machine->floppy)) return false;
     // -1 also counts the 0 at the end, which doesn't go to the file.
@@ -194,6 +217,35 @@ bool machine_write(const SavedMachine *machine)
     CloseHandle(file);
     if (ok && MoveFileExW(new_path, path, MOVEFILE_REPLACE_EXISTING)) return true;
     DeleteFileW(new_path);
+    return false;
+}
+
+bool machine_make_folder(const wchar_t *home, const wchar_t *name, wchar_t *folder)
+{
+    static const wchar_t *const devices[] = {L"CON", L"PRN", L"AUX", L"NUL", L"COM", L"LPT"};
+    wchar_t safe[61];
+    size_t length = 0;
+    for (; name[length] && length < ARRAYSIZE(safe) - 1; length++) {
+        bool is_wrong = name[length] < L' ' || wcschr(L"<>:\"/\\|?*", name[length]);
+        safe[length] = is_wrong ? L'_' : name[length];
+    }
+    // Some letters, such as emojis, take two places. Don't keep half of one at the end.
+    if (length && IS_HIGH_SURROGATE(safe[length - 1])) length--;
+    while (length && wcschr(L" .", safe[length - 1])) length--; // Windows would remove them
+    safe[length] = 0;
+    // Names such as "CON" and "COM1.txt" mean devices, since the time of DOS. This
+    // also catches harmless ones, such as "Computer", which then get a "PC" before them.
+    bool is_device = false;
+    for (int i = 0; i < ARRAYSIZE(devices); i++) is_device = is_device || _wcsnicmp(safe, devices[i], 3) == 0;
+
+    SHCreateDirectoryExW(NULL, home, NULL); // does nothing if it exists
+    for (int number = 1; number < 1000; number++) {
+        wchar_t end[8] = L"";
+        if (number > 1) swprintf(end, ARRAYSIZE(end), L" %d", number);
+        if (swprintf(folder, PATH_ROOM, L"%ls\\%ls%ls%ls", home, is_device || !length ? L"PC " : L"", safe, end) < 0) return false;
+        if (CreateDirectoryW(folder, NULL)) return true;
+        if (GetLastError() != ERROR_ALREADY_EXISTS) return false;
+    }
     return false;
 }
 

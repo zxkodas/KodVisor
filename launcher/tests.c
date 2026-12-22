@@ -1,7 +1,8 @@
 // Tests the launcher without its window: the file of a machine, the command for vm.exe, and how
 // a VM that fails is explained.
 #include "../vm/tests.h"
-#include "machines.h"
+#include "form.h"
+#include "remove.h"
 #include "start.h"
 
 #include <shellapi.h>
@@ -84,6 +85,19 @@ static void test_reading(void)
     CHECK(machine_read(folder, &machine), true);
     CHECK(machine.problem != NULL, true);
 
+    static const char *const memories[] = {"63", "2049", "lots", "512 MB"};
+    for (int i = 0; i < ARRAYSIZE(memories); i++) {
+        char text[40];
+        snprintf(text, sizeof(text), "memory = %s", memories[i]);
+        write_ini(folder, text);
+        CHECK(machine_read(folder, &machine), true);
+        CHECK(machine.problem != NULL, true);
+    }
+    write_ini(folder, "memory = 64");
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem == NULL, true);
+    CHECK(machine.memory, 64);
+
     static char big[20000];
     memset(big, 'x', sizeof(big));
     memcpy(big, "disk = ", 7);
@@ -107,6 +121,7 @@ static void test_writing(void)
     make_folder(L"writing", machine.folder);
     wcscpy(machine.disks[1], L"C:\\some folder\\second.img");
     wcscpy(machine.cd, L"..\\disc.iso");
+    machine.memory = 2048;
     for (int i = 0; i < ARRAYSIZE(names); i++) {
         memset(machine.name, 0, sizeof(machine.name)); // memcmp also sees what is after the text
         wcscpy(machine.name, names[i]);
@@ -198,6 +213,115 @@ static void test_used(void)
     CHECK_TEXT(text, L"Never started");
 }
 
+static void test_folders(void)
+{
+    static const struct {
+        const wchar_t *name, *folder;
+    } machines[] = {
+        {L"My PC", L"My PC"}, {L"My PC", L"My PC 2"}, {L"my pc", L"my pc 3"}, {L"a/b\\c:*?\"<>|", L"a_b_c_______"},
+        {L"dots. . ", L"dots"}, {L"..", L"PC "}, {L"con", L"PC con"}, {L"\x4E2D\xF1", L"\x4E2D\xF1"}
+    };
+    wchar_t top[PATH_ROOM], folder[PATH_ROOM], expected[PATH_ROOM];
+    swprintf(top, PATH_ROOM, L"%ls\\new\\folders", home); // both don't exist yet
+    for (int i = 0; i < ARRAYSIZE(machines); i++) {
+        CHECK(machine_make_folder(top, machines[i].name, folder), true);
+        swprintf(expected, PATH_ROOM, L"%ls\\%ls", top, machines[i].folder);
+        CHECK_TEXT(folder, expected);
+        CHECK(GetFileAttributesW(folder) != INVALID_FILE_ATTRIBUTES, true);
+    }
+}
+
+static LONGLONG size_of(const wchar_t *path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA facts;
+    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &facts)) return -1;
+    return (LONGLONG)facts.nFileSizeHigh << 32 | facts.nFileSizeLow;
+}
+
+static void test_form(void)
+{
+    static Form form;
+    wchar_t top[PATH_ROOM], path[PATH_ROOM];
+    make_folder(L"form", top);
+    write_file(top, L"disc.iso", "x", 1);
+
+    form_open_new(&form);
+    CHECK(form_check(&form), FIELD_NAME); // it's empty
+    wcscpy(form.texts[FIELD_NAME], L"N\xF1");
+    CHECK(form_check(&form), FIELD_COUNT); // the rest has good values
+    static const struct {
+        Field field;
+        const wchar_t *text;
+    } wrong[] = {
+        {FIELD_MEMORY, L""}, {FIELD_MEMORY, L"63"}, {FIELD_MEMORY, L"99999999999999"}, {FIELD_SIZE, L"0"},
+        {FIELD_SIZE, L"2097153"}, {FIELD_CD, L"disc.iso"}, {FIELD_CD, L"C:\\nothing\\here.iso"},
+        {FIELD_FLOPPY, L"C:\\Windows"}
+    };
+    for (int i = 0; i < ARRAYSIZE(wrong); i++) {
+        wchar_t good[PATH_ROOM];
+        wcscpy(good, form.texts[wrong[i].field]);
+        wcscpy(form.texts[wrong[i].field], wrong[i].text);
+        CHECK(form_check(&form), wrong[i].field);
+        CHECK(form.mistakes[wrong[i].field] != NULL, true);
+        wcscpy(form.texts[wrong[i].field], good);
+    }
+    form.disk_kind = DISK_FILE; // then the size doesn't matter, but the file does
+    wcscpy(form.texts[FIELD_SIZE], L"0");
+    CHECK(form_check(&form), FIELD_DISK);
+    form.disk_kind = DISK_NEW;
+    wcscpy(form.texts[FIELD_SIZE], L"3");
+    wcscpy(form.texts[FIELD_MEMORY], L"128");
+    swprintf(form.texts[FIELD_CD], PATH_ROOM, L" \"%ls\\disc.iso\" ", top); // from "Copy as path"
+    CHECK(form_check(&form), FIELD_COUNT);
+    CHECK(form_save(&form, top) == NULL, true);
+
+    SavedMachine machine;
+    swprintf(path, PATH_ROOM, L"%ls\\N\xF1", top);
+    CHECK(machine_read(path, &machine), true);
+    CHECK_TEXT(machine.name, L"N\xF1");
+    CHECK(machine.memory, 128);
+    CHECK_TEXT(machine.disks[0], L"disk.img");
+    swprintf(path, PATH_ROOM, L"%ls\\disc.iso", top);
+    CHECK_TEXT(machine.cd, path);
+    machine_full_path(machine.folder, L"disk.img", path);
+    CHECK(size_of(path), 3 * 1024 * 1024);
+
+    // Another name and another new disk. The folder and the old disk stay, and so does the second
+    // disk, which isn't in the form.
+    wcscpy(machine.disks[1], L"D:\\second.img");
+    form_open(&form, &machine);
+    CHECK(form.disk_kind, DISK_FILE);
+    CHECK(form_check(&form), FIELD_COUNT); // "disk.img" is in the machine's folder
+    wcscpy(form.texts[FIELD_NAME], L"Other");
+    wcscpy(form.texts[FIELD_CD], L"");
+    form.disk_kind = DISK_NEW;
+    wcscpy(form.texts[FIELD_SIZE], L"1");
+    CHECK(form_check(&form), FIELD_COUNT);
+    CHECK(form_save(&form, top) == NULL, true);
+    CHECK(size_of(path), 3 * 1024 * 1024);
+    CHECK(machine_read(form.machine.folder, &machine), true);
+    CHECK_TEXT(machine.name, L"Other");
+    CHECK_TEXT(machine.disks[0], L"disk 2.img");
+    CHECK_TEXT(machine.disks[1], L"D:\\second.img");
+    CHECK_TEXT(machine.cd, L"");
+    machine_full_path(machine.folder, L"disk 2.img", path);
+    CHECK(size_of(path), 1024 * 1024);
+
+    // What goes, and what stays.
+    static wchar_t text[REMOVE_ROOM], expected[REMOVE_ROOM];
+    remove_describe(&machine, text);
+    swprintf(expected, REMOVE_ROOM, L"This folder goes to the recycle bin:\n%ls\n\nIt has these files:\n"
+             L"disk 2.img\ndisk.img\nmachine.ini\n\nThese are somewhere else, and stay:\nD:\\second.img", machine.folder);
+    CHECK_TEXT(text, expected);
+
+    // If saving fails, nothing new stays. A name with two lines can't be in the file.
+    form_open_new(&form);
+    wcscpy(form.texts[FIELD_NAME], L"bad\nname");
+    CHECK(form_save(&form, top) != NULL, true);
+    swprintf(path, PATH_ROOM, L"%ls\\bad_name", top);
+    CHECK(GetFileAttributesW(path), INVALID_FILE_ATTRIBUTES);
+}
+
 // Splits the command as vm.exe will, and compares the parts.
 static void check_command(const SavedMachine *machine, const Programs *programs,
                           const wchar_t *const *expected, int count)
@@ -224,9 +348,11 @@ static void test_command(void)
     wcscpy(machine.disks[1], L"D:\\ends\\with\\slash\\");
     wcscpy(machine.cd, L"\\\\server\\cds\\\xF1 \"odd\".iso");
     wcscpy(machine.floppy, L"..\\f.img");
+    wcscpy(machine.name, L"My \"PC\" \xF1");
+    machine.memory = 512;
     const wchar_t *const all[] = {
         START, L"--disk", FOLDER L"\\disk one.img", L"--disk", L"D:\\ends\\with\\slash\\",
-        L"--cd", L"\\\\server\\cds\\\xF1 \"odd\".iso",
+        L"--memory", L"512", L"--name", L"My \"PC\" \xF1", L"--cd", L"\\\\server\\cds\\\xF1 \"odd\".iso",
         L"--floppy", L"C:\\Users\\Some One\\100% & more\\f.img"
     };
     check_command(&machine, &programs, all, ARRAYSIZE(all));
@@ -318,6 +444,8 @@ int main(int argc, char **argv)
     test_list();
     test_order();
     test_used();
+    test_folders();
+    test_form();
     test_command();
     test_start(vm);
     test_running();

@@ -6,6 +6,7 @@
 #include "keyboard.h"
 #include "linux.h"
 #include "machine.h"
+#include "options.h"
 #include "window.h"
 
 #include <stdio.h>
@@ -262,22 +263,7 @@ static int run(Machine *machine, const HvStart *start)
 
 static int show_help(void)
 {
-    printf("Usage: vm [options] guest.bin\n"
-           "       vm [options] linux-kernel [initramfs]\n"
-           "       vm [options] --bios bios.bin\n"
-           "       vm --new-disk disk.img 500\n"
-           "--bios bios.bin    starts like a real PC, with this BIOS\n"
-           "--screen vga.bin   adds a screen, in a window, with this program for its graphics\n"
-           "                   card. It needs --bios\n"
-           "--disk disk.img    adds a hard disk, which is this file. The guest changes it. It\n"
-           "                   needs --bios. Use it twice for two disks. The first one starts\n"
-           "--cd disc.iso      adds a CD drive with this disc, which the guest can't change. It\n"
-           "                   needs --bios. The first disk starts, and if it can't, the CD\n"
-           "--new-disk         makes the file for an empty disk, of 500 MB here, and ends\n"
-           "--floppy disk.img  adds a floppy disk, and starts from it. The file never changes.\n"
-           "                   It needs --bios\n"
-           "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
-           "Ctrl+Alt+C in the terminal closes the VM.\n");
+    options_show_help();
     return 2;
 }
 
@@ -295,46 +281,20 @@ int main(int argc, char **argv)
 {
     if (argc == 4 && strcmp(argv[1], "--new-disk") == 0) return make_disk(argv[2], argv[3]);
 
-    int shared_port = 0;
-    const char *bios_path = NULL, *screen_path = NULL, *floppy_path = NULL, *cd_path = NULL;
-    const char *disk_paths[DISK_CABLES];
-    int disk_count = 0;
-    int next = 1; // the next argument to look at
-    for (; next + 1 < argc && strncmp(argv[next], "--", 2) == 0; next += 2) {
-        const char *value = argv[next + 1];
-        if (strcmp(argv[next], "--share-port") == 0) {
-            shared_port = atoi(value);
-            if (shared_port < 1 || shared_port > 65535) return show_help();
-        } else if (strcmp(argv[next], "--bios") == 0) {
-            bios_path = value;
-        } else if (strcmp(argv[next], "--screen") == 0) {
-            screen_path = value;
-        } else if (strcmp(argv[next], "--floppy") == 0) {
-            floppy_path = value;
-        } else if (strcmp(argv[next], "--cd") == 0) {
-            cd_path = value;
-        } else if (strcmp(argv[next], "--disk") == 0) {
-            if (disk_count == DISK_CABLES) return show_help();
-            disk_paths[disk_count++] = value;
-        } else {
-            return show_help();
-        }
-    }
-    int files = argc - next;
-    if (bios_path ? files != 0 : files != 1 && files != 2) return show_help();
-    if ((screen_path || floppy_path || cd_path || disk_count) && !bios_path) return show_help();
+    Options options;
+    if (!options_read(argc, argv, &options)) return show_help();
 
     // Normally C may keep text for a while before it shows it. A prompt would come
     // too late, so turn that off.
     setvbuf(stdout, NULL, _IONBF, 0);
 
-    const char *guest_path = bios_path ? bios_path : argv[next];
+    const char *guest_path = options.bios ? options.bios : options.files[0];
     File guest = {0}, initramfs = {0}, screen = {0}, floppy = {0};
     if (!read_file(guest_path, &guest)) return 2;
-    if (files == 2 && !read_file(argv[next + 1], &initramfs)) return 2;
-    if (screen_path && !read_file(screen_path, &screen)) return 2;
-    if (floppy_path && !read_file(floppy_path, &floppy)) return 2;
-    bool is_linux = !bios_path && linux_is_kernel(guest.bytes, guest.size);
+    if (options.files[1] && !read_file(options.files[1], &initramfs)) return 2;
+    if (options.screen && !read_file(options.screen, &screen)) return 2;
+    if (options.floppy && !read_file(options.floppy, &floppy)) return 2;
+    bool is_linux = !options.bios && linux_is_kernel(guest.bytes, guest.size);
 
     Machine machine;
     static Keyboard keyboard; // "static" because they're big. They start with zeros
@@ -342,24 +302,26 @@ int main(int argc, char **argv)
     DiskFile disks[DISK_CABLES] = {0}, cd_file = {0};
     HvStart start;
     int exit_code = 2;
-    if (!machine_create(&machine, is_linux || bios_path ? BIG_MEMORY : SMALL_MEMORY, &keyboard,
-                        write_char, read_key)) {
+    size_t memory = options.memory ? (size_t)options.memory * MIB
+                  : is_linux || options.bios ? BIG_MEMORY : SMALL_MEMORY;
+    window.name = options.name;
+    if (!machine_create(&machine, memory, &keyboard, write_char, read_key)) {
         printf("Can't create the VM: %s\n", machine.hv.error);
-    } else if (bios_path ? load_bios(&machine, guest_path, &guest, screen_path != NULL)
+    } else if (options.bios ? load_bios(&machine, guest_path, &guest, options.screen != NULL)
                          : load_guest(&machine, guest_path, &guest, &initramfs, &start)) {
         int added = 0;
-        while (added < disk_count && add_disk(&machine, &disks[added], disk_paths[added])) added++;
-        if (added < disk_count) {
+        while (added < options.disk_count && add_disk(&machine, &disks[added], options.disks[added])) added++;
+        if (added < options.disk_count) {
             // add_disk said why
-        } else if (cd_path && !add_cd(&machine, &cd_file, cd_path)) {
+        } else if (options.cd && !add_cd(&machine, &cd_file, options.cd)) {
             // add_cd said why
-        } else if (floppy_path && !add_floppy(&machine, floppy_path, &floppy)) {
+        } else if (options.floppy && !add_floppy(&machine, options.floppy, &floppy)) {
             // add_floppy said why
-        } else if (screen_path && !add_screen(&machine, &window, screen_path, &screen)) {
+        } else if (options.screen && !add_screen(&machine, &window, options.screen, &screen)) {
             // add_screen said why
         } else if (keyboard_create(&keyboard, &machine, key_pressed, close_wanted)) {
-            machine.network.shared_port = (uint16_t)shared_port;
-            exit_code = run(&machine, bios_path ? NULL : &start);
+            machine.network.shared_port = (uint16_t)options.shared_port;
+            exit_code = run(&machine, options.bios ? NULL : &start);
         } else {
             printf("Can't use the keyboard\n");
         }

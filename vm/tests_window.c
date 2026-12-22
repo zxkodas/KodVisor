@@ -132,7 +132,7 @@ static void wait_for_moves(int count)
 // The guest only gets the mouse after a click, and it gets the steps between two places.
 static void test_clicks(void)
 {
-    static Window window;
+    static Window window = {.name = "My PC"};
     bool opened = window_create(&window, NULL, draw, press_nothing, move_mouse, do_nothing);
     CHECK(opened, true);
     if (!opened) return;
@@ -144,7 +144,7 @@ static void test_clicks(void)
     wait_for_moves(1);
     wchar_t title[64];
     GetWindowTextW(handle, title, ARRAYSIZE(title));
-    CHECK(wcscmp(title, L"KodVisor - Ctrl+Alt frees the mouse"), 0);
+    CHECK(wcscmp(title, L"My PC - KodVisor - Ctrl+Alt frees the mouse"), 0);
 
     fake_mouse(handle, WM_RBUTTONDOWN, 110, 95, MK_RBUTTON);
     fake_mouse(handle, WM_MOUSEMOVE, 100, 100, MK_RBUTTON);
@@ -169,7 +169,7 @@ static void test_clicks(void)
         CHECK(moves[i].buttons, expected[i].buttons);
     }
     GetWindowTextW(handle, title, ARRAYSIZE(title));
-    CHECK(wcscmp(title, L"KodVisor"), 0);
+    CHECK(wcscmp(title, L"My PC - KodVisor"), 0);
     window_destroy(&window);
 }
 

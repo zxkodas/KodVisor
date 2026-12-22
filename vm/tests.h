@@ -17,6 +17,7 @@ extern int checks, failures;
         }                                                                     \
     } while (0)
 
+void test_options(void); // in tests_options.c
 void test_devices(void); // in tests_devices.c
 void test_bios(void); // in tests_bios.c
 void test_pci(void); // in tests_pci.c

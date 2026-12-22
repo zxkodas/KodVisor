@@ -9,6 +9,7 @@ typedef struct {
     const wchar_t *icon; // from draw.h, or NULL
     const wchar_t *text;
     bool is_main;     // orange and with bigger letters. A window has only one
+    bool is_chosen;   // one of several, of which only one counts
     bool is_disabled; // it can't be used now
 } Button;
 

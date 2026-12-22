@@ -1,0 +1,29 @@
+// The command line of vm.exe: which guest to start, and which parts the PC has.
+#ifndef OPTIONS_H
+#define OPTIONS_H
+
+#include "disk.h"
+
+#include <stdbool.h>
+
+#define MEMORY_MIN 64 // in MB
+#define MEMORY_MAX 2048
+
+// Everything that isn't on the command line is NULL or 0.
+typedef struct {
+    const char *bios, *screen, *floppy, *cd;
+    const char *disks[DISK_CABLES];
+    int disk_count;
+    const char *name; // of the machine, for the title of the window
+    int memory;       // in MB
+    int shared_port;
+    const char *files[2]; // without a BIOS: the guest, and maybe the initramfs
+    int file_count;
+} Options;
+
+// The texts are parts of "argv", not copies. Returns false if the command makes no sense.
+bool options_read(int argc, char **argv, Options *options);
+
+void options_show_help(void);
+
+#endif

@@ -1,5 +1,6 @@
 #include "window.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <windows.h>
 #include <windowsx.h> // GET_X_LPARAM
@@ -12,7 +13,7 @@
 #define TIME_BETWEEN_PICTURES 33 // milliseconds. That's 30 pictures per second
 #define MESSAGE_END WM_APP       // our own message, from window_destroy
 #define TITLE L"KodVisor"
-#define TITLE_WITH_MOUSE L"KodVisor - Ctrl+Alt frees the mouse"
+#define TITLE_ROOM 200 // characters
 
 // About a key, in the "lparam" of its message.
 #define EXTENDED (1u << 24)
@@ -27,6 +28,23 @@ static void clip(Window *window)
     GetClientRect(window->handle, &inside);
     MapWindowPoints(window->handle, NULL, (POINT *)&inside, 2); // to a place on the screen
     ClipCursor(&inside);
+}
+
+// The name of the machine comes first, because the taskbar only shows the start.
+static void make_title(const Window *window, wchar_t *title)
+{
+    wchar_t name[TITLE_ROOM / 2] = L"";
+    // The name comes from the command line, in the code page of this program. See program.manifest.
+    if (window->name && !MultiByteToWideChar(CP_ACP, 0, window->name, -1, name, TITLE_ROOM / 2)) name[0] = 0;
+    swprintf(title, TITLE_ROOM, L"%ls%ls" TITLE L"%ls", name, *name ? L" - " : L"",
+             window->has_mouse ? L" - Ctrl+Alt frees the mouse" : L"");
+}
+
+static void show_title(const Window *window)
+{
+    wchar_t title[TITLE_ROOM];
+    make_title(window, title);
+    SetWindowTextW(window->handle, title);
 }
 
 // Makes the window as big as the picture, plus its border and title.
@@ -84,7 +102,7 @@ static void take_mouse(Window *window, int x, int y)
     window->last_y = y;
     window->wheel = 0;
     window->buttons = 0;
-    SetWindowTextW(window->handle, TITLE_WITH_MOUSE);
+    show_title(window);
     // Only the active window may do this. The windows of the tests never are, because nobody
     // sees them, and they must not take the user's cursor.
     if (GetForegroundWindow() == window->handle) {
@@ -102,7 +120,7 @@ static void free_mouse(Window *window)
     window->has_mouse = false;
     if (window->holds_cursor) ClipCursor(NULL);
     window->holds_cursor = false;
-    SetWindowTextW(window->handle, TITLE);
+    show_title(window);
 }
 
 // The hidden cursor can't leave the window. So when it comes near the border, it jumps back to
@@ -274,7 +292,9 @@ static void open_window(Window *window)
         .hCursor = LoadCursorA(NULL, IDC_ARROW), .hIcon = icon
     };
     RegisterClassW(&kind);
-    HWND handle = CreateWindowExW(0, WINDOW_CLASS, TITLE, STYLE, CW_USEDEFAULT, CW_USEDEFAULT,
+    wchar_t title[TITLE_ROOM];
+    make_title(window, title);
+    HWND handle = CreateWindowExW(0, WINDOW_CLASS, title, STYLE, CW_USEDEFAULT, CW_USEDEFAULT,
                                   CW_USEDEFAULT, CW_USEDEFAULT, NULL, NULL, program, NULL);
     if (!handle) return;
     if (!SetTimer(handle, TIMER, TIME_BETWEEN_PICTURES, NULL)) {
