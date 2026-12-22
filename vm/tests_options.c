@@ -7,7 +7,7 @@
 static bool read(const char *command, Options *options)
 {
     static char text[256];
-    char *argv[20] = {"vm"};
+    char *argv[32] = {"vm"};
     int argc = 1;
     snprintf(text, sizeof(text), "%s", command);
     for (char *part = strtok(text, "|"); part; part = strtok(NULL, "|")) argv[argc++] = part;
@@ -17,7 +17,7 @@ static bool read(const char *command, Options *options)
 void test_options(void)
 {
     Options options;
-    CHECK(read("--bios|b|--disk|one|--disk|two|--cd|c|--floppy|f|--screen|s|--memory|512|--name|My PC|--picture|p", &options), true);
+    CHECK(read("--bios|b|--disk|one|--disk|two|--cd|c|--floppy|f|--screen|s|--memory|512|--name|My PC|--picture|p|--setup|r", &options), true);
     CHECK(strcmp(options.bios, "b"), 0);
     CHECK(options.disk_count, 2);
     CHECK(strcmp(options.disks[1], "two"), 0);
@@ -27,6 +27,7 @@ void test_options(void)
     CHECK(options.memory, 512);
     CHECK(strcmp(options.name, "My PC"), 0);
     CHECK(strcmp(options.picture, "p"), 0);
+    CHECK(strcmp(options.setup, "r"), 0);
     CHECK(read("--share-port|8000|kernel|files", &options), true);
     CHECK(options.shared_port, 8000);
     CHECK(options.file_count, 2);
@@ -41,7 +42,7 @@ void test_options(void)
     CHECK(read("--bios|b|--memory|2048", &options), true);
     static const char *const wrong[] = {
         "", "--bios", "--bios|b|file", "a|b|c", "--what|x|file", "--cd|c|file", "--cd|none|file", "--memory|512|file",
-        "--picture|p|file", "--bios|b|--picture|p",
+        "--picture|p|file", "--bios|b|--picture|p", "--setup|r|file", "--bios|b|--setup|r",
         "--bios|b|--memory|63", "--bios|b|--memory|2049", "--bios|b|--memory|lots",
         "--bios|b|--memory|512x", "--bios|b|--disk|1|--disk|2|--disk|3", "--share-port|0|file"
     };

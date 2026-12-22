@@ -18,7 +18,7 @@
 #define MODERN_NUMBERS 0x55 // 01 01 01 01
 
 // Tells SeaBIOS what it can't find out alone. The names are SeaBIOS's.
-static bool add_settings(Machine *machine, bool uses_terminal)
+static bool add_settings(Machine *machine, bool uses_terminal, bool has_menu)
 {
     Settings *settings = &machine->settings;
 
@@ -38,13 +38,13 @@ static bool add_settings(Machine *machine, bool uses_terminal)
     }
 
     // Offer the menu that asks which disk to start. It waits 2.5 seconds for the Esc key.
-    uint8_t yes = 1;
+    uint8_t menu = has_menu;
 
     // Without a disk, wait forever instead of trying again every minute.
     uint32_t never = UINT32_MAX;
 
     return settings_add(settings, "etc/e820", map, sizeof(map))
-        && settings_add(settings, "etc/show-boot-menu", &yes, sizeof(yes))
+        && settings_add(settings, "etc/show-boot-menu", &menu, sizeof(menu))
         && settings_add(settings, "etc/boot-fail-wait", &never, sizeof(never))
         && acpi_add_tables(settings);
 }
@@ -61,7 +61,8 @@ static void copy_to_low_memory(Machine *machine)
            LOW_COPY_SIZE);
 }
 
-const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool uses_terminal)
+const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool uses_terminal,
+                      bool has_menu)
 {
     if (size < LOW_COPY_SIZE || size > MAX_SIZE || size % PAGE_SIZE != 0) {
         return "this isn't a BIOS";
@@ -70,7 +71,7 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool u
     // of 4 GiB, where the CPU starts.
     if (!hv_add_rom(&machine->hv, END_OF_4_GIB - size, bios, size)) return machine->hv.error;
     copy_to_low_memory(machine);
-    if (!add_settings(machine, uses_terminal)) return "there's no room for its settings";
+    if (!add_settings(machine, uses_terminal, has_menu)) return "there's no room for its settings";
     machine->ide_function = pci_add_chipset(&machine->pci);
     machine->power_function = pci_add_power(&machine->pci);
     machine->has_bios = true;
@@ -91,12 +92,15 @@ static bool is_for_our_card(const uint8_t *program, size_t size)
     return vendor == PCI_VGA_VENDOR && device == PCI_VGA_DEVICE;
 }
 
+// The BIOS recognizes the programs that it can start by these two bytes.
+static bool is_program(const uint8_t *program, size_t size)
+{
+    return size >= 2 && program[0] == 0x55 && program[1] == 0xAA;
+}
+
 const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t size)
 {
-    // The BIOS recognizes the programs of cards by these two bytes, too.
-    if (size < 2 || program[0] != 0x55 || program[1] != 0xAA) {
-        return "this isn't the program of a graphics card";
-    }
+    if (!is_program(program, size)) return "this isn't the program of a graphics card";
     if (!is_for_our_card(program, size)) return "this is the program of another graphics card";
     if (!hv_remove_memory(&machine->hv, VGA_ADDRESS, VGA_SIZE)
         || !hv_add_memory(&machine->hv, VGA_PIXELS_SIZE)) {
@@ -110,6 +114,16 @@ const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t siz
         return "there's no room for its settings";
     }
     machine->has_screen = true;
+    return NULL;
+}
+
+const char *bios_add_setup(Machine *machine, const uint8_t *program, size_t size)
+{
+    if (!is_program(program, size)) return "this isn't a program for the BIOS";
+    // SeaBIOS starts every file whose name begins with "genroms/", after those of the cards.
+    if (!settings_add(&machine->settings, "genroms/setup.rom", program, size)) {
+        return "there's no room for its settings";
+    }
     return NULL;
 }
 

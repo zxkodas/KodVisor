@@ -237,6 +237,10 @@ if ((Test-Path $bios) -and (Test-Path $dosZip)) {
     # Always a clean disk, because the test writes on it. The one in the pc folder is the user's.
     & "$env:SystemRoot\System32\tar.exe" -xf $dosZip -C $build FD14LITE.img
     $disk = "$build\FD14LITE.img"
+    Test-Guest 'a file that is not a start screen' @('--setup', "$build\crash.bin", '--screen', $vgabios, '--bios', $bios) `
+        "Can't use $build\crash.bin: this isn't a program for the BIOS" 2
+    $setupDisk = "$build\tests-setup.img"
+    Copy-Item $disk $setupDisk # a clean one, because the next test writes on the other
     # More than 504 MB, because bigger disks need other numbers for their cylinders and heads.
     $empty = "$build\tests-empty.img"
     if (Test-Path $empty) { Remove-Item $empty }
@@ -244,10 +248,12 @@ if ((Test-Path $bios) -and (Test-Path $dosZip)) {
     Test-Guest 'a disk is never replaced' @('--new-disk', $empty, 1) "Can't make ${empty}: that file already exists" 2
     Invoke-TestProgram 'vm-tests-dos' "$build\vm.exe" $bios $vgabios $disk $empty
     Remove-Item $empty
-    # This one also starts FreeDOS. It runs at the same time as KolibriOS below, which saves time.
-    # With visible windows that isn't possible, because each test would find the other's windows.
+    # These two also start FreeDOS. They run at the same time as KolibriOS below, which saves time.
+    # With visible windows that isn't possible, because each test would find the others' windows.
     $launcherTest = Start-TestProgram 'launcher-tests-window' "$build\KodVisor.exe" $vgabios "$build\tests-launcher" $disk
     if ($env:VM_TESTS_VISIBLE) { $launcherTest.WaitForExit() }
+    $setupTest = Start-TestProgram 'vm-tests-setup' "$build\vm.exe" $bios $vgabios "$build\setup.rom" $setupDisk
+    if ($env:VM_TESTS_VISIBLE) { $setupTest.WaitForExit() }
 } else {
     Write-Result 'FreeDOS' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
 }
@@ -260,7 +266,8 @@ if ((Test-Path $bios) -and (Test-Path $floppy)) {
 }
 if ($launcherTest) {
     Complete-TestProgram $launcherTest
-    Remove-Item $disk
+    Complete-TestProgram $setupTest
+    Remove-Item $disk, $setupDisk
 }
 
 foreach ($one in $running) {

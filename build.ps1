@@ -21,7 +21,13 @@ if (-not $env:VSCMD_VER) {
 # /MP: compiles several files at once, one on each CPU thread.
 $strict = '/nologo', '/MP', '/std:c11', '/W4', '/WX', '/utf-8', '/D_CRT_SECURE_NO_WARNINGS'
 
-function Invoke-Compile($name, $sources, $options, $assembly, $linkOptions) {
+# "-For32Bit" uses the compiler and the assembler for 32-bit programs.
+function Invoke-Compile($name, $sources, $options, $assembly, $linkOptions, [switch]$For32Bit) {
+    $compiler, $assembler = 'cl.exe', 'ml64.exe'
+    if ($For32Bit) {
+        $folder = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x86'
+        $compiler, $assembler = "$folder\cl.exe", "$folder\ml.exe"
+    }
     $objDir = Join-Path $build "obj-$name"
     New-Item -ItemType Directory -Force $objDir | Out-Null
     $files = @($sources | ForEach-Object { Join-Path $root $_ })
@@ -29,7 +35,7 @@ function Invoke-Compile($name, $sources, $options, $assembly, $linkOptions) {
     $failed = $false
     if ($assembly) { # the C compiler can't read assembly, so another tool goes first
         $asmObj = Join-Path $objDir 'assembly.obj'
-        $out += & ml64.exe /nologo /c /W3 /WX "/Fo$asmObj" (Join-Path $root $assembly)
+        $out += & $assembler /nologo /c /W3 /WX "/Fo$asmObj" (Join-Path $root $assembly)
         $failed = $LASTEXITCODE -ne 0
         $files += $asmObj
     }
@@ -41,7 +47,7 @@ function Invoke-Compile($name, $sources, $options, $assembly, $linkOptions) {
     }
     if (-not $failed) {
         if ($linkOptions) { $linkOptions = @('/link') + $linkOptions }
-        $out += & cl.exe $strict $options "/Fo$objDir\" "/Fd$objDir\" "/Fe$build\$name.exe" $files $linkOptions
+        $out += & $compiler $strict $options "/Fo$objDir\" "/Fd$objDir\" "/Fe$build\$name.exe" $files $linkOptions
         $failed = $LASTEXITCODE -ne 0
     }
     Add-Content $log "== $name", $out -Encoding utf8
@@ -61,7 +67,7 @@ Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsani
 # hypervisor and a window. Some tests are separate programs, which come below.
 $all = @(Get-ChildItem (Join-Path $root "vm\*.c") | ForEach-Object { "vm\$($_.Name)" })
 $whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_cpu', 'hypervisor_emulator', 'window', 'window_input', 'window_frame', 'window_size', 'window_tools', 'alarm', 'keyboard'
-$separate = 'tests_console', 'tests_window', 'tests_toolbar', 'tests_size', 'tests_screen', 'tests_dos', 'tests_kolibri', 'tests_reactos', 'tests_xp'
+$separate = 'tests_console', 'tests_window', 'tests_toolbar', 'tests_size', 'tests_screen', 'tests_dos', 'tests_kolibri', 'tests_reactos', 'tests_xp', 'tests_setup'
 $notInTests = @($whole + $separate | ForEach-Object { "vm\$_.c" })
 $ui = 'ui\draw.c', 'ui\button.c', 'ui\picture.c'
 Invoke-Compile 'vm' (@($all -notlike 'vm\tests*') + $ui + 'vm\vm.rc') @('/O2')
@@ -72,6 +78,7 @@ Invoke-Compile 'vm-tests-console' @('vm\tests_console.c') @('/Od', '/Zi')
 # And this one gets a desktop of its own.
 Invoke-Compile 'vm-tests-window' (@('vm\tests_window.c', 'vm\tests_toolbar.c', 'vm\tests_size.c', 'vm\tests_screen.c', 'vm\window.c', 'vm\window_input.c', 'vm\window_frame.c', 'vm\window_size.c', 'vm\window_tools.c') + $ui) @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-dos' @('vm\tests_dos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-setup' @('vm\tests_setup.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-kolibri' @('vm\tests_kolibri.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-reactos' @('vm\tests_reactos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-xp' @('vm\tests_xp.c', 'vm\tests_screen.c') @('/Od', '/Zi')
@@ -89,6 +96,14 @@ Invoke-Compile 'kodasos' @('kodasos\kernel.c', 'kodasos\terminal.c', 'kodasos\ti
     '/IGNORE:4281') # a warning that such a low address is unusual for Windows
 & (Join-Path $root 'tools\exe2bin.ps1') (Join-Path $build 'kodasos.exe') (Join-Path $build 'kodasos.bin')
 Write-Host 'ok      kodasos.bin'
+
+# The start screen of the guest's BIOS. It has 32 bits, and also runs without Windows. /arch:IA32
+# leaves out the SSE registers, which nobody has turned on there.
+Invoke-Compile 'setup' @('setup\main.c', 'setup\screen.c') @('/O2', '/GS-', '/Zl', '/arch:IA32') 'setup\entry.asm' @(
+    '/WX', '/NODEFAULTLIB', '/SUBSYSTEM:NATIVE', '/ENTRY:setup_start', '/FIXED', '/DYNAMICBASE:NO', '/BASE:0x20000',
+    '/SAFESEH:NO', '/IGNORE:4281') -For32Bit
+& (Join-Path $root 'tools\exe2bin.ps1') (Join-Path $build 'setup.exe') (Join-Path $build 'setup.rom') -Rom
+Write-Host 'ok      setup.rom'
 
 & (Join-Path $root 'tools\hex2obj.ps1') (Join-Path $root 'lc3\programs\hello.hex') (Join-Path $build 'hello.obj')
 Write-Host 'ok      hello.obj'

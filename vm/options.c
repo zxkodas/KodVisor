@@ -20,7 +20,7 @@ static bool read_option(const char *option, const char *value, Options *options)
         const char **place;
     } texts[] = {
         {"--bios", &options->bios}, {"--screen", &options->screen}, {"--floppy", &options->floppy},
-        {"--name", &options->name}, {"--picture", &options->picture}
+        {"--name", &options->name}, {"--picture", &options->picture}, {"--setup", &options->setup}
     };
     for (size_t i = 0; i < sizeof(texts) / sizeof(*texts); i++) {
         if (strcmp(option, texts[i].option) != 0) continue;
@@ -50,7 +50,7 @@ bool options_read(int argc, char **argv, Options *options)
         if (!read_option(argv[next], argv[next + 1], options)) return false;
     }
     options->file_count = argc - next;
-    if (options->picture && !options->screen) return false;
+    if ((options->picture || options->setup) && !options->screen) return false;
     if (options->bios) return options->file_count == 0;
     if (options->file_count != 1 && options->file_count != 2) return false;
     for (int i = 0; i < options->file_count; i++) {
@@ -59,7 +59,7 @@ bool options_read(int argc, char **argv, Options *options)
     }
     // Only a PC with a BIOS can use these. The memory too: boot.c prepares it for at most 1 GiB.
     return !options->screen && !options->floppy && !options->has_cd_drive && !options->disk_count
-        && !options->memory && !options->name && !options->picture;
+        && !options->memory && !options->name && !options->picture && !options->setup;
 }
 
 void options_show_help(void)
@@ -71,6 +71,8 @@ void options_show_help(void)
            "--bios bios.bin    starts like a real PC, with this BIOS\n"
            "--screen vga.bin   adds a screen, in a window, with this program for its graphics\n"
            "                   card. It needs --bios\n"
+           "--setup setup.rom  shows KodVisor's start screen, instead of the BIOS's own menu. It\n"
+           "                   needs --screen\n"
            "--disk disk.img    adds a hard disk, which is this file. The guest changes it. It\n"
            "                   needs --bios. Use it twice for two disks. The first one starts\n"
            "--cd disc.iso      adds a CD drive with this disc, which the guest can't change. It\n"

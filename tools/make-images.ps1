@@ -83,6 +83,35 @@ function New-Picture($width, $height, $draw) {
 
 [IO.File]::WriteAllBytes("$images\icon.png", (New-Picture 512 512 { param($g) Draw-Icon $g $drawing32 16 }))
 
+# The start screen of the guest's BIOS draws the same rectangles itself, so it gets them as C.
+$pieces = foreach ($line in $drawing32.Trim() -split "`r?`n") {
+    $color, $numbers = $line -split ' '
+    "    {$($numbers -join ', '), 0x$($colors[$color].TrimStart('#'))},"
+}
+$header = @"
+// Made by tools/make-images.ps1. Change the drawing there.
+#ifndef LOGO_H
+#define LOGO_H
+
+// Where the logo is on the start screen, and how big each square of the drawing is.
+#define LOGO_SCALE 6
+#define LOGO_LEFT 264
+#define LOGO_TOP 52
+
+typedef struct {
+    int left, top, width, height, color;
+} LogoPiece;
+
+// Later rectangles cover earlier ones.
+static const LogoPiece logo[] = {
+$($pieces -join "`n")
+};
+
+#endif
+
+"@
+[IO.File]::WriteAllText("$root\setup\logo.h", $header.Replace("`r`n", "`n"))
+
 # An .ico file has the same picture in several sizes: a header of 6 bytes, then 16 bytes about
 # each picture, and then the pictures.
 $sizes = 16, 32, 48, 64, 256
@@ -137,4 +166,4 @@ function Draw-Text($graphics, $text, $color, $scale, $left, $top) {
     Draw-Text $g 'C:\>' 'gray' 2 404 350
     $g.FillRectangle($brushes.yellow, 404 + 4 * 18, 376, 16, 6) # the cursor
 }))
-Write-Host 'ok      icon.png, banner.png, vm.ico'
+Write-Host 'ok      icon.png, banner.png, vm.ico, logo.h'

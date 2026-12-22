@@ -189,9 +189,10 @@ static bool load_guest(Machine *machine, const char *path, const File *guest,
 }
 
 static bool load_bios(Machine *machine, const char *path, const File *bios,
-                      bool has_screen)
+                      const Options *options)
 {
-    const char *problem = bios_load(machine, bios->bytes, bios->size, !has_screen);
+    const char *problem = bios_load(machine, bios->bytes, bios->size, !options->screen,
+                                    !options->setup);
     if (problem) printf("Can't start %s: %s\n", path, problem);
     return !problem;
 }
@@ -233,9 +234,11 @@ static bool add_cd(Machine *machine, const char *path)
     return !problem;
 }
 
-static bool add_floppy(Machine *machine, const char *path, const File *floppy)
+// "add" is the function of bios.h for this kind of file.
+static bool add_file(Machine *machine, const char *path, const File *file,
+                     const char *(*add)(Machine *machine, const uint8_t *bytes, size_t size))
 {
-    const char *problem = bios_add_floppy(machine, floppy->bytes, floppy->size);
+    const char *problem = add(machine, file->bytes, file->size);
     if (problem) printf("Can't use %s: %s\n", path, problem);
     return !problem;
 }
@@ -345,11 +348,12 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
 
     const char *guest_path = options.bios ? options.bios : options.files[0];
-    File guest = {0}, initramfs = {0}, screen = {0}, floppy = {0};
+    File guest = {0}, initramfs = {0}, screen = {0}, floppy = {0}, setup = {0};
     if (!read_file(guest_path, &guest)) return 2;
     if (options.files[1] && !read_file(options.files[1], &initramfs)) return 2;
     if (options.screen && !read_file(options.screen, &screen)) return 2;
     if (options.floppy && !read_file(options.floppy, &floppy)) return 2;
+    if (options.setup && !read_file(options.setup, &setup)) return 2;
     bool is_linux = !options.bios && linux_is_kernel(guest.bytes, guest.size);
 
     Machine machine;
@@ -365,7 +369,7 @@ int main(int argc, char **argv)
     window.cd_file = options.cd;
     if (!machine_create(&machine, memory, &keyboard, write_char, read_key)) {
         printf("Can't create the VM: %s\n", machine.hv.error);
-    } else if (options.bios ? load_bios(&machine, guest_path, &guest, options.screen != NULL)
+    } else if (options.bios ? load_bios(&machine, guest_path, &guest, &options)
                          : load_guest(&machine, guest_path, &guest, &initramfs, &start)) {
         int added = 0;
         while (added < options.disk_count && add_disk(&machine, &disks[added], options.disks[added])) added++;
@@ -373,8 +377,9 @@ int main(int argc, char **argv)
             // add_disk said why
         } else if (options.has_cd_drive && !add_cd(&machine, options.cd)) {
             // add_cd said why
-        } else if (options.floppy && !add_floppy(&machine, options.floppy, &floppy)) {
-            // add_floppy said why
+        } else if ((options.floppy && !add_file(&machine, options.floppy, &floppy, bios_add_floppy))
+                   || (options.setup && !add_file(&machine, options.setup, &setup, bios_add_setup))) {
+            // add_file said why
         } else if (options.screen && !add_screen(&machine, &window, options.screen, &screen)) {
             // add_screen said why
         } else if (keyboard_create(&keyboard, &machine, key_pressed, pause_key, close_wanted)) {
@@ -394,5 +399,6 @@ int main(int argc, char **argv)
     free(initramfs.bytes);
     free(screen.bytes);
     free(floppy.bytes);
+    free(setup.bytes);
     return exit_code;
 }
