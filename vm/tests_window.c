@@ -10,6 +10,7 @@
 #define GRAY 0xAAAAAA
 
 void test_toolbar(void); // in tests_toolbar.c
+void test_sizes(void);   // in tests_size.c
 
 // --- Our window, without a VM ---
 
@@ -242,6 +243,7 @@ int main(int argc, char **argv)
     test_clicks();
     test_big_window();
     test_toolbar();
+    test_sizes();
     char options[1024];
     snprintf(options, sizeof(options), "--screen \"%s\" --bios \"%s\"", argv[3], argv[2]);
     PROCESS_INFORMATION process;

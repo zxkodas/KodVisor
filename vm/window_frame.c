@@ -13,9 +13,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
 
-#define MAX_SIZE 10000 // more than any picture
 // In pixels of a normal screen.
-#define SMALLEST_WIDTH 440 // room for the question
 #define MARGIN 12
 #define GAP 6
 #define ICON_WIDTH 44 // of a button without a word
@@ -30,6 +28,7 @@ static const struct {
     [TOOL_RESTART] = {ICON_RESTART, L"Restart"},
     [TOOL_KEYS] = {ICON_KEYBOARD, L"Ctrl+Alt+Del"},
     [TOOL_SCREENSHOT] = {ICON_CAMERA, L"Screenshot"},
+    [TOOL_FULL] = {ICON_FULL, L"Full screen"},
     [TOOL_OFF] = {ICON_POWER, L"Turn off"},
     [TOOL_CANCEL] = {NULL, L"Cancel"},
     [TOOL_YES] = {NULL, L"Turn off"},
@@ -38,12 +37,6 @@ static const struct {
 static int scale(const Window *window, int size)
 {
     return draw_scale(&window->bars, size);
-}
-
-SIZE frame_size(const Window *window)
-{
-    return (SIZE){max(window->picture.width, scale(window, SMALLEST_WIDTH)),
-                  window->picture.height + scale(window, TOOLBAR_HEIGHT) + scale(window, STATUS_HEIGHT)};
 }
 
 // --- Where things are ---
@@ -73,6 +66,7 @@ static int place_tool(Window *window, int tool, int x)
 static void place_tools(Window *window)
 {
     memset(window->tools, 0, sizeof(window->tools));
+    if (!size_shows_toolbar(window)) return;
     int margin = scale(window, MARGIN), gap = scale(window, GAP);
     int right = window->bars.width - margin;
     if (window->asks) {
@@ -88,18 +82,6 @@ static void place_tools(Window *window)
     window->has_words = needed <= window->bars.width;
     for (int i = 0, x = margin; i < TOOL_OFF; i++) x += place_tool(window, i, x) + gap;
     place_tool(window, TOOL_OFF, right - tool_width(window, TOOL_OFF));
-}
-
-void frame_place(Window *window)
-{
-    RECT inside;
-    GetClientRect(window->frame, &inside);
-    int toolbar = scale(window, TOOLBAR_HEIGHT);
-    if (!inside.right || !draw_resize(&window->bars, inside.right, toolbar + scale(window, STATUS_HEIGHT))) return;
-    // A narrow picture is in the middle.
-    MoveWindow(window->handle, (inside.right - window->picture.width) / 2, toolbar,
-               window->picture.width, window->picture.height, TRUE);
-    frame_redraw(window);
 }
 
 void frame_redraw(Window *window)
@@ -189,20 +171,23 @@ static void paint(Window *window)
         GetClientRect(window->frame, &inside);
         int toolbar = scale(window, TOOLBAR_HEIGHT), status = window->bars.height - toolbar;
         draw_bars(window);
-        BitBlt(screen, 0, 0, inside.right, toolbar, window->bars.dc, 0, 0, SRCCOPY);
-        BitBlt(screen, 0, inside.bottom - status, inside.right, status, window->bars.dc, 0, toolbar, SRCCOPY);
-        // Beside a narrow picture it's black. Windows leaves out the picture itself: WS_CLIPCHILDREN.
-        PatBlt(screen, 0, toolbar, inside.right, inside.bottom - status - toolbar, BLACKNESS);
+        int top = size_shows_toolbar(window) ? toolbar : 0;
+        int bottom = inside.bottom - (size_shows_status(window) ? status : 0);
+        BitBlt(screen, 0, 0, inside.right, top, window->bars.dc, 0, 0, SRCCOPY);
+        BitBlt(screen, 0, bottom, inside.right, inside.bottom - bottom, window->bars.dc, 0, toolbar, SRCCOPY);
+        // Around the picture it's black. Windows leaves out the picture itself: WS_CLIPCHILDREN.
+        PatBlt(screen, 0, top, inside.right, bottom - top, BLACKNESS);
     }
     EndPaint(window->frame, &paint);
 }
 
 // --- What the buttons do ---
 
-static void show_notice(Window *window, const wchar_t *text)
+void frame_notice(Window *window, const wchar_t *text)
 {
     wcsncpy_s(window->notice, ARRAYSIZE(window->notice), text, _TRUNCATE);
     window->notice_end = GetTickCount64() + NOTICE_TIME;
+    if (window->is_full) size_place(window); // the status bar appears
 }
 
 // Finds a name for a new file in the folder. Two screenshots in the same second get other names.
@@ -232,9 +217,9 @@ static void take_screenshot(Window *window)
     if (folder && find_free_name(folder, path, ARRAYSIZE(path), &name)
         && picture_save(path, picture->pixels, picture->width, picture->height, 0, 0)) {
         _snwprintf_s(text, ARRAYSIZE(text), _TRUNCATE, L"Saved in Pictures: %ls", name);
-        show_notice(window, text);
+        frame_notice(window, text);
     } else {
-        show_notice(window, L"Can't save in Pictures");
+        frame_notice(window, L"Can't save in Pictures");
     }
     CoTaskMemFree(pictures);
 }
@@ -253,7 +238,8 @@ void frame_close_question(Window *window)
     window->asks = false;
     window->hot = window->focus = TOOL_NONE;
     SetFocus(window->handle);
-    frame_redraw(window);
+    size_show_bars(window, false);
+    size_place(window); // in full screen, the bars go away
 }
 
 static void use_tool(Window *window, int tool)
@@ -262,6 +248,7 @@ static void use_tool(Window *window, int tool)
     case TOOL_RESTART: window->actions.restart(window->context); break;
     case TOOL_KEYS: input_press_ctrl_alt_del(window); break;
     case TOOL_SCREENSHOT: take_screenshot(window); break;
+    case TOOL_FULL: size_toggle_full(window); break;
     case TOOL_OFF: ask(window); break;
     case TOOL_CANCEL: frame_close_question(window); break;
     case TOOL_YES:
@@ -287,6 +274,7 @@ static void use_key(Window *window, WPARAM key, bool is_repeated)
 static void use_mouse(Window *window, UINT message, int x, int y)
 {
     int old_hot = window->hot, old_down = window->down;
+    size_show_bars(window, y <= 0 || (window->shows_bars && y < scale(window, TOOLBAR_HEIGHT)));
     window->hot = tool_at(window, x, y);
     if (message == WM_LBUTTONDOWN) {
         window->down = window->hot;
@@ -328,6 +316,7 @@ static void update_status(Window *window)
     if (*window->notice && GetTickCount64() >= window->notice_end) {
         window->notice[0] = 0;
         has_changed = true;
+        if (window->is_full) size_place(window);
     }
     if (has_changed) frame_redraw(window);
 }
@@ -348,7 +337,7 @@ LRESULT CALLBACK frame_handle_message(HWND handle, UINT message, WPARAM wparam, 
     case WM_ERASEBKGND: // we paint everything, so an empty background would only flicker
         return 1;
     case WM_SIZE:
-        if (wparam != SIZE_MINIMIZED) frame_place(window);
+        size_changed(window, wparam);
         return 0;
     case WM_SETFOCUS: // the user comes to this window. The keys are for the guest
         if (!window->asks) SetFocus(window->handle);
@@ -361,15 +350,14 @@ LRESULT CALLBACK frame_handle_message(HWND handle, UINT message, WPARAM wparam, 
         return 0;
     case WM_MOUSELEAVE:
         window->hot = TOOL_NONE;
+        size_show_bars(window, false);
         frame_redraw(window);
         return 0;
     case WM_CAPTURECHANGED: // another window took the mouse
         window->down = TOOL_NONE;
         return 0;
     case WM_GETMINMAXINFO: // Windows asks how big the window may get
-        // Normally not bigger than the screen, and then a big picture would be cut. Now a part of
-        // it is outside the screen, and the user can move the window to see it.
-        ((MINMAXINFO *)lparam)->ptMaxTrackSize = (POINT){MAX_SIZE, MAX_SIZE};
+        size_limit(window, (MINMAXINFO *)lparam);
         return 0;
     case WM_CLOSE: // the user wants to close it. The VM ends first, and then calls us
         window->actions.close(window->context);

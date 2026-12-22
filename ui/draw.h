@@ -34,6 +34,7 @@ typedef enum {
 #define ICON_RESTART L"\xE72C"
 #define ICON_KEYBOARD L"\xE765"
 #define ICON_CAMERA L"\xE722"
+#define ICON_FULL L"\xE740"
 #define ICON_POWER L"\xE7E8"
 
 typedef struct {

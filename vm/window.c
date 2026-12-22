@@ -20,35 +20,13 @@ static void make_title(const Window *window, wchar_t *title)
     swprintf(title, TITLE_ROOM, L"%ls%ls" TITLE, name, *name ? L" - " : L"");
 }
 
-// Makes the window as big as the picture, plus our bars, its border and its title.
-static void fit(Window *window)
-{
-    SIZE inside = frame_size(window);
-    RECT size = {0, 0, inside.cx, inside.cy};
-    AdjustWindowRect(&size, FRAME_STYLE, FALSE);
-    int width = size.right - size.left, height = size.bottom - size.top;
-
-    // It stays where it is. But if it would now end outside the screen, or behind the taskbar,
-    // it moves. "free" is the part of the screen without the taskbar.
-    RECT place;
-    GetWindowRect(window->frame, &place);
-    MONITORINFO screen = {.cbSize = sizeof(screen)};
-    GetMonitorInfoW(MonitorFromWindow(window->frame, MONITOR_DEFAULTTONEAREST), &screen);
-    RECT free = screen.rcWork;
-    int left = min(place.left, free.right - width), top = min(place.top, free.bottom - height);
-    SetWindowPos(window->frame, NULL, max(left, free.left), max(top, free.top), width, height,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
-    frame_place(window);
-    if (window->holds_cursor) input_clip(window);
-}
-
 // If the picture is different, Windows will ask us to paint it.
 void window_update(Window *window)
 {
     if (IsIconic(window->frame)) return; // minimized: nobody sees it
     int width = window->picture.width, height = window->picture.height;
     if (!window->actions.draw(window->context, &window->picture)) return;
-    if (width != window->picture.width || height != window->picture.height) fit(window);
+    if (width != window->picture.width || height != window->picture.height) size_picture_changed(window);
     InvalidateRect(window->handle, NULL, FALSE);
 }
 
@@ -62,8 +40,15 @@ static void paint(Window *window)
         .biWidth = picture->width,
         .biHeight = -picture->height // negative: the first row is at the top
     }};
-    SetDIBitsToDevice(screen, 0, 0, picture->width, picture->height, 0, 0, 0, picture->height,
-                      picture->pixels, &format, DIB_RGB_COLORS);
+    RECT size;
+    GetClientRect(window->handle, &size);
+    // In a size like 2 or 3 times the picture, each pixel becomes a sharp square. In others, some
+    // squares would be bigger than their neighbors, so there Windows mixes the colors.
+    bool is_whole = picture->width && size.right % picture->width == 0 && size.bottom % picture->height == 0;
+    SetStretchBltMode(screen, is_whole ? COLORONCOLOR : HALFTONE);
+    SetBrushOrgEx(screen, 0, 0, NULL); // Windows wants this after HALFTONE
+    StretchDIBits(screen, 0, 0, size.right, size.bottom, 0, 0, picture->width, picture->height,
+                  picture->pixels, &format, DIB_RGB_COLORS, SRCCOPY);
     EndPaint(window->handle, &paint);
 }
 
@@ -114,6 +99,7 @@ static bool make_windows(Window *window)
         .hCursor = LoadCursorA(NULL, IDC_ARROW), .hIcon = icon
     };
     const WNDCLASSW screen = {
+        .style = CS_HREDRAW | CS_VREDRAW, // another size: paint everything again
         .lpfnWndProc = handle_message, .hInstance = program, .lpszClassName = WINDOW_CLASS,
         .hCursor = LoadCursorA(NULL, IDC_ARROW)
     };

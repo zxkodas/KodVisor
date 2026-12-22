@@ -34,7 +34,7 @@ typedef struct {
 } WindowActions;
 
 // The buttons of the toolbar. The last two are only there while it asks whether to turn the PC off.
-enum { TOOL_NONE = -1, TOOL_RESTART, TOOL_KEYS, TOOL_SCREENSHOT, TOOL_OFF, TOOL_CANCEL, TOOL_YES, TOOL_COUNT };
+enum { TOOL_NONE = -1, TOOL_RESTART, TOOL_KEYS, TOOL_SCREENSHOT, TOOL_FULL, TOOL_OFF, TOOL_CANCEL, TOOL_YES, TOOL_COUNT };
 
 typedef struct {
     // Set these two before window_create, if you need them.
@@ -45,6 +45,8 @@ typedef struct {
     WindowActions actions;
     bool held[2][128]; // the keys that are down now: normal ones, and those with KEY_EXTENDED
     VgaPicture picture; // what the window shows
+    // The same for Ctrl and Alt, also if the guest had no room for them. So Ctrl+Alt always works.
+    bool has_control, has_alt;
     // The mouse belongs to the guest after a click in the window, until Ctrl+Alt.
     bool has_mouse;
     bool holds_cursor; // and Windows lets us hide the cursor and keep it in the window
@@ -65,6 +67,13 @@ typedef struct {
     } disk, cd;
     wchar_t notice[100]; // a message in the status bar, until this time
     uint64_t notice_end;
+
+    // The size. See window_size.c.
+    bool has_own_size; // the user chose it, so it doesn't follow the guest's screen
+    bool is_full;      // full screen
+    bool was_large;    // maximized or full screen, until it gets its normal size back
+    bool shows_bars;   // in full screen, because the mouse is there
+    WINDOWPLACEMENT old_place; // before full screen
 
     // These belong to Windows.
     HWND frame;  // the whole window

@@ -6,6 +6,7 @@
 
 // About a key, in the "lparam" of its message.
 #define EXTENDED (1u << 24)
+#define REPEATED (1u << 30) // it was down before
 #define RELEASED (1u << 31)
 #define CONTROL_KEY 0x1D // scan codes, on the left and on the right
 #define ALT_KEY 0x38
@@ -30,6 +31,7 @@ static void take_mouse(Window *window, int x, int y)
     window->last_y = y;
     window->wheel = 0;
     window->buttons = 0;
+    size_show_bars(window, false);
     frame_close_question(window); // the user goes back to the guest
     frame_redraw(window);
     // Only the active window may do this. The windows of the tests never are, because nobody
@@ -72,6 +74,9 @@ void input_use_mouse(Window *window, UINT message, WPARAM wparam, LPARAM lparam)
     int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam); // where the cursor is, in the window
     if (!window->has_mouse) {
         if (message == WM_LBUTTONDOWN) take_mouse(window, x, y); // the guest doesn't see this click
+        POINT place = {x, y};
+        MapWindowPoints(window->handle, window->frame, &place, 1);
+        if (message == WM_MOUSEMOVE && place.y <= 0) size_show_bars(window, true); // the top of the screen
         return;
     }
     int steps = 0;
@@ -131,15 +136,21 @@ void input_use_key(Window *window, WPARAM key, LPARAM details)
     if (key == VK_NUMLOCK || key == VK_SHIFT) is_extended = false; // Windows sometimes says yes
     if (number == 0) return; // not from a keyboard
     if (is_down) {
-        if (!is_from_alt_gr(window, key, details)) press(window, is_extended, number, true);
-        // The guest gets Ctrl+Alt too. Few guests do anything with only those two keys.
-        bool (*held)[128] = window->held;
-        bool control = held[0][CONTROL_KEY] || held[1][CONTROL_KEY];
-        if (control && (held[0][ALT_KEY] || held[1][ALT_KEY])) {
-            input_free_mouse(window);
+        if (is_from_alt_gr(window, key, details)) return;
+        if (number == CONTROL_KEY) window->has_control = true;
+        if (number == ALT_KEY) window->has_alt = true;
+        bool is_ours = window->has_control && window->has_alt;
+        if (is_ours && key == 'F') { // the guest doesn't see this one
+            if (!(details & REPEATED)) size_toggle_full(window);
+            return;
         }
+        // The guest gets Ctrl+Alt too. Few guests do anything with only those two keys.
+        press(window, is_extended, number, true);
+        if (is_ours) input_free_mouse(window);
         return;
     }
+    if (number == CONTROL_KEY) window->has_control = false;
+    if (number == ALT_KEY) window->has_alt = false;
     // Windows only tells us when Print Screen comes up.
     if (key == VK_SNAPSHOT && !window->held[is_extended][number]) {
         press(window, is_extended, number, true);
@@ -152,6 +163,7 @@ void input_use_key(Window *window, WPARAM key, LPARAM details)
 // without this, the guest would think that Alt is still down.
 void input_release_keys(Window *window)
 {
+    window->has_control = window->has_alt = false;
     for (int i = 0; i < 2 * 128; i++) {
         if (window->held[i / 128][i % 128]) press(window, i / 128, i % 128, false);
     }
