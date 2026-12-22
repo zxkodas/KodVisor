@@ -1,0 +1,266 @@
+// Tests the launcher without its window: the file of a machine, the command for vm.exe, and how
+// a VM that fails is explained.
+#include "../vm/tests.h"
+#include "machines.h"
+#include "start.h"
+
+#include <shellapi.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#pragma comment(lib, "shell32.lib")
+
+#define CHECK_TEXT(actual, expected) check_text(__LINE__, actual, expected)
+
+int checks, failures;
+static wchar_t home[PATH_ROOM]; // a new folder for these tests
+static SavedMachine list[MACHINES_MAX];
+
+static void check_text(int line, const wchar_t *actual, const wchar_t *expected)
+{
+    checks++;
+    if (wcscmp(actual, expected) == 0) return;
+    failures++;
+    printf("FAILED  %s:%d  it is \"%ls\", expected \"%ls\"\n", __FILE__, line, actual, expected);
+}
+
+// Makes a folder for a machine. Its path goes to "folder".
+static void make_folder(const wchar_t *name, wchar_t *folder)
+{
+    swprintf(folder, PATH_ROOM, L"%ls\\%ls", home, name);
+    CHECK(CreateDirectoryW(folder, NULL), true);
+}
+
+static void write_file(const wchar_t *folder, const wchar_t *name, const char *text, size_t size)
+{
+    wchar_t path[PATH_ROOM];
+    swprintf(path, PATH_ROOM, L"%ls\\%ls", folder, name);
+    FILE *file = _wfopen(path, L"wb");
+    CHECK(file != NULL, true);
+    if (!file) return;
+    fwrite(text, 1, size, file);
+    fclose(file);
+}
+
+static void write_ini(const wchar_t *folder, const char *text)
+{
+    write_file(folder, MACHINE_FILE, text, strlen(text));
+}
+
+static void delete_folder(const wchar_t *folder)
+{
+    wchar_t path[PATH_ROOM + 1] = {0}; // this function wants two 0 at the end
+    wcscpy(path, folder);
+    SHFILEOPSTRUCTW delete = {.wFunc = FO_DELETE, .pFrom = path, .fFlags = FOF_NO_UI};
+    SHFileOperationW(&delete);
+}
+
+static void test_reading(void)
+{
+    wchar_t folder[PATH_ROOM];
+    SavedMachine machine;
+    make_folder(L"reading", folder);
+    CHECK(machine_read(folder, &machine), false); // no file yet
+
+    // The mark of Notepad, line ends of Windows and Linux, a note, an unknown key, an "=" in the
+    // name, and no line end after the last line.
+    write_ini(folder, "\xEF\xBB\xBFname =  Caf\xC3\xA9 = 1 \r\n; a note\nnew key = 5\n\n"
+                      "disk=a b.img\r\n\tdisk2\t=\tD:\\two.img\ncd = \nfloppy = f.img");
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem == NULL, true);
+    CHECK_TEXT(machine.folder, folder);
+    CHECK_TEXT(machine.name, L"Caf\xE9 = 1");
+    CHECK_TEXT(machine.disks[0], L"a b.img");
+    CHECK_TEXT(machine.disks[1], L"D:\\two.img");
+    CHECK_TEXT(machine.cd, L"");
+    CHECK_TEXT(machine.floppy, L"f.img");
+
+    write_ini(folder, ""); // then it has the name of its folder
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem == NULL, true);
+    CHECK_TEXT(machine.name, L"reading");
+
+    write_ini(folder, "name = Caf\xE9"); // not UTF-8
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem != NULL, true);
+
+    static char big[20000];
+    memset(big, 'x', sizeof(big));
+    memcpy(big, "disk = ", 7);
+    write_file(folder, MACHINE_FILE, big, PATH_ROOM + 7); // 1 character too many
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem != NULL, true);
+    write_file(folder, MACHINE_FILE, big, PATH_ROOM + 6); // just fits
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem == NULL, true);
+    CHECK(wcslen(machine.disks[0]), PATH_ROOM - 1);
+    write_file(folder, MACHINE_FILE, big, sizeof(big));
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem != NULL, true);
+}
+
+static void test_writing(void)
+{
+    static const wchar_t *const names[] = {L"FreeDOS", L"a = b; #c", L"\"quoted\" 100% %PATH%",
+                                           L"\x4E2D\x6587 \xF1", L"\xD83D\xDE00"};
+    SavedMachine machine = {0}, read;
+    make_folder(L"writing", machine.folder);
+    wcscpy(machine.disks[1], L"C:\\some folder\\second.img");
+    wcscpy(machine.cd, L"..\\disc.iso");
+    for (int i = 0; i < ARRAYSIZE(names); i++) {
+        memset(machine.name, 0, sizeof(machine.name)); // memcmp also sees what is after the text
+        wcscpy(machine.name, names[i]);
+        CHECK(machine_write(&machine), true);
+        CHECK(machine_read(machine.folder, &read), true);
+        CHECK(memcmp(&read, &machine, sizeof(read)), 0);
+    }
+    // This would add a line of its own to the file. The old one has to stay.
+    wcscpy(machine.name, L"x\ndisk = evil.img");
+    CHECK(machine_write(&machine), false);
+    CHECK(machine_read(machine.folder, &read), true);
+    CHECK_TEXT(read.name, names[ARRAYSIZE(names) - 1]);
+}
+
+static void test_list(void)
+{
+    wchar_t folder[PATH_ROOM];
+    make_folder(L"list-1", folder);
+    write_ini(folder, "name = zebra");
+    make_folder(L"list-2", folder);
+    write_ini(folder, "name = Apple");
+    make_folder(L"list-3", folder); // without a file, it isn't a machine
+    int count = machines_list(home, list, MACHINES_MAX);
+    CHECK(count, 4); // with those of the other tests
+    CHECK_TEXT(list[0].name, L"Apple");
+    CHECK_TEXT(list[2].name, L"zebra");
+    CHECK(machines_list(home, list, 1), 1);
+    CHECK(machines_list(folder, list, MACHINES_MAX), 0);
+    CHECK(machines_list(L"Z:\\nothing\\here", list, MACHINES_MAX), 0);
+}
+
+// Splits the command as vm.exe will, and compares the parts.
+static void check_command(const SavedMachine *machine, const Programs *programs,
+                          const wchar_t *const *expected, int count)
+{
+    static wchar_t command[COMMAND_ROOM];
+    CHECK(start_make_command(machine, programs, command), true);
+    int found = 0;
+    wchar_t **parts = CommandLineToArgvW(command, &found);
+    CHECK(found, count);
+    for (int i = 0; i < min(found, count); i++) CHECK_TEXT(parts[i], expected[i]);
+    LocalFree(parts);
+}
+
+static void test_command(void)
+{
+    const Programs programs = {L"C:\\My Programs\\vm.exe", L"C:\\b\\bios.bin", L"C:\\b\\vga.bin"};
+    SavedMachine machine = {.folder = L"C:\\Users\\Some One\\100% & more\\it's ^me^"};
+#define FOLDER L"C:\\Users\\Some One\\100% & more\\it's ^me^"
+#define START L"C:\\My Programs\\vm.exe", L"--bios", L"C:\\b\\bios.bin", L"--screen", L"C:\\b\\vga.bin"
+    const wchar_t *const nothing[] = {START};
+    check_command(&machine, &programs, nothing, ARRAYSIZE(nothing));
+
+    wcscpy(machine.disks[0], L"disk one.img");
+    wcscpy(machine.disks[1], L"D:\\ends\\with\\slash\\");
+    wcscpy(machine.cd, L"\\\\server\\cds\\\xF1 \"odd\".iso");
+    wcscpy(machine.floppy, L"..\\f.img");
+    const wchar_t *const all[] = {
+        START, L"--disk", FOLDER L"\\disk one.img", L"--disk", L"D:\\ends\\with\\slash\\",
+        L"--cd", L"\\\\server\\cds\\\xF1 \"odd\".iso",
+        L"--floppy", L"C:\\Users\\Some One\\100% & more\\f.img"
+    };
+    check_command(&machine, &programs, all, ARRAYSIZE(all));
+
+    static wchar_t command[COMMAND_ROOM];
+    wmemset(machine.cd, L'x', PATH_ROOM - 1); // with the folder before it, it's too long
+    CHECK(start_make_command(&machine, &programs, command), false);
+}
+
+// Runs the real vm.exe with a disk that doesn't exist. It doesn't need the BIOS for that.
+static void test_start(const wchar_t *vm)
+{
+    Programs programs = {0};
+    SavedMachine machine = {.disks = {L"missing.img"}};
+    make_folder(L"start", machine.folder);
+    CHECK(machine_full_path(home, vm, programs.vm), true);
+    static char bios[0x40000]; // vm.exe only looks at the size, and at where the CPU starts
+    memset(bios, 0xF4, sizeof(bios));
+    write_file(machine.folder, L"bios.bin", bios, sizeof(bios));
+    machine_full_path(machine.folder, L"bios.bin", programs.bios);
+    machine_full_path(machine.folder, L"bios.bin", programs.screen);
+
+    HANDLE process = NULL;
+    CHECK(start_is_running(&machine), false);
+    CHECK(start_machine(&machine, &programs, &process) == NULL, true);
+    if (!process) return;
+    CHECK(WaitForSingleObject(process, 20000), WAIT_OBJECT_0);
+    DWORD code = 0;
+    GetExitCodeProcess(process, &code);
+    CloseHandle(process);
+    CHECK(code, 2);
+    wchar_t text[END_ROOM], expected[END_ROOM];
+    start_explain_end(&machine, code, text);
+    swprintf(expected, END_ROOM, L"Can't use %ls\\missing.img: can't open it", machine.folder);
+    CHECK_TEXT(text, expected);
+
+    wcscpy(programs.vm, L"C:\\nothing\\vm.exe");
+    CHECK(start_machine(&machine, &programs, &process) != NULL, true);
+    CHECK(start_is_running(&machine), false);
+}
+
+static void test_running(void)
+{
+    SavedMachine machine = {0};
+    wchar_t path[PATH_ROOM], text[END_ROOM];
+    make_folder(L"running", machine.folder);
+    CHECK(start_is_running(&machine), false); // it never ran
+    machine_full_path(machine.folder, L"vm.log", path);
+    // As start_machine opens it for vm.exe.
+    HANDLE log = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
+    CHECK(start_is_running(&machine), true);
+    HANDLE process = NULL;
+    const Programs programs = {L"C:\\vm.exe", L"C:\\b", L"C:\\s"};
+    CHECK_TEXT(start_machine(&machine, &programs, &process), L"It's already running.");
+    CloseHandle(log);
+    CHECK(start_is_running(&machine), false);
+
+    start_explain_end(&machine, 0xC0000005, text);
+    CHECK_TEXT(text, L"The VM ended without saying why (code 0xC0000005).");
+    start_explain_end(&machine, 0xC0000135, text);
+    CHECK(wcsstr(text, L"Windows Hypervisor Platform") != NULL, true);
+    static const char lines[] = "one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n\r\n";
+    write_file(machine.folder, L"vm.log", lines, sizeof(lines) - 1);
+    start_explain_end(&machine, 1, text);
+    CHECK_TEXT(text, L"two\r\nthree\r\nfour\r\nfive");
+    static char long_line[5000];
+    memset(long_line, 'x', sizeof(long_line));
+    write_file(machine.folder, L"vm.log", long_line, sizeof(long_line));
+    start_explain_end(&machine, 1, text); // only its end
+    CHECK(wcslen(text), END_ROOM / 2);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 2) return 2; // vm.exe
+    wchar_t vm[PATH_ROOM], temporary[PATH_ROOM - 40];
+    mbstowcs(vm, argv[1], PATH_ROOM);
+    if (!GetTempPathW(ARRAYSIZE(temporary), temporary)) return 2;
+    // With a space, and a letter that isn't English, because users have such folders.
+    swprintf(home, PATH_ROOM, L"%lsKodVisor test\xF1 %lu", temporary, GetCurrentProcessId());
+    if (!CreateDirectoryW(home, NULL)) return 2;
+    wchar_t found[PATH_ROOM];
+    SetEnvironmentVariableW(L"KODVISOR_HOME", home);
+    CHECK(machines_find_home(found), true);
+    CHECK_TEXT(found, home);
+
+    test_reading();
+    test_writing();
+    test_list();
+    test_command();
+    test_start(vm);
+    test_running();
+    delete_folder(home);
+    if (failures) return 1;
+    printf("ok      the launcher's files and commands: %d checks\n", checks);
+    return 0;
+}

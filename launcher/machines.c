@@ -1,0 +1,184 @@
+#include "machines.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define FILE_ROOM 16384 // bytes. The longest possible file is smaller
+
+static const wchar_t too_long[] = L"A line in machine.ini is too long";
+
+bool machines_find_home(wchar_t *home)
+{
+    DWORD length = GetEnvironmentVariableW(L"KODVISOR_HOME", home, PATH_ROOM);
+    if (length) return length < PATH_ROOM; // if it doesn't fit, Windows says how much it needs
+    wchar_t user[PATH_ROOM];
+    length = GetEnvironmentVariableW(L"USERPROFILE", user, PATH_ROOM);
+    return length && length < PATH_ROOM && swprintf(home, PATH_ROOM, L"%ls\\KodVisor", user) > 0;
+}
+
+bool machine_full_path(const wchar_t *folder, const wchar_t *path, wchar_t *full)
+{
+    // "\\server\file", "\file" and "C:\file" don't start in the folder.
+    bool is_full = path[0] == L'\\' || path[0] == L'/' || (path[0] && path[1] == L':');
+    wchar_t joined[2 * PATH_ROOM];
+    swprintf(joined, 2 * PATH_ROOM, L"%ls%ls%ls", is_full ? L"" : folder, is_full ? L"" : L"\\", path);
+    DWORD length = GetFullPathNameW(joined, PATH_ROOM, full, NULL); // also solves ".."
+    return length && length < PATH_ROOM;
+}
+
+// Where a line with this key goes, and how much fits there. NULL if we don't know the key.
+static wchar_t *find_place(SavedMachine *machine, const wchar_t *key, size_t *room)
+{
+    *room = PATH_ROOM;
+    if (wcscmp(key, L"disk") == 0) return machine->disks[0];
+    if (wcscmp(key, L"disk2") == 0) return machine->disks[1];
+    if (wcscmp(key, L"cd") == 0) return machine->cd;
+    if (wcscmp(key, L"floppy") == 0) return machine->floppy;
+    *room = NAME_ROOM;
+    return wcscmp(key, L"name") == 0 ? machine->name : NULL;
+}
+
+// Removes the spaces at both ends.
+static wchar_t *trim(wchar_t *text)
+{
+    text += wcsspn(text, L" \t");
+    size_t length = wcslen(text);
+    while (length && wcschr(L" \t\r", text[length - 1])) length--;
+    text[length] = 0;
+    return text;
+}
+
+static void read_line(SavedMachine *machine, wchar_t *line)
+{
+    // Only the first "=" counts, so a name can have one too.
+    wchar_t *value = wcschr(line, L'=');
+    if (!value) return; // an empty line, or a note of the user
+    *value++ = 0;
+    size_t room;
+    // Unknown keys are for a newer KodVisor, so they aren't a mistake.
+    wchar_t *place = find_place(machine, trim(line), &room);
+    if (!place) return;
+    value = trim(value);
+    if (wcslen(value) < room) wcscpy(place, value);
+    else machine->problem = too_long;
+}
+
+static void read_text(SavedMachine *machine, wchar_t *text)
+{
+    if (*text == 0xFEFF) text++; // Notepad may put this invisible mark at the start
+    while (text) {
+        wchar_t *end = wcschr(text, L'\n');
+        if (end) *end++ = 0;
+        read_line(machine, text);
+        text = end;
+    }
+}
+
+static bool ini_path(const wchar_t *folder, const wchar_t *ending, wchar_t *path)
+{
+    return swprintf(path, PATH_ROOM, L"%ls\\" MACHINE_FILE L"%ls", folder, ending) > 0;
+}
+
+bool machine_read(const wchar_t *folder, SavedMachine *machine)
+{
+    *machine = (SavedMachine){0};
+    wchar_t path[PATH_ROOM];
+    if (!ini_path(folder, L"", path)) return false;
+    wcscpy(machine->folder, folder);
+
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        DWORD error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return false;
+        machine->problem = L"Windows can't open its machine.ini";
+    } else {
+        // UTF-8 is the usual way to keep the letters of all languages in a file. In memory,
+        // Windows uses another one, where most letters are one wchar_t.
+        static char bytes[FILE_ROOM];
+        static wchar_t text[FILE_ROOM + 1];
+        DWORD size = 0;
+        if (!ReadFile(file, bytes, FILE_ROOM, &size, NULL)) {
+            machine->problem = L"Windows can't read its machine.ini";
+        } else if (size == FILE_ROOM) {
+            machine->problem = L"Its machine.ini is too long";
+        } else {
+            int length = size ? MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, size, text, FILE_ROOM) : 0;
+            if (size && !length) machine->problem = L"Save its machine.ini as UTF-8";
+            text[length] = 0;
+            read_text(machine, text);
+        }
+        CloseHandle(file);
+    }
+    if (!machine->name[0]) { // then the folder's name is the best one
+        const wchar_t *last = wcsrchr(folder, L'\\');
+        wcsncpy(machine->name, last ? last + 1 : folder, NAME_ROOM - 1);
+    }
+    return true;
+}
+
+// Adds "key = value" to the text, or nothing if there is no value. Returns false if the value
+// can't be in the file.
+static bool add_line(wchar_t *text, const wchar_t *key, const wchar_t *value)
+{
+    if (wcspbrk(value, L"\r\n")) return false; // the rest would be another line
+    if (!*value) return true;
+    size_t used = wcslen(text);
+    return swprintf(text + used, FILE_ROOM - used, L"%ls = %ls\r\n", key, value) > 0;
+}
+
+bool machine_write(const SavedMachine *machine)
+{
+    static wchar_t text[FILE_ROOM];
+    static char bytes[FILE_ROOM];
+    text[0] = 0;
+    if (!add_line(text, L"name", machine->name) || !add_line(text, L"disk", machine->disks[0])
+        || !add_line(text, L"disk2", machine->disks[1]) || !add_line(text, L"cd", machine->cd)
+        || !add_line(text, L"floppy", machine->floppy)) return false;
+    // -1 also counts the 0 at the end, which doesn't go to the file.
+    int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, bytes, FILE_ROOM, NULL, NULL) - 1;
+    if (size < 0) return false;
+
+    // First a new file, which then takes the place of the old one. If the PC turns off in the
+    // middle, one of them is still complete.
+    wchar_t path[PATH_ROOM], new_path[PATH_ROOM];
+    if (!ini_path(machine->folder, L"", path) || !ini_path(machine->folder, L".new", new_path)) return false;
+    HANDLE file = CreateFileW(new_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    bool ok = WriteFile(file, bytes, size, &written, NULL) && written == (DWORD)size
+           && FlushFileBuffers(file);
+    CloseHandle(file);
+    if (ok && MoveFileExW(new_path, path, MOVEFILE_REPLACE_EXISTING)) return true;
+    DeleteFileW(new_path);
+    return false;
+}
+
+static int compare_names(const void *a, const void *b)
+{
+    const SavedMachine *first = a, *second = b;
+    int order = _wcsicmp(first->name, second->name);
+    return order ? order : _wcsicmp(first->folder, second->folder); // so equal names keep their order
+}
+
+int machines_list(const wchar_t *home, SavedMachine *list, int room)
+{
+    wchar_t pattern[PATH_ROOM];
+    if (swprintf(pattern, PATH_ROOM, L"%ls\\*", home) < 0) return 0;
+    WIN32_FIND_DATAW found;
+    HANDLE search = FindFirstFileW(pattern, &found);
+    if (search == INVALID_HANDLE_VALUE) return 0;
+    int count = 0;
+    do {
+        // Every folder also has "." (itself) and ".." (the one above).
+        bool is_folder = found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+        if (!is_folder || wcscmp(found.cFileName, L".") == 0 || wcscmp(found.cFileName, L"..") == 0) continue;
+        wchar_t folder[PATH_ROOM];
+        if (swprintf(folder, PATH_ROOM, L"%ls\\%ls", home, found.cFileName) < 0) continue;
+        if (machine_read(folder, &list[count])) count++;
+    } while (count < room && FindNextFileW(search, &found));
+    FindClose(search);
+    qsort(list, count, sizeof(*list), compare_names);
+    return count;
+}

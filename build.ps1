@@ -75,6 +75,13 @@ Invoke-Compile 'vm-tests-kolibri' @('vm\tests_kolibri.c', 'vm\tests_screen.c') @
 Invoke-Compile 'vm-tests-reactos' @('vm\tests_reactos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-xp' @('vm\tests_xp.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 
+# The launcher. "/SUBSYSTEM:WINDOWS" means that it gets no console.
+$ui = 'ui\draw.c', 'ui\button.c'
+$launcher = 'launcher\machines.c', 'launcher\start.c'
+Invoke-Compile 'KodVisor' ($ui + $launcher + 'launcher\cards.c', 'launcher\main.c', 'launcher\launcher.rc') @('/O2') $null @('/SUBSYSTEM:WINDOWS')
+Invoke-Compile 'launcher-tests' ($launcher + 'launcher\tests.c') @('/Od', '/Zi', '/fsanitize=address')
+Invoke-Compile 'launcher-tests-window' @('launcher\tests_window.c', 'vm\tests_screen.c') @('/Od', '/Zi')
+
 # KodasOS runs without Windows. /GS- and /Zl leave out the parts of C that need
 # Windows or the C library. /BASE is the address where the VM loads it.
 Invoke-Compile 'kodasos' @('kodasos\kernel.c', 'kodasos\terminal.c', 'kodasos\time.c', 'kodasos\interrupts.c') @('/O2', '/GS-', '/Zl') 'kodasos\entry.asm' @(

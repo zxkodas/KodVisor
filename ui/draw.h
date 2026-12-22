@@ -1,0 +1,56 @@
+// Draws into a picture in memory, which then goes to a window in one piece. So the user never
+// sees a half-finished window. The boxes are our own pixels, and Windows draws the letters.
+#ifndef DRAW_H
+#define DRAW_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <windows.h>
+
+typedef enum {
+    FONT_NORMAL,
+    FONT_BOLD,
+    FONT_TITLE,
+    FONT_ICON, // pictures instead of letters
+    FONT_BIG_ICON,
+    FONT_COUNT
+} Font;
+
+// Characters of the font Segoe MDL2 Assets, which is part of Windows.
+#define ICON_PLAY L"\xE768"
+#define ICON_FOLDER L"\xE838"
+#define ICON_COMPUTER L"\xE7F4"
+#define ICON_WARNING L"\xE7BA"
+
+typedef struct {
+    uint32_t *pixels; // 0xRRGGBB, row after row
+    int width, height;
+    int dpi; // pixels per inch. 96 is a normal screen
+    HDC dc;  // Windows draws letters through this
+    HBITMAP bitmap;
+    HGDIOBJ old_bitmap;
+    HFONT fonts[FONT_COUNT];
+} Canvas;
+
+// Set everything to zeros first. "dpi" can't change later.
+bool draw_create(Canvas *canvas, int dpi);
+bool draw_resize(Canvas *canvas, int width, int height); // what was drawn is lost
+void draw_destroy(Canvas *canvas);
+
+int draw_scale(const Canvas *canvas, int size); // from a normal screen's pixels to this one's
+
+// A filled box with round corners. The radius is 0 for sharp ones.
+void draw_box(Canvas *canvas, RECT box, int radius, uint32_t color);
+// The same with a line of this width around it, inside the box.
+void draw_panel(Canvas *canvas, RECT box, int radius, int line, uint32_t color, uint32_t border);
+void draw_darken(Canvas *canvas); // makes everything so far darker, behind a message
+
+// "format" says where the text goes in the box: DT_CENTER and so on, from Windows. Text that is
+// too long for one line ends with "...".
+void draw_text(Canvas *canvas, RECT box, const wchar_t *text, Font font, uint32_t color, UINT format);
+int draw_text_width(Canvas *canvas, const wchar_t *text, Font font);
+// Several lines, from the top of the box.
+void draw_lines(Canvas *canvas, RECT box, const wchar_t *text, Font font, uint32_t color, UINT format);
+int draw_lines_height(Canvas *canvas, int width, const wchar_t *text, Font font);
+
+#endif

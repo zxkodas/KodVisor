@@ -14,6 +14,7 @@ $text = (& "$build\lc3.exe" "$build\hello.obj") -join "`n"
 Write-Result 'hello program' ($LASTEXITCODE -eq 0 -and $text.StartsWith("Hello from LC-3!`n54321")) "It printed: $text"
 
 Invoke-TestProgram 'vm-tests'
+Invoke-TestProgram 'launcher-tests' "$build\vm.exe"
 
 $sleeping = 'Sleeping for 1 second...'
 $working  = 'Working for 1 second...'
@@ -179,6 +180,7 @@ if (Test-Path $bios) {
         "Can't use $build\crash.bin: this isn't the program of a graphics card" 2
     # The same with a screen. This test reads the text from the window.
     Invoke-TestProgram 'vm-tests-window' "$build\vm.exe" $bios $vgabios
+    Invoke-TestProgram 'launcher-tests-window' "$build\KodVisor.exe" $vgabios "$build\tests-launcher"
 
     Test-Guest 'a disk that is missing' @('--disk', "$build\missing.img", '--bios', $bios) `
         "Can't use $build\missing.img: can't open it" 2
