@@ -1,6 +1,6 @@
 // Prepares the PC to start with its BIOS, the program that real PCs have built in. It finds
 // the devices, offers simple functions to use them, and starts the system on a disk.
-// Ours is SeaBIOS.
+// Ours is SeaBIOS. It can also be OVMF, a UEFI: the newer kind of BIOS.
 #ifndef BIOS_H
 #define BIOS_H
 

@@ -33,7 +33,9 @@ typedef struct {
     uint8_t *rom; // memory that the guest can't change, or NULL. See hv_add_rom
     uint64_t rom_address;
     size_t rom_size;
+    size_t rom_hidden; // so many of its first bytes. See hv_hide_rom
     uint64_t clock_speed; // of the CPU, in cycles per second
+    bool has_lapic; // the CPU says that it has a LAPIC. See lapic.h. Set it before hv_run
     void *emulator;       // the part of Windows that does the work of one instruction
     void *context;        // passed to use_device and use_port
     HvUseDevice use_device;
@@ -93,6 +95,10 @@ void hv_destroy(Hypervisor *hv);
 // have a chip for that, called ROM. There can be only one. Both numbers must be multiples
 // of 4096.
 bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t size);
+
+// Takes the first "size" bytes of the ROM away from the guest, or gives them back if it's 0. Then a
+// device can answer there. It must be a multiple of 4096. Our program can always change the ROM's bytes.
+bool hv_hide_rom(Hypervisor *hv, size_t size);
 
 // Gets more memory for the guest, full of zeros, in hv->extra. The guest uses it as fast as its
 // RAM, without stopping. It's for a device that looks there by itself, such as a graphics card

@@ -76,6 +76,20 @@ bool bus_use_address(void *context, uint64_t address, uint8_t size, bool is_writ
         use_screen_memory(machine, address, size, is_write, value);
         return true;
     }
+    if (machine->hv.has_lapic && address >= LAPIC_ADDRESS && address < LAPIC_ADDRESS + LAPIC_SIZE) {
+        uint32_t offset = (uint32_t)(address - LAPIC_ADDRESS);
+        if (is_write) lapic_write(&machine->lapic, offset, (uint32_t)*value, alarm_now());
+        else *value = lapic_read(&machine->lapic, offset, alarm_now());
+        return true;
+    }
+    if (machine->has_uefi && address >= machine->hv.rom_address
+        && address < machine->hv.rom_address + FLASH_SIZE) {
+        uint32_t offset = (uint32_t)(address - machine->hv.rom_address);
+        if (is_write) flash_write(&machine->flash, offset, size, *value);
+        else *value = flash_read_status(&machine->flash);
+        // The guest reads its bytes alone, which is fast. Only the status has to come from us.
+        return hv_hide_rom(&machine->hv, flash_shows_status(&machine->flash) ? FLASH_SIZE : 0);
+    }
     const PciFunction *network = machine->network_function;
     uint64_t card = network ? pci_memory_address(network, 0) : 0;
     if (card && address >= card && address < card + INTEL_CARD_SIZE) {

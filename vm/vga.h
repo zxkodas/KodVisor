@@ -21,7 +21,7 @@
 // Two more ports, which only VMs have. Bochs, an old VM program, invented them to choose a mode
 // with a high resolution. The card's program uses them. Real cards all have their own way.
 #define VGA_MODE_PORT 0x1CE
-#define VGA_MODE_PORT_COUNT 2
+#define VGA_MODE_PORT_COUNT 3 // the third one does the same as the second. A UEFI uses that one
 #define VGA_MODE_SETTINGS 11 // the settings behind these ports. See vga_modes.c
 
 // Where PCs have the card's memory. The text is in normal RAM, because the guest writes there

@@ -5,9 +5,11 @@
 #include "alarm.h"
 #include "devices.h"
 #include "disk.h"
+#include "flash.h"
 #include "hypervisor.h"
 #include "intel_card.h"
 #include "keyboard_chip.h"
+#include "lapic.h"
 #include "nat.h"
 #include "netcard.h"
 #include "network.h"
@@ -20,6 +22,7 @@ typedef struct {
     Hypervisor hv;
     Serial serial;
     Pic pic;
+    Lapic lapic; // only used if hv.has_lapic
     Pit pit;
     Rtc rtc;
     Disk disks[DISK_CABLES]; // see bios_add_disk
@@ -41,6 +44,8 @@ typedef struct {
     Network network; // what the card is connected to
     Nat nat;         // and what the network is connected to
     bool has_bios; // see bios.h
+    bool has_uefi; // the BIOS is a UEFI
+    Flash flash; // only used if has_uefi. It's the first part of hv.rom
     bool has_screen;
     bool has_local_time; // the RTC shows this PC's time zone. Otherwise it shows UTC
     volatile bool close; // the user asked for it. "volatile": another thread changes it

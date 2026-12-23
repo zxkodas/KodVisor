@@ -91,6 +91,12 @@ static void read_line(SavedMachine *machine, wchar_t *line)
             machine->problem = L"Its clock in machine.ini isn't utc or local";
         }
     }
+    if (wcscmp(key, L"firmware") == 0) {
+        machine->has_uefi = wcscmp(value, L"uefi") == 0;
+        if (!machine->has_uefi && *value && wcscmp(value, L"bios") != 0) {
+            machine->problem = L"Its firmware in machine.ini isn't uefi or bios";
+        }
+    }
     if (!place) return;
     if (wcslen(value) < room) wcscpy(place, value);
     else machine->problem = too_long;
@@ -214,7 +220,8 @@ bool machine_write(const SavedMachine *machine)
         || !add_line(text, L"disk2", machine->disks[1]) || !add_line(text, L"cd", machine->cd)
         || !add_line(text, L"floppy", machine->floppy)
         || !add_line(text, L"network", machine->has_network ? L"nat" : L"")
-        || !add_line(text, L"clock", machine->has_utc_clock ? L"utc" : L"")) return false;
+        || !add_line(text, L"clock", machine->has_utc_clock ? L"utc" : L"")
+        || !add_line(text, L"firmware", machine->has_uefi ? L"uefi" : L"")) return false;
     // -1 also counts the 0 at the end, which doesn't go to the file.
     int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, bytes, FILE_ROOM, NULL, NULL) - 1;
     if (size < 0) return false;

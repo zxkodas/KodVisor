@@ -21,7 +21,7 @@ static bool read_option(const char *option, const char *value, Options *options)
     } texts[] = {
         {"--bios", &options->bios}, {"--screen", &options->screen}, {"--floppy", &options->floppy},
         {"--name", &options->name}, {"--picture", &options->picture}, {"--setup", &options->setup},
-        {"--pc-memory", &options->pc_memory}
+        {"--pc-memory", &options->pc_memory}, {"--uefi-settings", &options->uefi_settings}
     };
     for (size_t i = 0; i < sizeof(texts) / sizeof(*texts); i++) {
         if (strcmp(option, texts[i].option) != 0) continue;
@@ -69,7 +69,7 @@ bool options_read(int argc, char **argv, Options *options)
     // Only a PC with a BIOS can use these. The memory too: boot.c prepares it for at most 1 GiB.
     return !options->screen && !options->floppy && !options->has_cd_drive && !options->disk_count
         && !options->memory && !options->name && !options->picture && !options->setup
-        && !options->pc_memory && !options->has_network && !options->has_utc_clock;
+        && !options->pc_memory && !options->uefi_settings && !options->has_network && !options->has_utc_clock;
 }
 
 void options_show_help(void)
@@ -78,13 +78,14 @@ void options_show_help(void)
            "       vm [options] linux-kernel [initramfs]\n"
            "       vm [options] --bios bios.bin\n"
            "       vm --new-disk disk.img 500\n"
-           "--bios bios.bin    starts like a real PC, with this BIOS\n"
+           "--bios bios.bin    starts like a real PC, with this BIOS. It can also be OVMF, a UEFI\n"
            "--screen vga.bin   adds a screen, in a window, with this program for its graphics\n"
            "                   card. It needs --bios\n"
            "--setup setup.rom  shows KodVisor's start screen, instead of the BIOS's own menu. F2\n"
            "                   opens its setup. It needs --screen\n"
            "--pc-memory file   keeps the settings of the BIOS in this file while the PC is off.\n"
            "                   It needs --bios\n"
+           "--uefi-settings file  the same for the settings of a UEFI, such as which system starts\n"
            "--disk disk.img    adds a hard disk, which is this file. The guest changes it. It\n"
            "                   needs --bios. Use it twice for two disks. The first one starts\n"
            "--cd disc.iso      adds a CD drive with this disc, which the guest can't change. It\n"

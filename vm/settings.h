@@ -26,6 +26,7 @@ typedef struct {
     SettingsFile files[SETTINGS_MAX_FILES];
     int file_count;
     uint8_t list[4 + SETTINGS_MAX_FILES * SETTINGS_ENTRY_SIZE]; // as the guest sees it
+    bool has_menu; // a UEFI shows its logo for a moment, and Esc opens its menu
     uint16_t chosen; // the number of the file that the guest is reading
     size_t position; // the next byte in it
 } Settings;

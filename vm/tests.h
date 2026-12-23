@@ -24,6 +24,8 @@ void test_bios(void); // in tests_bios.c
 void test_pci(void); // in tests_pci.c
 void test_power(void); // in tests_power.c
 void test_acpi(void); // in tests_power.c
+void test_lapic(void); // in tests_lapic.c
+void test_flash(void); // in tests_flash.c
 void test_disk(void); // in tests_disk.c
 void test_cd(void); // in tests_cd.c
 void test_dma(void); // in tests_dma.c

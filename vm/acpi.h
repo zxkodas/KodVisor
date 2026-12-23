@@ -6,8 +6,9 @@
 
 #include "settings.h"
 
-// Gives the tables to SeaBIOS, which copies them to the guest's memory.
+// Gives the tables to the BIOS, which copies them to the guest's memory. A UEFI puts some devices in
+// other places, and the tables have to say where.
 // Returns false if there's no room.
-bool acpi_add_tables(Settings *settings);
+bool acpi_add_tables(Settings *settings, bool has_uefi);
 
 #endif

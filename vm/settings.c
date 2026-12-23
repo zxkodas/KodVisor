@@ -13,6 +13,7 @@ enum {
 enum {
     SIGNATURE = 0, // four letters that say that this device is here
     VERSION = 1,
+    MENU = 0x0E, // only OVMF reads this one. SeaBIOS has a file for it
     LIST = 0x19,
     FIRST_FILE = 0x20 // our files have this number and the next ones
 };
@@ -64,11 +65,13 @@ static SettingsFile chosen_file(Settings *settings)
 {
     static uint8_t signature[] = {'Q', 'E', 'M', 'U'};
     static uint8_t version[] = {1, 0, 0, 0}; // reading from the port is the only way
+    static uint8_t yes[] = {1, 0};
     int index = settings->chosen - FIRST_FILE;
     if (index >= 0 && index < settings->file_count) return settings->files[index];
     switch (settings->chosen) {
     case SIGNATURE: return (SettingsFile){signature, sizeof(signature)};
     case VERSION: return (SettingsFile){version, sizeof(version)};
+    case MENU: return settings->has_menu ? (SettingsFile){yes, sizeof(yes)} : (SettingsFile){0};
     case LIST: return (SettingsFile){settings->list, sizeof(settings->list)};
     default: return (SettingsFile){0};
     }

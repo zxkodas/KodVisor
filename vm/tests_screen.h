@@ -27,6 +27,7 @@ bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATI
 // whether it printed this text.
 extern const char *screen_log;
 bool screen_log_has(const char *expected);
+const char *screen_read_log(void); // all of it, until the next call
 
 // Closes its window, as the user does, and checks that the VM ends well.
 void screen_end_vm(HWND window, PROCESS_INFORMATION *process);

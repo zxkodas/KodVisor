@@ -46,6 +46,8 @@ const wchar_t *start_find_programs(Programs *programs)
         return L"vgabios-stdvga.bin is missing. It has to be in the same folder as KodVisor.exe.";
     if (!find_file(folder, L"setup.rom", programs->setup))
         return L"setup.rom is missing. It has to be in the same folder as KodVisor.exe.";
+    // Only some machines need this one. See start_machine.
+    if (!find_file(folder, L"uefi.fd", programs->uefi)) *programs->uefi = 0;
     return NULL;
 }
 
@@ -86,10 +88,12 @@ bool start_make_command(const SavedMachine *machine, const Programs *programs, w
 {
     const wchar_t *folder = machine->folder;
     command[0] = 0;
-    if (!add_quoted(command, programs->vm) || !add_file(command, L"--bios", folder, programs->bios)
+    if (!add_quoted(command, programs->vm)
+        || !add_file(command, L"--bios", folder, machine->has_uefi ? programs->uefi : programs->bios)
         || !add_file(command, L"--screen", folder, programs->screen)
-        || !add_file(command, L"--setup", folder, programs->setup)
         || !add_file(command, L"--pc-memory", folder, MEMORY_FILE)
+        || !(machine->has_uefi ? add_file(command, L"--uefi-settings", folder, UEFI_FILE)
+                               : add_file(command, L"--setup", folder, programs->setup))
         || !add_file(command, L"--picture", folder, PICTURE_FILE)) return false;
     for (int i = 0; i < MACHINE_DISKS; i++) {
         if (!add_file(command, L"--disk", folder, machine->disks[i])) return false;
@@ -134,6 +138,8 @@ bool start_is_running(const SavedMachine *machine)
 const wchar_t *start_machine(const SavedMachine *machine, const Programs *programs, HANDLE *process)
 {
     static wchar_t command[COMMAND_ROOM];
+    if (machine->has_uefi && !*programs->uefi)
+        return L"uefi.fd is missing. It has to be in the same folder as KodVisor.exe.";
     if (!start_make_command(machine, programs, command)) return L"The path of one of its files is too long.";
 
     // "Inherit" means that vm.exe gets this open file from us.

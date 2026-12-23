@@ -114,7 +114,7 @@ static void add_old_device(Aml *aml, const char *name, uint16_t kind, uint16_t p
     aml_close(aml, device);
 }
 
-static void add_pci_bus(Aml *aml)
+static void add_pci_bus(Aml *aml, bool has_uefi)
 {
     size_t bus = aml_open_device(aml, "PCI0");
     aml_name(aml, "_HID");
@@ -130,7 +130,8 @@ static void add_pci_bus(Aml *aml)
     aml_offers(aml, AML_PORTS, 0, 0xCF7);
     aml_offers(aml, AML_PORTS, 0xD00, 0xFFFF);
     aml_offers(aml, AML_MEMORY, 0xA0000, 0xBFFFF);       // the old graphics card's memory
-    aml_offers(aml, AML_MEMORY, 0xE0000000, 0xFEBFFFFF); // where SeaBIOS puts the rest
+    // Where SeaBIOS puts the rest, or OVMF.
+    aml_offers(aml, AML_MEMORY, has_uefi ? 0x80000000 : 0xE0000000, 0xFEBFFFFF);
     aml_close_buffer(aml, uses);
     // Which IRQ each PCI device has. Only the network card uses one. Its entry says: slot 3 with all
     // its functions, the first wire (0), the IRQ directly (0), and which one.
@@ -157,7 +158,7 @@ static void add_pci_bus(Aml *aml)
     aml_close(aml, bus);
 }
 
-static void add_devices(Aml *aml)
+static void add_devices(Aml *aml, bool has_uefi)
 {
     // What to write to the power chip to turn the PC off ("sleep state 5"). The first number is
     // the kind of sleep, for SLEEP_KIND in power.c. The second one is for a second chip.
@@ -167,7 +168,7 @@ static void add_devices(Aml *aml)
     aml_close(aml, off);
 
     size_t all = aml_open_scope(aml, "\\_SB_"); // "system bus": all devices are inside
-    add_pci_bus(aml);
+    add_pci_bus(aml, has_uefi);
     aml_close(aml, all);
 }
 
@@ -194,7 +195,7 @@ static void write_header(uint8_t *table, const char *name, uint32_t size)
     put32(table + 32, 1);
 }
 
-static void write_fadt(uint8_t *fadt, uint32_t facs, uint32_t dsdt)
+static void write_fadt(uint8_t *fadt, uint32_t facs, uint32_t dsdt, uint16_t power_port)
 {
     write_header(fadt, "FACP", FADT_SIZE); // the FADT's name is FACP, for old reasons
     put32(fadt + 36, facs);
@@ -203,9 +204,9 @@ static void write_fadt(uint8_t *fadt, uint32_t facs, uint32_t dsdt)
     put32(fadt + 48, POWER_COMMAND_PORT);
     fadt[52] = POWER_USE_ACPI;
     fadt[53] = POWER_LEAVE_ACPI;
-    put32(fadt + 56, POWER_PORT + POWER_EVENTS);
-    put32(fadt + 64, POWER_PORT + POWER_CONTROL);
-    put32(fadt + 76, POWER_PORT + POWER_TIMER);
+    put32(fadt + 56, power_port + POWER_EVENTS);
+    put32(fadt + 64, power_port + POWER_CONTROL);
+    put32(fadt + 76, power_port + POWER_TIMER);
     fadt[88] = 4; // the sizes of these three, in ports
     fadt[89] = 2;
     fadt[91] = 4;
@@ -216,7 +217,7 @@ static void write_fadt(uint8_t *fadt, uint32_t facs, uint32_t dsdt)
     put32(fadt + 112, 0x65);
 }
 
-bool acpi_add_tables(Settings *settings)
+bool acpi_add_tables(Settings *settings, bool has_uefi)
 {
     // One file has all the tables except the RSDP. An address in it is the position in the file,
     // and SeaBIOS adds where the file starts.
@@ -228,12 +229,12 @@ bool acpi_add_tables(Settings *settings)
 
     const uint32_t dsdt = FACS_SIZE;
     Aml aml = {.bytes = tables + dsdt, .room = 1024, .size = HEADER_SIZE};
-    add_devices(&aml);
+    add_devices(&aml, has_uefi);
     if (aml.is_full) return false;
     write_header(tables + dsdt, "DSDT", (uint32_t)aml.size);
 
     const uint32_t fadt = (dsdt + (uint32_t)aml.size + 15) & ~15u;
-    write_fadt(tables + fadt, 0, dsdt);
+    write_fadt(tables + fadt, 0, dsdt, has_uefi ? POWER_PORT_UEFI : POWER_PORT);
 
     const uint32_t rsdt = (fadt + FADT_SIZE + 15) & ~15u;
     const uint32_t rsdt_size = HEADER_SIZE + 4;

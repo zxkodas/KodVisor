@@ -1,6 +1,8 @@
 #include "bios.h"
 #include "acpi.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define END_OF_4_GIB 0x100000000ull
@@ -40,13 +42,21 @@ static bool add_settings(Machine *machine, bool uses_terminal, bool has_menu)
     // Offer the menu that asks which disk to start. It waits 2.5 seconds for the Esc key.
     uint8_t menu = has_menu;
 
+    // OVMF, our UEFI, always gets 2 seconds for its logo, and Esc opens its menu. It doesn't know our
+    // own start screen.
+    settings->has_menu = machine->has_uefi;
+    uint16_t logo_time = 2000;
+    if (machine->has_uefi && !settings_add(settings, "etc/boot-menu-wait", &logo_time, sizeof(logo_time))) {
+        return false;
+    }
+
     // Without a disk, wait forever instead of trying again every minute.
     uint32_t never = UINT32_MAX;
 
     return settings_add(settings, "etc/e820", map, sizeof(map))
         && settings_add(settings, "etc/show-boot-menu", &menu, sizeof(menu))
         && settings_add(settings, "etc/boot-fail-wait", &never, sizeof(never))
-        && acpi_add_tables(settings);
+        && acpi_add_tables(settings, machine->has_uefi);
 }
 
 // The end of the BIOS is also in the first 1 MiB, because 16-bit programs can't reach more. On a
@@ -61,6 +71,32 @@ static void copy_to_low_memory(Machine *machine)
            LOW_COPY_SIZE);
 }
 
+// A UEFI is also a BIOS for our PC: it's in the same chip, and starts at the same place. It's made of
+// "volumes", and each one has this mark at its position 0x28.
+static bool is_uefi(const uint8_t *bios, size_t size)
+{
+    return size >= 0x2C && memcmp(bios + 0x28, "_FVH", 4) == 0;
+}
+
+// The chip with the UEFI also has its settings, before the program.
+static bool add_uefi(Machine *machine, const uint8_t *uefi, size_t size)
+{
+    size_t whole = FLASH_SIZE + size;
+    uint8_t *chip = malloc(whole);
+    if (!chip) {
+        snprintf(machine->hv.error, sizeof(machine->hv.error), "there's no memory for it");
+        return false;
+    }
+    flash_format(chip);
+    memcpy(chip + FLASH_SIZE, uefi, size);
+    bool added = hv_add_rom(&machine->hv, END_OF_4_GIB - whole, chip, whole);
+    free(chip);
+    flash_init(&machine->flash, machine->hv.rom);
+    machine->has_uefi = true;
+    machine->hv.has_lapic = true;
+    return added;
+}
+
 const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool uses_terminal,
                       bool has_menu)
 {
@@ -69,7 +105,9 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool u
     }
     // The BIOS is in two places, as in a real PC. The whole of it is in the ROM, at the end
     // of 4 GiB, where the CPU starts.
-    if (!hv_add_rom(&machine->hv, END_OF_4_GIB - size, bios, size)) return machine->hv.error;
+    bool added = is_uefi(bios, size) ? add_uefi(machine, bios, size)
+                                     : hv_add_rom(&machine->hv, END_OF_4_GIB - size, bios, size);
+    if (!added) return machine->hv.error;
     copy_to_low_memory(machine);
     if (!add_settings(machine, uses_terminal, has_menu)) return "there's no room for its settings";
     machine->ide_function = pci_add_chipset(&machine->pci);
@@ -172,5 +210,9 @@ const char *bios_add_cd(Machine *machine, const DiskStorage *storage)
 void bios_restart(Machine *machine)
 {
     machine_reset(machine);
+    if (machine->has_uefi) {
+        flash_init(&machine->flash, machine->hv.rom); // its bytes stay
+        hv_hide_rom(&machine->hv, 0);
+    }
     copy_to_low_memory(machine); // a new one, because the old variables say "already started"
 }

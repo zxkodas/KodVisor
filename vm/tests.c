@@ -107,6 +107,8 @@ int main(void)
     test_pci();
     test_power();
     test_acpi();
+    test_lapic();
+    test_flash();
     test_disk();
     test_cd();
     test_dma();

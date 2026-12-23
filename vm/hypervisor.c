@@ -104,6 +104,17 @@ bool hv_add_rom(Hypervisor *hv, uint64_t address, const uint8_t *bytes, size_t s
     return true;
 }
 
+bool hv_hide_rom(Hypervisor *hv, size_t size)
+{
+    if (size == hv->rom_hidden) return true;
+    size_t changed = size ? size : hv->rom_hidden;
+    HRESULT result = size ? WHvUnmapGpaRange(hv->vm, hv->rom_address, changed)
+                          : WHvMapGpaRange(hv->vm, hv->rom, hv->rom_address, changed, CAN_READ);
+    if (!ok(hv, "hiding a part of the ROM", result)) return false;
+    hv->rom_hidden = size;
+    return true;
+}
+
 bool hv_add_memory(Hypervisor *hv, size_t size)
 {
     hv->extra_size = size;
@@ -184,7 +195,10 @@ static bool clear_cpu(Hypervisor *hv)
         WHvX64RegisterDr7, // stops at chosen addresses, for programs that search bugs
         // An interrupt that was about to start, and what hv_stop_when_ready asked for.
         WHvRegisterPendingInterruption, WHvRegisterInterruptState,
-        WHvX64RegisterDeliverabilityNotifications
+        WHvX64RegisterDeliverabilityNotifications,
+        // Which memory is fast RAM and which belongs to devices ("MTRR"). The BIOS says it, and a
+        // UEFI stops if somebody else has said it before.
+        WHvX64RegisterMsrMtrrDefType
     };
     const WHV_REGISTER_VALUE zeros[ARRAYSIZE(names)] = {0};
     return ok(hv, "clearing the CPU",

@@ -80,6 +80,7 @@ static void init_devices(Machine *machine)
 {
     uint8_t *memory = machine->hv.memory;
     pic_init(&machine->pic);
+    lapic_init(&machine->lapic);
     pit_init(&machine->pit);
     power_init(&machine->power, alarm_now());
     keyboard_chip_init(&machine->keyboard);
@@ -295,7 +296,27 @@ static void set_alarm(Machine *machine)
     if (rtc_tick < next) next = rtc_tick;
     uint64_t power_call = power_next_call(&machine->power);
     if (power_call < next) next = power_call;
+    if (machine->hv.has_lapic) {
+        uint64_t tick = lapic_next_tick(&machine->lapic);
+        if (tick < next) next = tick;
+    }
     if (next != PIT_NEVER) alarm_set(&machine->alarm, next);
+}
+
+// Gives the CPU the interrupt that is due, if there is one, or asks for a stop when the CPU can take
+// it. "woke" becomes true if it was given.
+static bool give_interrupt(Machine *machine, const HvStop *last, bool *woke)
+{
+    bool has_lapic = machine->hv.has_lapic;
+    if (has_lapic) lapic_update(&machine->lapic, alarm_now());
+    bool from_lapic = has_lapic && lapic_has_interrupt(&machine->lapic);
+    bool from_pic = pic_has_interrupt(&machine->pic)
+                 && (!has_lapic || lapic_lets_pic_through(&machine->lapic));
+    if (!from_lapic && !from_pic) return true;
+    if (!last->can_interrupt) return hv_stop_when_ready(&machine->hv);
+    *woke = true; // an interrupt is what wakes a halted CPU
+    return hv_interrupt(&machine->hv, from_pic ? pic_take_interrupt(&machine->pic)
+                                               : lapic_take_interrupt(&machine->lapic));
 }
 
 // Waits here while the user wants a pause. The guest's clocks stop meanwhile, except the date, which
@@ -333,14 +354,9 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
         nat_update(&machine->nat);
         tcp_update(&machine->network.tcp, alarm_now()); // after the NAT, which gives it data
         update_network(machine);
-        if (pic_has_interrupt(&machine->pic)) {
-            if (last->can_interrupt) {
-                if (!hv_interrupt(hv, pic_take_interrupt(&machine->pic))) return MACHINE_FAILED;
-                halted = false; // an interrupt is what wakes a halted CPU
-            } else if (!hv_stop_when_ready(hv)) {
-                return MACHINE_FAILED;
-            }
-        }
+        bool woke = false;
+        if (!give_interrupt(machine, last, &woke)) return MACHINE_FAILED;
+        if (woke) halted = false;
         set_alarm(machine);
 
         if (halted) {

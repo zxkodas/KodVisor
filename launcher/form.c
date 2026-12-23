@@ -22,6 +22,7 @@ void form_open(Form *form, const SavedMachine *machine)
     form->machine = *machine;
     form->has_network = machine->has_network;
     form->has_utc_clock = machine->has_utc_clock;
+    form->has_uefi = machine->has_uefi;
     form->disk_kind = *machine->disks[0] ? DISK_FILE : DISK_NONE;
     wcscpy(form->texts[FIELD_NAME], machine->name);
     if (machine->memory) swprintf(form->texts[FIELD_MEMORY], PATH_ROOM, L"%d", machine->memory);
@@ -113,6 +114,7 @@ const wchar_t *form_save(Form *form, const wchar_t *home)
     machine_read_number(form->texts[FIELD_MEMORY], MEMORY_MIN, MEMORY_MAX, &machine.memory);
     machine.has_network = form->has_network;
     machine.has_utc_clock = form->has_utc_clock;
+    machine.has_uefi = form->has_uefi;
     wcscpy(machine.cd, form->texts[FIELD_CD]);
     wcscpy(machine.floppy, form->texts[FIELD_FLOPPY]);
     wcscpy(machine.disks[0], form->disk_kind == DISK_FILE ? form->texts[FIELD_DISK] : L"");

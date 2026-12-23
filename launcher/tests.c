@@ -105,6 +105,12 @@ static void test_reading(void)
     write_ini(folder, "clock = noon");
     CHECK(machine_read(folder, &machine), true);
     CHECK(machine.problem != NULL, true);
+    write_ini(folder, "firmware = coreboot");
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem != NULL, true);
+    write_ini(folder, "firmware = bios");
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem == NULL && !machine.has_uefi, true);
     write_ini(folder, "network = wifi");
     CHECK(machine_read(folder, &machine), true);
     CHECK(machine.problem != NULL, true);
@@ -133,7 +139,7 @@ static void test_writing(void)
     wcscpy(machine.disks[1], L"C:\\some folder\\second.img");
     wcscpy(machine.cd, L"..\\disc.iso");
     machine.memory = 2048;
-    machine.has_network = machine.has_utc_clock = true;
+    machine.has_network = machine.has_utc_clock = machine.has_uefi = true;
     for (int i = 0; i < ARRAYSIZE(names); i++) {
         memset(machine.name, 0, sizeof(machine.name)); // memcmp also sees what is after the text
         wcscpy(machine.name, names[i]);
@@ -308,6 +314,8 @@ static void test_form(void)
     form.has_network = false;
     CHECK(form.has_utc_clock, false);
     form.has_utc_clock = true;
+    CHECK(form.has_uefi, false);
+    form.has_uefi = true;
     CHECK(form_check(&form), FIELD_COUNT); // "disk.img" is in the machine's folder
     wcscpy(form.texts[FIELD_NAME], L"Other");
     wcscpy(form.texts[FIELD_CD], L"");
@@ -323,6 +331,7 @@ static void test_form(void)
     CHECK_TEXT(machine.cd, L"");
     CHECK(machine.has_network, false);
     CHECK(machine.has_utc_clock, true);
+    CHECK(machine.has_uefi, true);
     machine_full_path(machine.folder, L"disk 2.img", path);
     CHECK(size_of(path), 1024 * 1024);
 
@@ -356,14 +365,23 @@ static void check_command(const SavedMachine *machine, const Programs *programs,
 
 static void test_command(void)
 {
-    const Programs programs = {L"C:\\My Programs\\vm.exe", L"C:\\b\\bios.bin", L"C:\\b\\vga.bin", L"C:\\b\\setup.rom"};
+    const Programs programs = {L"C:\\My Programs\\vm.exe", L"C:\\b\\bios.bin", L"C:\\b\\vga.bin", L"C:\\b\\setup.rom",
+                               L"C:\\b\\uefi.fd"};
     SavedMachine machine = {.folder = L"C:\\Users\\Some One\\100% & more\\it's ^me^"};
 #define FOLDER L"C:\\Users\\Some One\\100% & more\\it's ^me^"
 #define START L"C:\\My Programs\\vm.exe", L"--bios", L"C:\\b\\bios.bin", L"--screen", L"C:\\b\\vga.bin", \
-              L"--setup", L"C:\\b\\setup.rom", L"--pc-memory", FOLDER L"\\bios-settings.bin", \
+              L"--pc-memory", FOLDER L"\\bios-settings.bin", L"--setup", L"C:\\b\\setup.rom", \
               L"--picture", FOLDER L"\\screen.png"
     const wchar_t *const nothing[] = {START, L"--cd", L"none"}; // an empty drive
     check_command(&machine, &programs, nothing, ARRAYSIZE(nothing));
+    machine.has_uefi = true;
+    const wchar_t *const uefi[] = {
+        L"C:\\My Programs\\vm.exe", L"--bios", L"C:\\b\\uefi.fd", L"--screen", L"C:\\b\\vga.bin",
+        L"--pc-memory", FOLDER L"\\bios-settings.bin", L"--uefi-settings", FOLDER L"\\uefi-settings.bin",
+        L"--picture", FOLDER L"\\screen.png", L"--cd", L"none"
+    };
+    check_command(&machine, &programs, uefi, ARRAYSIZE(uefi));
+    machine.has_uefi = false;
 
     wcscpy(machine.disks[0], L"disk one.img");
     wcscpy(machine.disks[1], L"D:\\ends\\with\\slash\\");

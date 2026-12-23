@@ -130,7 +130,7 @@ static const uint8_t *follow(const SettingsFile *tables, const uint8_t *at, cons
 void test_acpi(void)
 {
     static Settings settings;
-    CHECK(acpi_add_tables(&settings), true);
+    CHECK(acpi_add_tables(&settings, false), true);
     const SettingsFile *orders = find_file(&settings, "etc/table-loader");
     const SettingsFile *rsdp = find_file(&settings, "etc/acpi/rsdp");
     const SettingsFile *tables = find_file(&settings, "etc/acpi/tables");

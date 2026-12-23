@@ -210,9 +210,16 @@ static bool add_screen(Machine *machine, Window *window, const char *path, const
     return true;
 }
 
-static bool load_battery(Machine *machine, const char *path)
+// What the PC remembers while it's off. Each path can be NULL.
+static bool load_batteries(Machine *machine, const Options *options)
 {
-    const char *problem = battery_load(path, machine->rtc.memory);
+    const char *path = options->pc_memory;
+    const char *problem = path ? battery_load(path, machine->rtc.memory, RTC_MEMORY_SIZE) : NULL;
+    if (!problem && options->uefi_settings) {
+        path = options->uefi_settings;
+        problem = machine->has_uefi ? battery_load(path, machine->flash.bytes, FLASH_SIZE)
+                                    : "this BIOS isn't a UEFI";
+    }
     if (problem) printf("Can't use %s: %s\n", path, problem);
     return !problem;
 }
@@ -280,25 +287,30 @@ static bool must_restart(const Machine *machine, MachineResult result, const HvS
     return false;
 }
 
-static void save_battery(const Machine *machine, const char *path)
+static void save_battery(const char *path, const uint8_t *memory, size_t size)
 {
-    const char *problem = path ? battery_save(path, machine->rtc.memory) : NULL;
+    const char *problem = path ? battery_save(path, memory, size) : NULL;
     if (problem) printf("Can't save %s: %s\n", path, problem);
 }
 
-// Runs the guest and says how it ended. "battery" is the file for the memory of the RTC, or NULL.
-// Returns the exit code for the program.
-static int run(Machine *machine, const HvStart *start, const char *battery)
+static void save_batteries(const Machine *machine, const Options *options)
+{
+    save_battery(options->pc_memory, machine->rtc.memory, RTC_MEMORY_SIZE);
+    save_battery(options->uefi_settings, machine->flash.bytes, FLASH_SIZE);
+}
+
+// Runs the guest and says how it ended. Returns the exit code for the program.
+static int run(Machine *machine, const HvStart *start, const Options *options)
 {
     HvStop last;
     DWORD old_mode = console_use_codes();
     MachineResult result = machine_run(machine, start, &last);
     while (must_restart(machine, result, &last)) {
-        save_battery(machine, battery); // not only at the end, in case Windows ends us before it
+        save_batteries(machine, options); // not only at the end, in case Windows ends us before it
         bios_restart(machine);
         result = machine_run(machine, NULL, &last);
     }
-    save_battery(machine, battery);
+    save_batteries(machine, options);
     console_restore(old_mode);
     switch (result) {
     case MACHINE_OFF:
@@ -382,11 +394,11 @@ int main(int argc, char **argv)
     } else if (options.bios ? load_bios(&machine, guest_path, &guest, &options)
                          : load_guest(&machine, guest_path, &guest, &initramfs, &start)) {
         // The battery is first, because add_disk writes something in its memory, too.
-        bool has_battery = !options.pc_memory || load_battery(&machine, options.pc_memory);
+        bool has_batteries = load_batteries(&machine, &options);
         int added = 0;
-        while (has_battery && added < options.disk_count && add_disk(&machine, &disks[added], options.disks[added])) added++;
-        if (!has_battery || added < options.disk_count) {
-            // load_battery or add_disk said why
+        while (has_batteries && added < options.disk_count && add_disk(&machine, &disks[added], options.disks[added])) added++;
+        if (!has_batteries || added < options.disk_count) {
+            // load_batteries or add_disk said why
         } else if (options.has_cd_drive && !add_cd(&machine, options.cd)) {
             // add_cd said why
         } else if ((options.floppy && !add_file(&machine, options.floppy, &floppy, bios_add_floppy))
@@ -396,7 +408,7 @@ int main(int argc, char **argv)
             // add_screen said why
         } else if (keyboard_create(&keyboard, &machine, key_pressed, pause_key, close_wanted)) {
             machine.network.shared_port = (uint16_t)options.shared_port;
-            exit_code = run(&machine, options.bios ? NULL : &start, options.pc_memory);
+            exit_code = run(&machine, options.bios ? NULL : &start, &options);
         } else {
             printf("Can't use the keyboard\n");
         }

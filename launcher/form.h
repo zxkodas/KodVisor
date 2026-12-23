@@ -28,6 +28,7 @@ typedef struct {
     DiskKind disk_kind;
     bool has_network;
     bool has_utc_clock;
+    bool has_uefi;
     wchar_t texts[FIELD_COUNT][PATH_ROOM];
     const wchar_t *mistakes[FIELD_COUNT]; // or NULL
     SavedMachine machine; // as it is saved. It also has the folder

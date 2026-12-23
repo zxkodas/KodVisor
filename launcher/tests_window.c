@@ -182,6 +182,7 @@ static void test_form(HWND launcher, const wchar_t *home, const wchar_t *disk)
     CHECK(machine.memory, 100);
     CHECK(machine.has_network, true);
     CHECK(machine.has_utc_clock, false);
+    CHECK(machine.has_uefi, false);
     CHECK(wcscmp(machine.disks[0], disk), 0);
 
     press(launcher, VK_RETURN); // it's chosen now, so this starts it
@@ -212,6 +213,8 @@ static void test_form(HWND launcher, const wchar_t *home, const wchar_t *disk)
     press(launcher, VK_RETURN);
     press_times(launcher, VK_TAB, 2); // to UTC
     press(launcher, VK_RETURN);
+    press_times(launcher, VK_TAB, 2); // to UEFI
+    press(launcher, VK_RETURN);
     press(launcher, VK_TAB); // to Save
     press(launcher, VK_RETURN);
     expect_form_closed(launcher);
@@ -219,6 +222,7 @@ static void test_form(HWND launcher, const wchar_t *home, const wchar_t *disk)
     CHECK(wcscmp(machine.name, L"Changed"), 0);
     CHECK(machine.has_network, false);
     CHECK(machine.has_utc_clock, true);
+    CHECK(machine.has_uefi, true);
     CHECK(wcscmp(machine.disks[0], L"disk.img"), 0);
 
     press_times(launcher, VK_TAB, 2);

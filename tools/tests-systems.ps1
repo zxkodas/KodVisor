@@ -79,6 +79,15 @@ if ((Test-Path $bios) -and (Test-Path $floppy)) {
 $alpine = Join-Path $root 'pc\alpine.iso'
 if ((Test-Path $bios) -and (Test-Path $alpine)) {
     Invoke-TestProgram 'vm-tests-alpine' "$build\vm.exe" $bios $vgabios $alpine "$build\tests-alpine.log"
+    $uefi = Join-Path $root 'pc\uefi.fd'
+    if (Test-Path $uefi) {
+        $settings = "$build\tests-uefi-settings.bin"
+        if (Test-Path $settings) { Remove-Item $settings }
+        Invoke-TestProgram 'vm-tests-alpine' "$build\vm.exe" $uefi $vgabios $alpine "$build\tests-uefi.log" $settings
+        if (Test-Path $settings) { Remove-Item $settings }
+    } else {
+        Write-Result 'UEFI' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
+    }
 } else {
     Write-Result 'Alpine' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
 }

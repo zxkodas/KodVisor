@@ -67,6 +67,10 @@ static void test_questions(void)
     CHECK(get(WIDTH), 0);
     CHECK(get(99), 0); // no such setting
     set(99, 5);
+    vga_write_mode(&vga, 0, HEIGHT); // the third port is the same as the second
+    vga_write_mode(&vga, 2, 480);
+    CHECK(vga_read_mode(&vga, 1), 480);
+    set(HEIGHT, 0);
 }
 
 static void test_depths(void)

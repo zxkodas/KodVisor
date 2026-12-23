@@ -103,7 +103,7 @@ cd KodVisor
 
 That's KodasOS. Type `help`, and `exit` to leave.
 
-**FreeDOS**, in its own window. The first command downloads it, with SeaBIOS, KolibriOS, and the CDs of ReactOS and Alpine (about 210 MB):
+**FreeDOS**, in its own window. The first command downloads it, with SeaBIOS, a UEFI, KolibriOS, and the CDs of ReactOS and Alpine (about 210 MB):
 
 ```powershell
 .\tools\get-pc.ps1
@@ -148,6 +148,7 @@ Each lesson is about one page. It explains one idea, shows where it is in the co
 16. [The setup of a BIOS](docs/lessons/16-bios-setup.md)
 17. [A network card for Windows XP](docs/lessons/17-network-card.md)
 18. [Alpine and Debian from their CDs](docs/lessons/18-linux-cds.md)
+19. [UEFI](docs/lessons/19-uefi.md): what came after the BIOS
 
 The comments in the code say *why* something is done, in plain words.
 

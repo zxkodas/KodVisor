@@ -1,5 +1,6 @@
 // Starts Alpine, a small Linux, from its CD, and uses what a Linux needs from our PC: the clock in
 // UTC, Intel's network card, the CD drive that locks and ejects its disc, and the power button.
+// With a UEFI, it uses the flash chip and the power button instead.
 // The keys go to the window. The answers come from the serial port, because the guest draws its
 // own letters in the window, and we can't read those.
 #include "tests.h"
@@ -13,13 +14,21 @@
 #define BOOT_TIME 120000 // milliseconds. It takes about 10 seconds
 
 static int port;
+static const char *since = ""; // answers before this text in the log are old
+
+// What the guest wrote to its serial port, after "since".
+static const char *read_answers(void)
+{
+    const char *start = strstr(screen_read_log(), since);
+    return start ? start : "";
+}
 
 // Waits until the guest has written this to its serial port.
 static bool expect_answer(const char *expected, int milliseconds)
 {
     checks++;
     for (ULONGLONG start = GetTickCount64(); GetTickCount64() - start < (ULONGLONG)milliseconds; Sleep(50)) {
-        if (screen_log_has(expected)) return true;
+        if (strstr(read_answers(), expected)) return true;
     }
     failures++;
     printf("FAILED  Alpine didn't answer \"%s\"\n", expected);
@@ -39,12 +48,7 @@ static bool run(HWND window, const char *command, const char *answer)
 static void check_clock(HWND window)
 {
     if (!run(window, "echo clock-$(date +%s)-end", "-end")) return;
-    static char text[0x10000];
-    FILE *file = fopen(screen_log, "rb");
-    size_t size = file ? fread(text, 1, sizeof(text) - 1, file) : 0;
-    if (file) fclose(file);
-    text[size] = 0;
-    const char *clock = strstr(text, "clock-");
+    const char *clock = strstr(read_answers(), "clock-");
     long long apart = clock ? time(NULL) - atoll(clock + 6) : 0;
     CHECK(clock != NULL, true);
     CHECK(apart >= -5 && apart <= 5, true);
@@ -98,35 +102,69 @@ static void press_power_button(HWND window, HANDLE vm)
     CHECK(screen_log_has("[the guest turned itself off]"), true); // and not "you closed the VM"
 }
 
+static bool log_in(HWND window)
+{
+    if (!expect_answer("localhost login:", BOOT_TIME)) return false;
+    Sleep(1000); // the window's login comes at about the same time as the serial port's
+    fake_text(window, "root\r");
+    Sleep(2000);
+    return true;
+}
+
+// Linux saves a setting in the UEFI's flash chip, and it's still there after a restart. Behind its
+// name comes a GUID, a long number that nobody else uses. We made this one up. The first 4 bytes of
+// the setting say that it stays when the PC is off, and who may read it.
+#define SETTING "KodVisor-6b2f1c52-3b0c-4c0e-9d5e-2f6a5d1c7e11"
+#define SETTINGS_FOLDER "/sys/firmware/efi/efivars/"
+
+static bool use_flash(HWND window)
+{
+    if (!run(window, "printf '\\007\\000\\000\\000%s' it-stays >" SETTINGS_FOLDER SETTING "; echo saved-$?-end",
+             "saved-0-end")) return false;
+    fake_text(window, "reboot\r");
+    if (!expect_answer("[the guest restarts]", 60000)) return false;
+    since = "[the guest restarts]";
+    return log_in(window) && run(window, "cat " SETTINGS_FOLDER SETTING, "it-stays");
+}
+
 int main(int argc, char **argv)
 {
-    // vm.exe, the BIOS, the graphics card's program, the CD and a file for the VM's output
-    if (argc != 6) return 2;
+    // vm.exe, the BIOS or UEFI, the graphics card's program, the CD and a file for the VM's output.
+    // For a UEFI also a file for its settings, which doesn't exist yet
+    if (argc != 6 && argc != 7) return 2;
+    const char *settings = argc == 7 ? argv[6] : NULL;
     if (!screen_prepare(argv[3])) return 1;
     char options[1024];
     port = web_start();
     CHECK(port != 0, true);
     snprintf(options, sizeof(options), "--network nat --share-port %d --clock utc --cd \"%s\" --screen \"%s\" --bios \"%s\"",
              port, argv[4], argv[3], argv[2]);
+    if (settings) {
+        size_t used = strlen(options);
+        snprintf(options + used, sizeof(options) - used, " --uefi-settings \"%s\"", settings);
+    }
     screen_log = argv[5];
     PROCESS_INFORMATION process;
     if (screen_start_vm(argv[1], options, &process)) {
         HWND window = screen_wait_for_window();
         CHECK(window != NULL, true);
-        if (window && expect_answer("localhost login:", BOOT_TIME)) {
-            Sleep(1000); // the window's login comes at about the same time as the serial port's
-            fake_text(window, "root\r");
-            Sleep(2000);
-            check_clock(window);
-            use_network(window);
-            screen_check_rest(process.hProcess);
-            eject_disc(window, argv[4]);
+        if (window && log_in(window)) {
+            if (settings) {
+                use_flash(window);
+            } else {
+                check_clock(window);
+                use_network(window);
+                screen_check_rest(process.hProcess);
+                eject_disc(window, argv[4]);
+            }
             press_power_button(window, process.hProcess);
         }
         screen_end_vm(window, &process);
     }
     if (failures) return 1; // and the file stays, to see what happened
     remove(screen_log);
-    printf("ok      Alpine starts from its CD, and uses the clock, the network, the CD drive and the power button: %d checks\n", checks);
+    printf("ok      Alpine starts from its CD %s and the power button: %d checks\n",
+           settings ? "with a UEFI, and uses its settings, a restart"
+                    : "and uses the clock, the network, the CD drive", checks);
     return 0;
 }

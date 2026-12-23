@@ -23,6 +23,12 @@ $files = @(
     @{ Name = 'alpine.iso' # Alpine 3.25.1, a small Linux: its CD for virtual machines. 71 MB
        From = 'https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-virt-3.25.1-x86_64.iso'
        Hash = '898A1DBCA84095F8D154FEB34C190D2E7D0C158057BF4013B41B666212D57352' }
+    @{ Name = 'uefi.fd.bz2' # OVMF, a UEFI for virtual machines, also from QEMU. 2.2 MB
+       From = 'https://raw.githubusercontent.com/qemu/qemu/v11.2.0/pc-bios/edk2-x86_64-code.fd.bz2'
+       Hash = 'D914D82A64328DCC1AE6F775D648E67642ED8A5B3486FD223866A45FA3EB2430' }
+    @{ Name = 'uefi-licenses.txt' # the licenses of OVMF and its parts. 43 KB
+       From = 'https://raw.githubusercontent.com/qemu/qemu/v11.2.0/pc-bios/edk2-licenses.txt'
+       Hash = '1DDEAED2E7D2E9ECB960BDFC1B8EE45387AFF70D056D985D145949AF3951657C' }
     @{ Name = 'seabios-COPYING.txt' # SeaBIOS's license, the LGPL, is in these two texts. The release
        # has SeaBIOS in it, so it needs them. 35 KB and 8 KB
        From = 'https://raw.githubusercontent.com/coreboot/seabios/rel-1.17.0/COPYING'
@@ -42,6 +48,17 @@ if (-not (Test-Path $disk)) {
     if ($LASTEXITCODE -ne 0) { throw "Can't open FD14-LiteUSB.zip" }
 }
 Write-Host 'ok      FD14LITE.img'
+
+# The UEFI is packed. Our own unpacker needs a check, too.
+$uefi = Join-Path $pc 'uefi.fd'
+if (-not (Test-Path $uefi)) {
+    & (Join-Path $PSScriptRoot 'unpack-bz2.ps1') "$uefi.bz2" "$uefi.new"
+    if ((Get-FileHash "$uefi.new").Hash -ne '3C50FF1F61152D1D859C091714B2EB491FCABA53AEFDB6449714DE12CC31DFAE') {
+        throw "uefi.fd wasn't unpacked right"
+    }
+    Move-Item "$uefi.new" $uefi
+}
+Write-Host 'ok      uefi.fd'
 
 # KolibriOS is a floppy disk: every byte of it, in one file.
 if (-not (Test-Path (Join-Path $pc 'kolibri.img'))) {

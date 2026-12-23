@@ -6,6 +6,7 @@
 //   cd = C:\Discs\games.iso
 //   network = nat
 //   clock = utc
+//   firmware = uefi
 // A path without a drive starts in the machine's folder.
 #ifndef MACHINES_H
 #define MACHINES_H
@@ -23,6 +24,7 @@
 #define LOG_FILE L"vm.log" // where vm.exe prints, in the machine's folder. See start.c
 #define PICTURE_FILE L"screen.png" // its last screen, from vm.exe
 #define MEMORY_FILE L"bios-settings.bin" // what the user saves in the setup of its BIOS
+#define UEFI_FILE L"uefi-settings.bin"   // and what its UEFI remembers
 #define USED_ROOM 40
 #define MEMORY_NORMAL 256 // in MB, if the file doesn't say it. The limits are those of vm.exe
 
@@ -31,6 +33,7 @@ typedef struct {
     wchar_t name[NAME_ROOM];
     int memory; // in MB, or 0 if the file doesn't say it
     bool has_utc_clock; // as Linux wants it. Windows and DOS want this PC's time
+    bool has_uefi; // it starts with a UEFI, the newer kind of BIOS
     bool has_network; // it can reach the internet, through this PC
     // As they are in the file. Empty if the machine doesn't have it.
     wchar_t disks[MACHINE_DISKS][PATH_ROOM];

@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #define POWER_PORT 0x600 // where SeaBIOS puts the chip. The tables must say the same
+#define POWER_PORT_UEFI 0xB000 // and where OVMF does
 #define POWER_PORT_COUNT 64
 
 // Positions of the parts that we have.

@@ -124,6 +124,10 @@ static void print_sizes(HWND window)
     printf("Its picture has %ld x %ld pixels, in a window of %ld x %ld%s. The PC's screen has %d x %d.\n",
            picture.right, picture.bottom, inside.right, inside.bottom, IsZoomed(frame) ? " (maximized)" : "",
            GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    // Once, the picture was moved by exactly the window's frame and toolbar. See ROADMAP.md.
+    POINT origin = {0};
+    GetViewportOrgEx(canvas, &origin);
+    printf("Our canvas starts at %ld, %ld. It should be 0, 0.\n", origin.x, origin.y);
 }
 
 // The text says "?" for everything that isn't a letter of the font, so keep the picture too. It's next
@@ -199,14 +203,22 @@ bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATI
     return started;
 }
 
-bool screen_log_has(const char *expected)
+const char *screen_read_log(void)
 {
-    static char text[0x10000];
+    static char text[0x20000];
     FILE *file = fopen(screen_log, "rb");
     size_t size = file ? fread(text, 1, sizeof(text) - 1, file) : 0;
     if (file) fclose(file);
     text[size] = 0;
-    return strstr(text, expected) != NULL;
+    for (size_t i = 0; i < size; i++) {
+        if (!text[i]) text[i] = ' '; // a guest may write zeros, and they would end the text
+    }
+    return text;
+}
+
+bool screen_log_has(const char *expected)
+{
+    return strstr(screen_read_log(), expected) != NULL;
 }
 
 void screen_expect_off(HANDLE process)

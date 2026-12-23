@@ -31,7 +31,7 @@ static HRESULT CALLBACK emulator_memory(void *context, WHV_EMULATOR_MEMORY_ACCES
         else memcpy(access->Data, ram, size);
         return S_OK;
     }
-    if (!is_write && hv->rom && address >= hv->rom_address
+    if (!is_write && hv->rom && address >= hv->rom_address + hv->rom_hidden
         && address - hv->rom_address <= hv->rom_size - size) {
         memcpy(access->Data, hv->rom + (address - hv->rom_address), size);
         return S_OK;
