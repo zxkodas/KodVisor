@@ -178,6 +178,7 @@ void pit_write(Pit *pit, uint16_t offset, uint8_t value, uint64_t now)
         count = value << 8 | counter->low_byte;
     }
     counter->count = count ? count : 0x10000; // 0 means the maximum, which needs 17 bits
+    if (offset == 0) pit->quiet_until = 0; // that was for the old count
     if (!starts_with_gate(counter)) start(counter, now);
 }
 
@@ -213,7 +214,9 @@ uint8_t pit_read_control(const Pit *pit, uint64_t now)
 uint64_t pit_next_tick(const Pit *pit)
 {
     const PitCounter *counter = &pit->counters[0];
-    return counter->tick_taken ? PIT_NEVER : counter->next_zero;
+    if (counter->tick_taken) return PIT_NEVER;
+    // Only ticks that repeat can come too close to each other.
+    return repeats(counter) && pit->quiet_until > counter->next_zero ? pit->quiet_until : counter->next_zero;
 }
 
 bool pit_take_tick(Pit *pit, uint64_t now)
@@ -225,6 +228,12 @@ bool pit_take_tick(Pit *pit, uint64_t now)
     if (repeats(counter)) plan_next_zero(counter, counter->next_zero);
     else counter->tick_taken = true;
     return true;
+}
+
+void pit_hold_ticks(Pit *pit, uint64_t now)
+{
+    uint64_t period = pit->counters[0].count * NANOSECONDS_PER_SECOND / COUNTS_PER_SECOND;
+    pit->quiet_until = now + period / 4;
 }
 
 void pit_forget_late_ticks(Pit *pit, uint64_t now)

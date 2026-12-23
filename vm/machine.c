@@ -249,6 +249,9 @@ static void update_timer(Machine *machine)
         // kept: the PIC remembers it until the guest listens.
         pit_forget_late_ticks(&machine->pit, now);
     }
+    if (pic_is_waiting(&machine->pic, IRQ_TIMER) || pic_is_in_service(&machine->pic, IRQ_TIMER)) {
+        pit_hold_ticks(&machine->pit, now);
+    }
     if (!pic_is_waiting(&machine->pic, IRQ_TIMER) && pit_take_tick(&machine->pit, now)) {
         pic_raise(&machine->pic, IRQ_TIMER);
     }

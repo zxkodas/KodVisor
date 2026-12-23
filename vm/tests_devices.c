@@ -224,6 +224,29 @@ static void test_serial_reasons(void)
     CHECK(serial_take_call(&serial), false);
 }
 
+// The PC was busy, so three ticks are late. They all come, but the guest can work in between.
+static void test_pit_late_ticks(void)
+{
+    const uint64_t ms = 1000000, period = 54925401; // 65536 counts, as DOS has it
+    Pit pit;
+    pit_init(&pit);
+    pit_write(&pit, 3, 0x34, 0);
+    pit_write(&pit, 0, 0, 0);
+    pit_write(&pit, 0, 0, 0);
+    CHECK(pit_take_tick(&pit, period - 1), false);
+    CHECK(pit_take_tick(&pit, 4 * period), true);
+    uint64_t now = 4 * period + ms; // the guest is done with the first one after 1 ms
+    pit_hold_ticks(&pit, now);
+    CHECK(pit_take_tick(&pit, now), false);
+    CHECK(pit_next_tick(&pit), now + period / 4);
+    CHECK(pit_take_tick(&pit, now + period / 4), true);
+    now += period / 4;
+    CHECK(pit_take_tick(&pit, now), true); // nobody held this one
+    pit_hold_ticks(&pit, now);
+    CHECK(pit_next_tick(&pit) > 4 * period, true); // the next one is on time again
+    CHECK(pit_take_tick(&pit, 5 * period), true);
+}
+
 static void test_pit_once(void)
 {
     Pit pit;
@@ -384,6 +407,7 @@ void test_devices(void)
     test_pic();
     test_second_pic();
     test_pit();
+    test_pit_late_ticks();
     test_pit_once();
     test_pit_reading();
     test_pit_counter_2();

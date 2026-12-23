@@ -51,6 +51,17 @@ A key can arrive after the check and before the sleep. Then the guest sleeps alt
 
 Bugs like this depend on exact timing, so they can hide for months. They are the hard part of writing an OS.
 
+## A trap of our own: two ticks at once
+
+FreeDOS sometimes froze when it restarted the PC, and for days nobody knew why. Its program FDAPM waits like this, here written as C:
+
+```c
+end = ticks + 18; // about one second
+while (ticks != end) { }
+```
+
+`!=` is the problem. When Windows was busy, our VM was late, and gave the guest two ticks with nothing in between. So `ticks` jumped from 17 to 19, and FDAPM waited for a number that was already gone. On a real PC that can't happen, so the mistake was ours: a VM must also copy the *rhythm* of a real PC. Now `pit_hold_ticks` in [pit.c](../../vm/pit.c) leaves some time after each tick.
+
 ## Try it
 
 ```powershell

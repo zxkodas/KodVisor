@@ -129,6 +129,7 @@ typedef struct {
 
 typedef struct {
     PitCounter counters[PIT_COUNTER_COUNT]; // only the first one interrupts the CPU
+    uint64_t quiet_until; // no tick before this time. See pit_hold_ticks
     bool speaker;
 } Pit;
 
@@ -149,6 +150,12 @@ uint64_t pit_next_tick(const Pit *pit);
 // to get the next one.
 bool pit_take_tick(Pit *pit, uint64_t now);
 void pit_forget_late_ticks(Pit *pit, uint64_t now);
+
+// Call this while the guest is busy with a tick. When it's done, a late tick still waits for a moment,
+// a quarter of the normal time between two. Without that, two of them could come with nothing in
+// between, which never happens on a real PC. DOS programs that wait for one exact number of the
+// clock would miss it, and wait for an hour.
+void pit_hold_ticks(Pit *pit, uint64_t now);
 
 // --- RTC: the clock with the date ---
 // A real one has a battery, so it knows the date even after the PC was off. Ours copies
