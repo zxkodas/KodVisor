@@ -1,4 +1,4 @@
-# The systems with a window: FreeDOS, KolibriOS, ReactOS, Windows XP, and the launcher.
+# The systems with a window: FreeDOS, KolibriOS, ReactOS, Windows XP, Alpine, and the launcher.
 # test.ps1 starts it, after the build. It can also run alone.
 $ErrorActionPreference = 'Stop'
 $root  = Split-Path $PSScriptRoot
@@ -73,6 +73,14 @@ if ((Test-Path $bios) -and (Test-Path $floppy)) {
     Invoke-TestProgram 'vm-tests-kolibri' "$build\vm.exe" $bios $vgabios $floppy
 } else {
     Write-Result 'KolibriOS' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
+}
+
+# It runs from the CD and never writes on it, so this one needs no copy.
+$alpine = Join-Path $root 'pc\alpine.iso'
+if ((Test-Path $bios) -and (Test-Path $alpine)) {
+    Invoke-TestProgram 'vm-tests-alpine' "$build\vm.exe" $bios $vgabios $alpine "$build\tests-alpine.log"
+} else {
+    Write-Result 'Alpine' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
 }
 if ($launcherTest) {
     Complete-TestProgram $launcherTest

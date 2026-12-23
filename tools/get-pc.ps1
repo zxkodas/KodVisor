@@ -1,4 +1,4 @@
-# Downloads what stages 4 and 5 need into the pc folder.
+# Downloads what stages 4, 5 and 6 need into the pc folder.
 # SeaBIOS is free software (LGPL). We use the copy that QEMU, another VM program, has ready.
 $files = @(
     @{ Name = 'bios-256k.bin' # SeaBIOS 1.17.0, 256 KB
@@ -20,6 +20,9 @@ $files = @(
     @{ Name = 'reactos-bootcd.zip' # ReactOS 0.4.15, a free system like Windows: its install CD. 117 MB
        From = 'https://downloads.sourceforge.net/project/reactos/ReactOS/0.4.15/ReactOS-0.4.15-release-1-gdbb43bbaeb2-x86-iso.zip'
        Hash = '2BE97D87FD43C93185AA841C1742FE9265C58ABA0E517E20122DF19D9ADD1935' }
+    @{ Name = 'alpine.iso' # Alpine 3.25.1, a small Linux: its CD for virtual machines. 71 MB
+       From = 'https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-virt-3.25.1-x86_64.iso'
+       Hash = '898A1DBCA84095F8D154FEB34C190D2E7D0C158057BF4013B41B666212D57352' }
     @{ Name = 'seabios-COPYING.txt' # SeaBIOS's license, the LGPL, is in these two texts. The release
        # has SeaBIOS in it, so it needs them. 35 KB and 8 KB
        From = 'https://raw.githubusercontent.com/coreboot/seabios/rel-1.17.0/COPYING'
