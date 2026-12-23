@@ -27,6 +27,7 @@ typedef struct {
     bool is_new; // the machine doesn't exist yet
     DiskKind disk_kind;
     bool has_network;
+    bool has_utc_clock;
     wchar_t texts[FIELD_COUNT][PATH_ROOM];
     const wchar_t *mistakes[FIELD_COUNT]; // or NULL
     SavedMachine machine; // as it is saved. It also has the folder

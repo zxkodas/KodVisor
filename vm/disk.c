@@ -36,9 +36,11 @@ static void reset(Disk *disk)
 {
     memset(disk->registers, 0, sizeof(disk->registers));
     memset(disk->previous, 0, sizeof(disk->previous));
-    uint8_t change = disk->cd.change; // the guest must hear about a new disc even after a reset
+    // The guest must hear about a new disc even after a reset.
+    uint8_t change = disk->cd.change, event = disk->cd.event;
     memset(&disk->cd, 0, sizeof(disk->cd));
     disk->cd.change = change;
+    disk->cd.event = event;
     // Guests look at these to know what is connected. A CD drive has other numbers.
     disk->registers[COUNT] = 1;
     disk->registers[SECTOR_LOW] = 1;

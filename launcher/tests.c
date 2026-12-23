@@ -102,6 +102,9 @@ static void test_reading(void)
     write_ini(folder, "network = none");
     CHECK(machine_read(folder, &machine), true);
     CHECK(machine.problem == NULL && !machine.has_network, true);
+    write_ini(folder, "clock = noon");
+    CHECK(machine_read(folder, &machine), true);
+    CHECK(machine.problem != NULL, true);
     write_ini(folder, "network = wifi");
     CHECK(machine_read(folder, &machine), true);
     CHECK(machine.problem != NULL, true);
@@ -130,7 +133,7 @@ static void test_writing(void)
     wcscpy(machine.disks[1], L"C:\\some folder\\second.img");
     wcscpy(machine.cd, L"..\\disc.iso");
     machine.memory = 2048;
-    machine.has_network = true;
+    machine.has_network = machine.has_utc_clock = true;
     for (int i = 0; i < ARRAYSIZE(names); i++) {
         memset(machine.name, 0, sizeof(machine.name)); // memcmp also sees what is after the text
         wcscpy(machine.name, names[i]);
@@ -303,6 +306,8 @@ static void test_form(void)
     CHECK(form.disk_kind, DISK_FILE);
     CHECK(form.has_network, true);
     form.has_network = false;
+    CHECK(form.has_utc_clock, false);
+    form.has_utc_clock = true;
     CHECK(form_check(&form), FIELD_COUNT); // "disk.img" is in the machine's folder
     wcscpy(form.texts[FIELD_NAME], L"Other");
     wcscpy(form.texts[FIELD_CD], L"");
@@ -317,6 +322,7 @@ static void test_form(void)
     CHECK_TEXT(machine.disks[1], L"D:\\second.img");
     CHECK_TEXT(machine.cd, L"");
     CHECK(machine.has_network, false);
+    CHECK(machine.has_utc_clock, true);
     machine_full_path(machine.folder, L"disk 2.img", path);
     CHECK(size_of(path), 1024 * 1024);
 
@@ -365,10 +371,10 @@ static void test_command(void)
     wcscpy(machine.floppy, L"..\\f.img");
     wcscpy(machine.name, L"My \"PC\" \xF1");
     machine.memory = 512;
-    machine.has_network = true;
+    machine.has_network = machine.has_utc_clock = true;
     const wchar_t *const all[] = {
         START, L"--disk", FOLDER L"\\disk one.img", L"--disk", L"D:\\ends\\with\\slash\\",
-        L"--memory", L"512", L"--network", L"nat", L"--name", L"My \"PC\" \xF1", L"--cd", L"\\\\server\\cds\\\xF1 \"odd\".iso",
+        L"--memory", L"512", L"--network", L"nat", L"--clock", L"utc", L"--name", L"My \"PC\" \xF1", L"--cd", L"\\\\server\\cds\\\xF1 \"odd\".iso",
         L"--floppy", L"C:\\Users\\Some One\\100% & more\\f.img"
     };
     check_command(&machine, &programs, all, ARRAYSIZE(all));
@@ -377,7 +383,7 @@ static void test_command(void)
         START, L"--disk", FOLDER L"\\disk one.img", L"--disk", L"D:\\ends\\with\\slash\\",
         L"--memory", L"512", L"--name", L"My \"PC\" \xF1", L"--floppy", L"C:\\Users\\Some One\\100% & more\\f.img"
     };
-    machine.has_network = false;
+    machine.has_network = machine.has_utc_clock = false;
     check_command(&machine, &programs, no_drive, ARRAYSIZE(no_drive));
 
     static wchar_t command[COMMAND_ROOM];

@@ -1,7 +1,7 @@
 // The CD drive. It only reads, and it does each command at once, like the hard disk.
-// Missing, because nothing we run needs it yet: a guest that opens the drive itself, and the
-// commands that ask about its features (MODE SENSE, GET CONFIGURATION).
-#include "atapi.h"
+// This file has the connection, and the commands that do something. Those that only ask something are
+// in atapi_answers.c.
+#include "atapi_parts.h"
 
 #include "disk_ports.h"
 
@@ -21,26 +21,12 @@
 
 // The commands inside a packet. SCSI drives have them since the 1980s.
 #define TEST_UNIT_READY 0x00
-#define REQUEST_SENSE 0x03
-#define INQUIRY 0x12
 #define START_STOP_UNIT 0x1B
+#define MOVE_TRAY 0x02 // in its byte 4: the guest wants the tray in or out
+#define TRAY_IN 0x01   // and this says which one
 #define PREVENT_REMOVAL 0x1E
-#define READ_CAPACITY 0x25
 #define READ_10 0x28
-#define READ_TOC 0x43
 #define READ_12 0xA8
-
-// Why a command failed: "sense" keys, and a code that says more.
-#define SENSE_NOT_READY 2
-#define SENSE_MEDIUM_ERROR 3
-#define SENSE_ILLEGAL_REQUEST 5
-#define SENSE_ATTENTION 6 // something happened that the guest didn't do
-#define CODE_UNREADABLE 0x11
-#define CODE_BAD_COMMAND 0x20
-#define CODE_BAD_ADDRESS 0x21
-#define CODE_BAD_FIELD 0x24
-#define CODE_CHANGED 0x28
-#define CODE_NO_DISC 0x3A
 
 // A drive can't call the guest when the user changes the disc. It says it with an error on the next
 // command. We say two things, one after the other, as if the drive had been open for a moment:
@@ -55,13 +41,8 @@ void atapi_set_signature(Disk *disk)
     disk->registers[SECTOR_HIGH] = 0xEB;
 }
 
-static uint32_t block_count(const Disk *disk)
-{
-    return (uint32_t)(disk->storage.sector_count / (CD_BLOCK_SIZE / SECTOR_SIZE));
-}
-
 // The ends of a command. The guest always gets an interrupt, and then reads the status.
-static void finish(Disk *disk)
+void atapi_finish(Disk *disk)
 {
     disk->registers[COUNT] = REASON_DONE;
     disk->status = STATUS_READY;
@@ -70,7 +51,7 @@ static void finish(Disk *disk)
     disk->dma.pending = false;
 }
 
-static void fail(Disk *disk, uint8_t key, uint8_t code)
+void atapi_fail(Disk *disk, uint8_t key, uint8_t code)
 {
     disk->cd.sense_key = key;
     disk->cd.sense_code = code;
@@ -94,22 +75,23 @@ void atapi_change_disc(Disk *disk, const DiskStorage *storage)
 {
     disk->storage = *storage;
     disk->cd.change = storage->sector_count ? CHANGE_SAY_EMPTY : CHANGE_NONE;
+    disk->cd.event = storage->sector_count ? EVENT_NEW_DISC : EVENT_NO_DISC;
     // A command may be in the middle of the old disc. It gets what the drive has read already, and
     // then it fails, because load_block looks for this.
     disk->cd.lost_disc = disk->cd.blocks_left > 0;
 }
 
 // Before a command that needs a disc. Returns false if it can't go on, and tells the guest why.
-static bool has_disc(Disk *disk)
+bool atapi_has_disc(Disk *disk)
 {
     if (!disk->storage.sector_count || disk->cd.change == CHANGE_SAY_EMPTY) {
         if (disk->cd.change == CHANGE_SAY_EMPTY) disk->cd.change = CHANGE_SAY_NEW;
-        fail(disk, SENSE_NOT_READY, CODE_NO_DISC);
+        atapi_fail(disk, SENSE_NOT_READY, CODE_NO_DISC);
         return false;
     }
     if (disk->cd.change == CHANGE_SAY_NEW) {
         disk->cd.change = CHANGE_NONE;
-        fail(disk, SENSE_ATTENTION, CODE_CHANGED);
+        atapi_fail(disk, SENSE_ATTENTION, CODE_CHANGED);
         return false;
     }
     return true;
@@ -120,14 +102,14 @@ static bool load_block(Disk *disk)
 {
     const int parts = CD_BLOCK_SIZE / SECTOR_SIZE;
     if (disk->cd.lost_disc) {
-        fail(disk, SENSE_NOT_READY, CODE_NO_DISC);
+        atapi_fail(disk, SENSE_NOT_READY, CODE_NO_DISC);
         return false;
     }
     for (int i = 0; i < parts; i++) {
         uint64_t sector = (uint64_t)disk->cd.next_block * parts + i;
         disk->uses++;
         if (!disk->storage.read(disk->storage.context, sector, disk->cd.data + i * SECTOR_SIZE)) {
-            fail(disk, SENSE_MEDIUM_ERROR, CODE_UNREADABLE);
+            atapi_fail(disk, SENSE_MEDIUM_ERROR, CODE_UNREADABLE);
             return false;
         }
     }
@@ -168,7 +150,7 @@ static void continue_transfer(Disk *disk)
     }
     if (disk->cd.position == disk->cd.size) {
         if (!disk->cd.blocks_left) {
-            finish(disk);
+            atapi_finish(disk);
             return;
         }
         if (!load_block(disk)) return;
@@ -177,7 +159,7 @@ static void continue_transfer(Disk *disk)
 }
 
 // Sends "size" bytes of "data", or fewer if the guest asked for fewer.
-static void send(Disk *disk, uint32_t size, uint32_t most)
+void atapi_send(Disk *disk, uint32_t size, uint32_t most)
 {
     disk->cd.size = size < most ? size : most;
     disk->cd.position = 0;
@@ -196,119 +178,14 @@ uint32_t atapi_dma_part(Disk *disk, uint8_t **bytes)
 
 void atapi_dma_end(Disk *disk, bool worked)
 {
-    if (worked) finish(disk);
-    else fail(disk, SENSE_ILLEGAL_REQUEST, CODE_BAD_FIELD);
-}
-
-static void put_big(uint8_t *to, uint32_t value)
-{
-    for (int i = 0; i < 4; i++) to[i] = (uint8_t)(value >> (24 - 8 * i));
-}
-
-static uint32_t get_big(const uint8_t *from, int size)
-{
-    uint32_t value = 0;
-    for (int i = 0; i < size; i++) value = value << 8 | from[i];
-    return value;
-}
-
-static void request_sense(Disk *disk)
-{
-    uint8_t *data = disk->cd.data;
-    memset(data, 0, 18);
-    data[0] = 0x70;
-    data[2] = disk->cd.sense_key;
-    data[7] = 10; // how many bytes follow
-    data[12] = disk->cd.sense_code;
-    disk->cd.sense_key = disk->cd.sense_code = 0; // now the guest knows
-    send(disk, 18, disk->cd.packet[4]);
-}
-
-// Texts have a fixed size, with spaces at the end. In the answer to IDENTIFY, the two letters of
-// each pair are swapped, like in disk.c.
-static void set_text(uint8_t *to, int size, const char *text, bool swapped)
-{
-    for (int i = 0; i < size; i++) to[swapped ? i ^ 1 : i] = *text ? (uint8_t)*text++ : ' ';
-}
-
-static void inquiry(Disk *disk)
-{
-    uint8_t *data = disk->cd.data;
-    memset(data, 0, 36);
-    data[0] = 0x05; // a CD drive
-    data[1] = 0x80; // the disc can be taken out
-    data[3] = 0x21; // the form of this answer
-    data[4] = 31;   // how many bytes follow
-    set_text(data + 8, 8, "KodVisor", false);
-    set_text(data + 16, 16, "Virtual CD-ROM", false);
-    set_text(data + 32, 4, "1.0", false);
-    send(disk, 36, disk->cd.packet[4]);
-}
-
-static void read_capacity(Disk *disk)
-{
-    put_big(disk->cd.data, block_count(disk) - 1); // the number of the last block
-    put_big(disk->cd.data + 4, CD_BLOCK_SIZE);
-    send(disk, 8, 8);
-}
-
-// Addresses on a CD are minutes, seconds and frames (75 per second), and they start 2 seconds
-// late. Some programs ask for those, others for block numbers.
-static void put_address(uint8_t *to, uint32_t block, bool as_time)
-{
-    if (!as_time) {
-        put_big(to, block);
-        return;
-    }
-    block += 150;
-    to[0] = 0;
-    to[1] = (uint8_t)(block / (75 * 60));
-    to[2] = (uint8_t)(block / 75 % 60);
-    to[3] = (uint8_t)(block % 75);
-}
-
-// The table of contents: a list of tracks. The CD has just one, with data. 0xAA is how a CD
-// calls the point where its tracks end.
-static void read_toc(Disk *disk)
-{
-    const uint8_t *packet = disk->cd.packet;
-    bool as_time = packet[1] & 2;
-    int format = packet[2] & 0x0F;
-    if (format == 0) format = packet[9] >> 6; // old programs say it here
-    uint8_t first = packet[6];
-    uint8_t *data = disk->cd.data;
-    memset(data, 0, 20);
-    int size;
-    if (format == 1) { // the last session. A CD can be written in several turns
-        size = 12;
-        data[2] = data[3] = 1;
-        data[5] = 0x14;
-        data[6] = 1;
-    } else if (format == 0 && (first <= 1 || first == 0xAA)) {
-        size = first == 0xAA ? 12 : 20;
-        uint8_t *track = data + 4;
-        data[2] = data[3] = 1;
-        if (first != 0xAA) {
-            track[1] = 0x14;
-            track[2] = 1;
-            put_address(track + 4, 0, as_time);
-            track += 8;
-        }
-        track[1] = 0x14;
-        track[2] = 0xAA;
-        put_address(track + 4, block_count(disk), as_time);
-    } else {
-        fail(disk, SENSE_ILLEGAL_REQUEST, CODE_BAD_FIELD);
-        return;
-    }
-    data[1] = (uint8_t)(size - 2); // how many bytes follow
-    send(disk, (uint32_t)size, (uint32_t)get_big(packet + 7, 2));
+    if (worked) atapi_finish(disk);
+    else atapi_fail(disk, SENSE_ILLEGAL_REQUEST, CODE_BAD_FIELD);
 }
 
 static void read_blocks(Disk *disk, uint32_t first, uint32_t count)
 {
-    if ((uint64_t)first + count > block_count(disk)) {
-        fail(disk, SENSE_ILLEGAL_REQUEST, CODE_BAD_ADDRESS);
+    if ((uint64_t)first + count > atapi_block_count(disk)) {
+        atapi_fail(disk, SENSE_ILLEGAL_REQUEST, CODE_BAD_ADDRESS);
         return;
     }
     disk->cd.next_block = first;
@@ -317,60 +194,44 @@ static void read_blocks(Disk *disk, uint32_t first, uint32_t count)
     continue_transfer(disk);
 }
 
+// Our drive has no tray. When the guest opens it ("Eject"), the disc is out at once, as if the user
+// had been waiting for it. The window notices, and closes the file. Only the user can put one in.
+static void start_or_stop(Disk *disk, uint8_t what)
+{
+    bool wants_out = (what & (MOVE_TRAY | TRAY_IN)) == MOVE_TRAY;
+    if (wants_out && disk->cd.is_locked) {
+        atapi_fail(disk, SENSE_ILLEGAL_REQUEST, CODE_LOCKED);
+        return;
+    }
+    if (wants_out) atapi_change_disc(disk, &(DiskStorage){0});
+    atapi_finish(disk);
+}
+
 // The packet is complete.
 static void run_packet(Disk *disk)
 {
     const uint8_t *packet = disk->cd.packet;
     switch (packet[0]) {
     case TEST_UNIT_READY:
-        if (has_disc(disk)) finish(disk);
+        if (atapi_has_disc(disk)) atapi_finish(disk);
         break;
-    case START_STOP_UNIT: // there's no tray to open
-    case PREVENT_REMOVAL:
-        finish(disk);
+    case START_STOP_UNIT:
+        start_or_stop(disk, packet[4]);
         break;
-    case REQUEST_SENSE:
-        request_sense(disk);
-        break;
-    case INQUIRY:
-        inquiry(disk);
-        break;
-    case READ_CAPACITY:
-        if (has_disc(disk)) read_capacity(disk);
-        break;
-    case READ_TOC:
-        if (has_disc(disk)) read_toc(disk);
+    case PREVENT_REMOVAL: // systems do this while they use a disc
+        disk->cd.is_locked = packet[4] & 1;
+        atapi_finish(disk);
         break;
     case READ_10:
-        if (has_disc(disk)) read_blocks(disk, get_big(packet + 2, 4), get_big(packet + 7, 2));
+        if (atapi_has_disc(disk)) read_blocks(disk, atapi_get_big(packet + 2, 4), atapi_get_big(packet + 7, 2));
         break;
     case READ_12:
-        if (has_disc(disk)) read_blocks(disk, get_big(packet + 2, 4), get_big(packet + 6, 4));
+        if (atapi_has_disc(disk)) read_blocks(disk, atapi_get_big(packet + 2, 4), atapi_get_big(packet + 6, 4));
         break;
     default:
-        fail(disk, SENSE_ILLEGAL_REQUEST, CODE_BAD_COMMAND);
+        if (!atapi_answer(disk)) atapi_fail(disk, SENSE_ILLEGAL_REQUEST, CODE_BAD_COMMAND);
         break;
     }
-}
-
-static void identify_packet(Disk *disk)
-{
-    uint8_t *data = disk->cd.data;
-    memset(data, 0, SECTOR_SIZE);
-    data[0] = 0x80; // word 0: a drive with packets,
-    data[1] = 0x85; // that is a CD drive (type 5), with a disc that can be taken out
-    set_text(data + 20, 20, "1", true); // serial number
-    set_text(data + 46, 8, "1.0", true);
-    set_text(data + 54, 40, "VM CD-ROM", true);
-    data[98] = 0x00; // word 49: it knows block numbers
-    data[99] = 0x03; // and DMA
-    data[106] = 0x04; // word 53: word 88 is filled
-    uint16_t multiword, ultra;
-    disk_dma_speeds(disk, &multiword, &ultra);
-    data[126] = (uint8_t)multiword, data[127] = (uint8_t)(multiword >> 8); // word 63
-    data[176] = (uint8_t)ultra, data[177] = (uint8_t)(ultra >> 8);         // word 88
-    disk->cd.limit = SECTOR_SIZE; // always all at once
-    send(disk, SECTOR_SIZE, SECTOR_SIZE);
 }
 
 void atapi_command(Disk *disk, uint8_t command)
@@ -393,7 +254,7 @@ void atapi_command(Disk *disk, uint8_t command)
         disk->status = STATUS_READY | STATUS_DATA;
         break; // no interrupt now: the guest is waiting for this and looks at the status
     case IDENTIFY_PACKET:
-        identify_packet(disk);
+        atapi_identify(disk);
         break;
     case DEVICE_RESET:
         atapi_set_signature(disk);
@@ -402,7 +263,7 @@ void atapi_command(Disk *disk, uint8_t command)
         disk->is_calling = true;
         break;
     case SET_FEATURES:
-        if (disk_set_features(disk)) finish(disk);
+        if (disk_set_features(disk)) atapi_finish(disk);
         else refuse(disk);
         break;
     default: // all the commands for hard disks

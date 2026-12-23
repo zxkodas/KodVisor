@@ -5,6 +5,7 @@
 //   disk = disk.img
 //   cd = C:\Discs\games.iso
 //   network = nat
+//   clock = utc
 // A path without a drive starts in the machine's folder.
 #ifndef MACHINES_H
 #define MACHINES_H
@@ -29,6 +30,7 @@ typedef struct {
     wchar_t folder[PATH_ROOM];
     wchar_t name[NAME_ROOM];
     int memory; // in MB, or 0 if the file doesn't say it
+    bool has_utc_clock; // as Linux wants it. Windows and DOS want this PC's time
     bool has_network; // it can reach the internet, through this PC
     // As they are in the file. Empty if the machine doesn't have it.
     wchar_t disks[MACHINE_DISKS][PATH_ROOM];

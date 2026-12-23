@@ -14,7 +14,7 @@
 #define NORMAL_WIDTH 1196 // in pixels of a normal screen
 #define NORMAL_HEIGHT 707
 #define SMALLEST_WIDTH 480
-#define SMALLEST_HEIGHT 594
+#define SMALLEST_HEIGHT 648
 
 static Launcher launcher; // "static" because they're big. They start with zeros
 static Canvas canvas;

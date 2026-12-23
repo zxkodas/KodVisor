@@ -263,6 +263,101 @@ static void test_change(Disk *disk)
     expect_done(disk);
 }
 
+// What the drive can do, as Linux asks it when it finds one.
+static void test_abilities(Disk *disk)
+{
+    uint8_t answer[256];
+    uint8_t mode[12] = {0x5A, 0, 0x2A, 0, 0, 0, 0, 0, 128};
+    CHECK(answer_of(disk, mode, answer), 28);
+    CHECK(answer[1], 26); // the bytes after the first two
+    CHECK(answer[8] == 0x2A && answer[9] == 18, true);
+    CHECK(answer[10] & 8, 8); // it reads DVDs
+    CHECK(answer[14], 0x29); // a tray that can open and be locked
+    mode[2] = 0x3F; // all pages
+    CHECK(answer_of(disk, mode, answer), 36);
+    CHECK(answer[8] == 0x01 && answer[16] == 0x2A, true);
+    mode[8] = 10; // the guest has room for 10 bytes only
+    CHECK(answer_of(disk, mode, answer), 10);
+    mode[2] = 0x05; // a page for drives that write
+    send_packet(disk, 0xFFFE, mode);
+    expect_failure(disk, 5, 0x24);
+    mode[2] = 0xEA; // the saved settings
+    send_packet(disk, 0xFFFE, mode);
+    expect_failure(disk, 5, 0x39);
+
+    uint8_t configuration[12] = {0x46, 0, 0, 0, 0, 0, 0, 0, 128};
+    CHECK(answer_of(disk, configuration, answer), 40);
+    CHECK(answer[3], 36);
+    CHECK(answer[7], 0x08); // the disc is a CD
+    CHECK(answer[14], 0);   // so not a DVD
+    CHECK(answer[18], 1);
+    CHECK(answer[21] == 1 && answer[33] == 3, true); // the numbers of the other two entries
+    configuration[1] = 2; // only one entry:
+    configuration[3] = 3; // number 3
+    CHECK(answer_of(disk, configuration, answer), 16);
+    CHECK(answer[9], 3);
+    configuration[3] = 9; // one that we don't have
+    CHECK(answer_of(disk, configuration, answer), 8);
+    static DiskStorage dvd = {.sector_count = 8000000, .context = sectors, .read = fake_read, .write = fake_write};
+    DiskStorage old = disk->storage;
+    disk->storage = dvd;
+    CHECK(answer_of(disk, configuration, answer), 8);
+    CHECK(answer[7], 0x10);
+    disk->storage = old;
+}
+
+// The answer has the number of what happened, and whether there is a disc.
+static void expect_news(Disk *disk, uint8_t event, bool has_disc)
+{
+    uint8_t answer[8], news[12] = {0x4A, 1, 0, 0, 0x10, 0, 0, 0, 8};
+    CHECK(answer_of(disk, news, answer), 8);
+    CHECK(answer[1] == 4 && answer[2] == 4 && answer[3] == 0x10, true);
+    CHECK(answer[4], event);
+    CHECK(answer[5], has_disc ? 2 : 0);
+}
+
+static void test_eject(Disk *disk)
+{
+    uint8_t answer[8], ready[12] = {0};
+    uint8_t lock[12] = {0x1E, 0, 0, 0, 1}, tray[12] = {0x1B, 0, 0, 0, 2};
+    disk_restart(disk);
+    expect_news(disk, 0, true);
+    send_packet(disk, 2048, lock);
+    expect_done(disk);
+    send_packet(disk, 2048, tray);
+    expect_failure(disk, 5, 0x53); // it's locked
+    lock[4] = 0;
+    send_packet(disk, 2048, lock);
+    expect_done(disk);
+    tray[4] = 1; // it only starts to turn
+    send_packet(disk, 2048, tray);
+    expect_done(disk);
+    CHECK(disk->storage.sector_count > 0, true);
+    tray[4] = 2;
+    send_packet(disk, 2048, tray);
+    expect_done(disk);
+    CHECK(disk->storage.sector_count, 0);
+    send_packet(disk, 2048, ready);
+    expect_failure(disk, 2, 0x3A);
+    expect_news(disk, 3, false);
+    expect_news(disk, 0, false); // each one is told once
+    tray[4] = 3; // the guest can't bring the disc back
+    send_packet(disk, 2048, tray);
+    expect_done(disk);
+    CHECK(disk->storage.sector_count, 0);
+    atapi_change_disc(disk, &other_disc);
+    disk_write_control(disk, 0x04); // a reset doesn't hide this either
+    disk_write_control(disk, 0);
+    expect_news(disk, 2, true);
+
+    uint8_t news[12] = {0x4A, 1, 0, 0, 0x02, 0, 0, 0, 8}; // about something else
+    CHECK(answer_of(disk, news, answer), 4);
+    CHECK(answer[2], 0x80);
+    news[1] = 0; // waiting for news
+    send_packet(disk, 2048, news);
+    expect_failure(disk, 5, 0x24);
+}
+
 static void test_file(void)
 {
     char path[512];
@@ -304,6 +399,8 @@ void test_cd(void)
     test_reading(&disk);
     test_toc(&disk);
     test_mistakes(&disk);
+    test_abilities(&disk);
     test_change(&disk);
+    test_eject(&disk);
     test_file();
 }

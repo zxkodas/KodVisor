@@ -22,6 +22,7 @@ LRESULT CALLBACK frame_handle_message(HWND handle, UINT message, WPARAM wparam, 
 void frame_redraw(Window *window); // after something in the bars changed
 
 void tools_prepare(Window *window); // before the window opens
+void tools_lost_cd(Window *window); // the guest took the disc out itself
 void tools_use(Window *window, int tool);
 bool tools_is_shown(const Window *window, int tool); // is there such a button now?
 void tools_notice(Window *window, const wchar_t *text); // shows it in the status bar for a while

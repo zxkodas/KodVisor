@@ -66,6 +66,8 @@ typedef struct {
         bool by_dma; // the guest asked for the answer by DMA
         uint8_t sense_key, sense_code; // why the last command failed
         uint8_t change; // the guest still has to hear about another disc. See atapi.c
+        uint8_t event;  // the same, for guests that ask for news. See atapi_parts.h
+        bool is_locked; // the guest doesn't want to lose the disc now
     } cd;
     // The cable's part of the bus master (see disk_dma.c).
     struct {

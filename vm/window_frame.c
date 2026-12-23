@@ -273,6 +273,10 @@ static void update_status(Window *window)
     window->actions.look(window->context, &disk, &cd);
     bool has_changed = update_light(&window->disk.light, &disk, &window->disk.used_at, &window->disk.is_on);
     has_changed |= update_light(&window->cd.light, &cd, &window->cd.used_at, &window->cd.is_on);
+    if (*window->cd_name && !cd.is_there) {
+        tools_lost_cd(window);
+        has_changed = true;
+    }
     if (*window->notice && GetTickCount64() >= window->notice_end) {
         window->notice[0] = 0;
         has_changed = true;

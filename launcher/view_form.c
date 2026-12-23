@@ -11,7 +11,7 @@
 #define HINT_HEIGHT 18
 #define ROW_MIN 54 // a field and its hint
 #define ROW_MAX 70
-#define ROWS 7
+#define ROWS 8
 #define NUMBER_WIDTH 120
 #define BROWSE_WIDTH 96
 #define GAP 8
@@ -24,6 +24,7 @@ static const int rows[FIELD_COUNT] = {
 };
 #define KIND_ROW 2
 #define NETWORK_ROW 6
+#define CLOCK_ROW 7
 
 static int browse_item(Field field)
 {
@@ -84,9 +85,10 @@ void view_form_place(Launcher *launcher, Canvas *canvas)
     }
 
     static const wchar_t *const kinds[] = {L"New disk", L"A file", L"No disk"};
-    static const wchar_t *const networks[] = {L"On", L"Off"};
+    static const wchar_t *const networks[] = {L"On", L"Off"}, *const clocks[] = {L"Your time", L"UTC"};
     place_choice(launcher, canvas, KIND_ROW, ITEM_DISK_NEW, kinds, ARRAYSIZE(kinds), form->disk_kind);
     place_choice(launcher, canvas, NETWORK_ROW, ITEM_NETWORK_ON, networks, ARRAYSIZE(networks), !form->has_network);
+    place_choice(launcher, canvas, CLOCK_ROW, ITEM_CLOCK_LOCAL, clocks, ARRAYSIZE(clocks), form->has_utc_clock);
 
     int main_height = draw_scale(canvas, MAIN_BUTTON_HEIGHT), low = draw_scale(canvas, BUTTON_HEIGHT);
     int save = draw_scale(canvas, 128), cancel = draw_scale(canvas, 96);
@@ -135,9 +137,18 @@ static void draw_field(const Launcher *launcher, Canvas *canvas, Field field)
     }
 }
 
+// Below the buttons of a choice. "item" is the first one.
+static void draw_choice_hint(const Launcher *launcher, Canvas *canvas, int item, const wchar_t *text)
+{
+    RECT button = launcher->buttons[item].box;
+    RECT hint = {button.left, button.bottom + draw_scale(canvas, 1), form_box(launcher, canvas).right, 0};
+    hint.bottom = hint.top + draw_scale(canvas, HINT_HEIGHT);
+    draw_text(canvas, hint, text, FONT_SMALL, THEME_QUIET, DT_LEFT);
+}
+
 void view_form_draw(const Launcher *launcher, Canvas *canvas)
 {
-    static const wchar_t *const labels[ROWS] = {L"Name", L"Memory", L"Disk", NULL, L"CD", L"Floppy disk", L"Network"};
+    static const wchar_t *const labels[ROWS] = {L"Name", L"Memory", L"Disk", NULL, L"CD", L"Floppy disk", L"Network", L"Clock"};
     const Form *form = &launcher->form;
     RECT box = form_box(launcher, canvas);
     wchar_t title[NAME_ROOM + 10];
@@ -152,9 +163,7 @@ void view_form_draw(const Launcher *launcher, Canvas *canvas)
     for (int i = 0; i < FIELD_COUNT; i++) {
         if (form_has_field(form, i)) draw_field(launcher, canvas, i);
     }
-    RECT hint = launcher->buttons[ITEM_NETWORK_ON].box;
-    hint = view_box(hint.left, hint.bottom + draw_scale(canvas, 1), box.right - hint.left, draw_scale(canvas, HINT_HEIGHT));
-    draw_text(canvas, hint, L"Lets it use the internet and your home network", FONT_SMALL,
-              THEME_QUIET, DT_LEFT);
+    draw_choice_hint(launcher, canvas, ITEM_NETWORK_ON, L"Lets it use the internet and your home network");
+    draw_choice_hint(launcher, canvas, ITEM_CLOCK_LOCAL, L"Your time for Windows and DOS, and UTC for Linux");
     for (int i = ITEM_DISK_NEW; i <= ITEM_REMOVE; i++) view_draw_button(launcher, canvas, i);
 }

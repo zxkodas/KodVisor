@@ -100,6 +100,7 @@ bool start_make_command(const SavedMachine *machine, const Programs *programs, w
         if (!add_quoted(command, L"--memory") || !add_quoted(command, memory)) return false;
     }
     if (machine->has_network && (!add_quoted(command, L"--network") || !add_quoted(command, L"nat"))) return false;
+    if (machine->has_utc_clock && (!add_quoted(command, L"--clock") || !add_quoted(command, L"utc"))) return false;
     if (*machine->name && (!add_quoted(command, L"--name") || !add_quoted(command, machine->name))) return false;
     if (*machine->cd) {
         if (!add_file(command, L"--cd", folder, machine->cd)) return false;

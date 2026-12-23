@@ -37,6 +37,10 @@ static bool read_option(const char *option, const char *value, Options *options)
         options->has_network = strcmp(value, "nat") == 0;
         return options->has_network || strcmp(value, "none") == 0;
     }
+    if (strcmp(option, "--clock") == 0) {
+        options->has_utc_clock = strcmp(value, "utc") == 0;
+        return options->has_utc_clock || strcmp(value, "local") == 0;
+    }
     if (strcmp(option, "--disk") == 0) {
         if (options->disk_count == DISK_CABLES) return false;
         options->disks[options->disk_count++] = value;
@@ -65,7 +69,7 @@ bool options_read(int argc, char **argv, Options *options)
     // Only a PC with a BIOS can use these. The memory too: boot.c prepares it for at most 1 GiB.
     return !options->screen && !options->floppy && !options->has_cd_drive && !options->disk_count
         && !options->memory && !options->name && !options->picture && !options->setup
-        && !options->pc_memory && !options->has_network;
+        && !options->pc_memory && !options->has_network && !options->has_utc_clock;
 }
 
 void options_show_help(void)
@@ -97,6 +101,9 @@ void options_show_help(void)
            "--network nat      adds a network card, an Intel PRO/1000 T, which reaches the internet\n"
            "                   through this PC. With \"none\" there is no card, as without this\n"
            "                   option. It needs --bios. A guest without a BIOS always has a card\n"
+           "--clock utc        sets the PC's clock to UTC, the time without time zones, as Linux wants\n"
+           "                   it. Without this, or with \"local\", it shows your time, for Windows\n"
+           "                   and DOS. It needs --bios. A guest without a BIOS always gets UTC\n"
            "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
            "In the terminal, Ctrl+Alt+C closes the VM. Without a screen, Ctrl+Alt+P pauses it\n"
            "or goes on.\n");

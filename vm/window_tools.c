@@ -113,6 +113,12 @@ static void take_out_cd(Window *window)
     tools_notice(window, L"The CD drive is empty");
 }
 
+void tools_lost_cd(Window *window)
+{
+    take_out_cd(window); // the drive is empty already, and this closes the file
+    if (window->asks == ASKS_CD) tools_close_question(window);
+}
+
 static void choose_cd(Window *window)
 {
     wchar_t path[PATH_ROOM] = L"", text[ARRAYSIZE(window->notice)];

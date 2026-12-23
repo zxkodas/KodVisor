@@ -40,6 +40,9 @@ void test_options(void)
     CHECK(options.cd == NULL, true); // empty
 
     CHECK(options.has_network, false);
+    CHECK(options.has_utc_clock, false);
+    CHECK(read("--bios|b|--clock|utc", &options) && options.has_utc_clock, true);
+    CHECK(read("--bios|b|--clock|local", &options) && !options.has_utc_clock, true);
     CHECK(read("--bios|b|--network|nat", &options), true);
     CHECK(options.has_network, true);
     CHECK(read("--bios|b|--network|none", &options), true);
@@ -52,7 +55,7 @@ void test_options(void)
         "--picture|p|file", "--bios|b|--picture|p", "--setup|r|file", "--pc-memory|m|file", "--bios|b|--setup|r",
         "--bios|b|--memory|63", "--bios|b|--memory|2049", "--bios|b|--memory|lots",
         "--bios|b|--memory|512x", "--bios|b|--disk|1|--disk|2|--disk|3", "--share-port|0|file",
-        "--network|nat|file", "--bios|b|--network|wifi"
+        "--network|nat|file", "--bios|b|--network|wifi", "--clock|utc|file", "--bios|b|--clock|noon"
     };
     for (int i = 0; i < sizeof(wrong) / sizeof(*wrong); i++) {
         CHECK(read(wrong[i], &options), false);

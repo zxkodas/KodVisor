@@ -12,6 +12,7 @@ static uint32_t keys[16]; // what the guest got. The highest bit means "it came 
 static bool hears_button;
 static int key_count, button_presses, restarts, closes, pauses, continues, taken_out;
 static volatile LONG disk_uses, cd_uses;
+static volatile bool cd_is_out;
 
 static bool draw(void *context, VgaPicture *picture)
 {
@@ -40,7 +41,7 @@ static void look(void *context, Light *disk, Light *cd)
 {
     (void)context;
     *disk = (Light){true, (uint32_t)disk_uses};
-    *cd = (Light){true, (uint32_t)cd_uses};
+    *cd = (Light){!cd_is_out, (uint32_t)cd_uses};
 }
 
 static void restart(void *context)
@@ -218,6 +219,19 @@ static void test_cd_button(Window *window)
     CHECK(taken_out, 1);
     CHECK(window->asks, ASKS_NOTHING);
     CHECK(window->cd_name[0], 0);
+
+    // Now the guest opens the drive itself, while the window asks. The window has to close the file.
+    wcscpy(window->cd_name, L"my disc.iso");
+    click(window, TOOL_CD);
+    CHECK(window->asks, ASKS_CD);
+    cd_is_out = true;
+    for (int i = 0; i < 100 && window->asks; i++) Sleep(20);
+    CHECK(window->asks, ASKS_NOTHING);
+    CHECK(taken_out, 2);
+    CHECK(window->cd_name[0], 0);
+    Sleep(200);
+    CHECK(taken_out, 2); // only once
+    cd_is_out = false;
 }
 
 // The picture must be the same in the file, pixel by pixel.

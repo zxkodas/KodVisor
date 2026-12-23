@@ -18,6 +18,7 @@ typedef struct {
     const char *name; // of the machine, for the title of the window
     int memory;       // in MB
     int shared_port;
+    bool has_utc_clock; // the PC's clock shows UTC, as Linux wants it, and not the local time
     bool has_network; // for a PC with a BIOS. Without one, the guest always has it
     const char *files[2]; // without a BIOS: the guest, and maybe the initramfs
     int file_count;

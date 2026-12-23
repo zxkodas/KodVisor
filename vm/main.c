@@ -183,6 +183,7 @@ static bool load_bios(Machine *machine, const char *path, const File *bios,
 {
     const char *problem = bios_load(machine, bios->bytes, bios->size, !options->screen,
                                     !options->setup);
+    if (options->has_utc_clock) machine->has_local_time = false;
     if (!problem && options->has_network) problem = bios_add_network(machine);
     if (problem) printf("Can't start %s: %s\n", path, problem);
     return !problem;
