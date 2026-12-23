@@ -20,6 +20,13 @@ $files = @(
     @{ Name = 'reactos-bootcd.zip' # ReactOS 0.4.15, a free system like Windows: its install CD. 117 MB
        From = 'https://downloads.sourceforge.net/project/reactos/ReactOS/0.4.15/ReactOS-0.4.15-release-1-gdbb43bbaeb2-x86-iso.zip'
        Hash = '2BE97D87FD43C93185AA841C1742FE9265C58ABA0E517E20122DF19D9ADD1935' }
+    @{ Name = 'seabios-COPYING.txt' # SeaBIOS's license, the LGPL, is in these two texts. The release
+       # has SeaBIOS in it, so it needs them. 35 KB and 8 KB
+       From = 'https://raw.githubusercontent.com/coreboot/seabios/rel-1.17.0/COPYING'
+       Hash = '8CEB4B9EE5ADEDDE47B31E975C1D90C73AD27B6B165A1DCD80C7C545EB65B903' }
+    @{ Name = 'seabios-COPYING.LESSER.txt'
+       From = 'https://raw.githubusercontent.com/coreboot/seabios/rel-1.17.0/COPYING.LESSER'
+       Hash = 'A853C2FFEC17057872340EEE242AE4D96CBF2B520AE27D903E1B2FEF1A5F9D1C' }
 )
 $pc = Join-Path (Split-Path $PSScriptRoot) 'pc'
 & (Join-Path $PSScriptRoot 'download.ps1') $pc $files

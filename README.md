@@ -5,6 +5,32 @@
 **KodVisor** is a virtual machine for Windows, in plain C. The name is Kod + hypervisor, the part that lets a guest run on the real CPU. It has its own graphics card, keyboard, disks, clock and network card, all written here. The goal is an app like VirtualBox, built in small stages that a beginner can read and follow.
 
 <p align="center">
+  <img src="docs/images/launcher.png" alt="The KodVisor launcher: ReactOS large on the left with a Start button, and a list with ReactOS, KolibriOS and FreeDOS on the right" width="720">
+</p>
+
+<p align="center"><em>KodVisor's list of machines, each with its last screen.</em></p>
+
+## Download
+
+The first beta is for 64-bit Windows 10, and was only tested on one PC.
+
+1. Turn on **Windows Hypervisor Platform** (in "Turn Windows features on or off"), and restart the PC.
+2. Get `KodVisor-0.1.0-beta.zip` from the [releases](https://github.com/zxkodas/KodVisor/releases), and unpack all of it into a folder.
+3. Start `KodVisor.exe`. The program isn't signed, so Windows may say that it protected your PC: "More info", then "Run anyway".
+
+No operating system comes with it. Press **New machine**, choose an install CD (an `.iso` file), and give it a new disk.
+
+Each machine's window has buttons to restart, pause, change the CD, take a screenshot, go full screen and turn off. When the logo shows, F2 opens the setup of the machine's BIOS, and Esc chooses the drive for one start.
+
+<p align="center">
+  <img src="docs/images/bios-setup.png" alt="KodVisor's BIOS setup, with the pages Main, Boot and Exit, showing the memory, the date and the drives" width="720">
+</p>
+
+<p align="center"><em>The setup inside the machine's BIOS, also written here.</em></p>
+
+The beta has no network for these machines, no sound, no USB and no snapshots. Linux and KodasOS still need the terminal: see below.
+
+<p align="center">
   <img src="docs/images/freedos-installer.png" alt="The FreeDOS 1.4 installer, running in the VM's window" width="720">
 </p>
 
@@ -23,7 +49,7 @@
 | **Windows XP** | The same with your own CD image and product key, up to the desktop with the green hill |
 
 <p align="center">
-  <img src="docs/images/kolibrios.png" alt="The KolibriOS desktop, with icons, a drawing of a small planet and a bar at the bottom" width="720">
+  <img src="docs/images/vm-window.png" alt="The KolibriOS desktop in a KodVisor window, with the toolbar above it and the status bar below" width="720">
 </p>
 
 <p align="center"><em>KolibriOS at 1024 x 768. The whole system, with its games, fits on one floppy disk.</em></p>
@@ -62,7 +88,7 @@ flowchart LR
 
 Two parts come from others. Windows provides the hypervisor, and [SeaBIOS](https://www.seabios.org) is the BIOS.
 
-## Try it
+## Build it yourself
 
 It's made and tested on 64-bit Windows 10. You need **Windows Hypervisor Platform** turned on (in "Turn Windows features on or off"), and the Visual Studio 2022 Build Tools with C++. If Windows doesn't let you run scripts, type `Set-ExecutionPolicy -Scope Process Bypass` first. It only affects that PowerShell window.
 
@@ -82,7 +108,7 @@ That's KodasOS. Type `help`, and `exit` to leave.
 .\build\vm.exe --disk pc\FD14LITE.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin
 ```
 
-**KolibriOS**, with its desktop. There's no mouse yet, but the Windows key opens its menu, and the arrows and Enter work there:
+**KolibriOS**, with its desktop. Click in the window to give it the mouse, and press Ctrl+Alt to get it back:
 
 ```powershell
 .\build\vm.exe --floppy pc\kolibri.img --screen pc\vgabios-stdvga.bin --bios pc\bios-256k.bin
@@ -127,8 +153,9 @@ The comments in the code say *why* something is done, in plain words.
 - [x] A real hypervisor, and an OS for it
 - [x] Linux, with internet
 - [x] BIOS, disks, a window and a mouse, with FreeDOS and the KolibriOS desktop
-- [ ] **Now:** more PC hardware. ReactOS and Windows XP start to their desktops, and guests can turn the PC off. Faster disks come next
-- [ ] The app, with a list of VMs and their settings
+- [x] More PC hardware: ReactOS and Windows XP, turning off, and faster disks
+- [ ] **Now:** the first beta of the app, with a list of machines and their settings
+- [ ] UEFI, so that a current Linux can be installed
 - [ ] Modern Windows
 
 [ROADMAP.md](ROADMAP.md) has every step, decision and known problem.
@@ -139,4 +166,6 @@ The comments in the code say *why* something is done, in plain words.
 .\test.ps1
 ```
 
-This builds everything and tests each device alone. Then it starts the real guests, types in them and reads their screens. It needs both downloads and an internet connection.
+This builds everything and tests each device alone. Then it starts the real guests, types in them and reads their screens. It needs both downloads and an internet connection. The tests of ReactOS and Windows XP also need disks where you installed them (lessons 12 and 13).
+
+`.\tools\make-release.ps1` makes the zip of the release, and tries it in an empty folder.
