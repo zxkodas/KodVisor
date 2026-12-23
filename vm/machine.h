@@ -41,6 +41,7 @@ typedef struct {
     volatile bool close; // the user asked for it. "volatile": another thread changes it
     volatile bool restart; // the same
     volatile bool pause;   // the same
+    volatile bool power_button; // the same. The guest hears about it from the power chip
     Alarm alarm; // rings when the next tick is due
     void *context; // passed to read_key
     bool (*read_key)(void *context, char *key);
@@ -86,6 +87,11 @@ void machine_close(Machine *machine);
 
 // Ends machine_run with MACHINE_RESTARTED, as the restart button of a PC. Any thread can call it.
 void machine_restart(Machine *machine);
+
+// Presses the PC's power button. The guest closes its programs and turns the PC off itself, if it
+// hears the button: machine_hears_power_button says so. Any thread can call both.
+void machine_press_power_button(Machine *machine);
+bool machine_hears_power_button(const Machine *machine);
 
 // Stops the guest and its time until this is called with false. Until then, its keys and mouse do
 // nothing. A restart also ends the pause. Any thread can call it.

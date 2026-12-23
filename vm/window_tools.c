@@ -64,6 +64,7 @@ bool tools_is_shown(const Window *window, int tool)
     case TOOL_CD: return !window->asks && window->has_cd_drive;
     case TOOL_CANCEL: return window->asks != ASKS_NOTHING;
     case TOOL_YES: return window->asks == ASKS_OFF;
+    case TOOL_SHUT_DOWN: return window->asks == ASKS_OFF && window->can_shut_down;
     case TOOL_CD_OUT: case TOOL_CD_OTHER: return window->asks == ASKS_CD;
     default: return !window->asks;
     }
@@ -162,11 +163,20 @@ void tools_use(Window *window, int tool)
         else choose_cd(window);
         break;
     case TOOL_FULL: size_toggle_full(window); break;
-    case TOOL_OFF: ask(window, ASKS_OFF); break;
+    case TOOL_OFF:
+        window->can_shut_down = window->actions.hears_power_button(window->context);
+        ask(window, ASKS_OFF);
+        break;
     case TOOL_CANCEL: tools_close_question(window); break;
     case TOOL_YES:
         tools_close_question(window);
         window->actions.close(window->context);
+        break;
+    case TOOL_SHUT_DOWN:
+        tools_close_question(window);
+        window->is_paused = false;
+        window->actions.press_power_button(window->context);
+        tools_notice(window, L"The system was asked to shut down");
         break;
     case TOOL_CD_OUT:
         tools_close_question(window);

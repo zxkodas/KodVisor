@@ -65,7 +65,7 @@
 
 - [ ] **Stage 6:** UEFI, a network card for XP, a power button, and Debian. On 2026-12-23 the user let Claude plan it and work through it alone. **No download is approved yet**, so the steps that need one wait. Goal: Debian is installed using only the launcher.
   - **One network card for all guests:** Intel's 82543GC ("e1000", PCI number `8086:1004`). Drivers for this family are in Windows XP (its list has exactly this number), ReactOS and Alpine's kernel. The virtio card stays for the Linux without a BIOS.
-  - [ ] **6.1 The power button** (Sonnet, medium). "Turn off" also offers "Shut down" when the guest listens to the power button of ACPI. Tested with ReactOS.
+  - [x] **6.1 The power button.** "Turn off" also offers "Shut down" when the guest listens to the power button of ACPI (`power_press_button` in `vm/power.c`). ReactOS closes everything and turns the PC off itself, and `vm/tests_reactos.c` checks that. The Windows XP in `pc\windows.img` doesn't hear it, because it's a "Standard PC". Not looked at by hand yet: the question with its three buttons. The lesson got a part about it: `docs/lessons/14-acpi.md`. `test.ps1` is split now: `tools/tests-systems.ps1` runs at the same time as `tests-basic.ps1` and `tests-linux.ps1`, so all tests take about 2.5 minutes instead of 4.
   - [ ] **6.2 The network card** (Opus, medium). `vm/intel_card.c`, on the PCI bus with an IRQ, connected to the same network as the other card. Tested alone, in ReactOS and in XP.
   - [ ] **6.3 The network in the launcher** (Sonnet, medium). A choice in the form, saved in `machine.ini`.
   - [ ] **6.4 Ready for Linux from a CD** (Sonnet, medium). The questions to the CD drive that Linux asks (`MODE SENSE`, `GET CONFIGURATION`, `GET EVENT STATUS`), "Eject" from inside the guest, and a clock in UTC as a choice.
@@ -73,7 +73,7 @@
   - [ ] **6.6 UEFI** (Opus, medium). Needs a download: OVMF, the UEFI for VMs, from QEMU (a few MB). It probably needs the flash chip where UEFI keeps its settings, and maybe the LAPIC.
   - [ ] **6.7 Debian with a desktop, and the next release** (Opus, medium).
 
-**Next:** step 6.1. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** step 6.2 (Opus, medium). Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -150,7 +150,7 @@
 - The tests always use a clean copy of the FreeDOS disk. The one in `pc/` is the user's. To get a clean one, delete it and run `tools\get-pc.ps1`.
 - With a BIOS, an address without a device answers with all bits on. Without one, it still stops the VM and is explained.
 - **Linux uses our PIC and PIT, without a LAPIC, ACPI or PCI.** It accepts that. The LAPIC and IOAPIC wait until a guest needs them (stage 5 or 7).
-- The ACPI tables have no list of interrupt controllers (MADT), because we have only the PIC. They offer no sleep, and no power button. The PCI bus's list of IRQs (`_PRT`) is empty, because none of our PCI devices uses one. A PCI network card will need an entry there.
+- The ACPI tables have no list of interrupt controllers (MADT), because we have only the PIC. They offer no sleep. The PCI bus's list of IRQs (`_PRT`) is empty, because none of our PCI devices uses one. A PCI network card will need an entry there.
 - The FADT says that the power chip is at port 0x600, where SeaBIOS puts it. If another SeaBIOS chooses another place, `POWER_PORT` must change too.
 - SeaBIOS would wait forever for SMM, a hidden mode of the CPU that WHP doesn't have. Bit 1 of position 0x5B in the power chip's PCI table tells it that SMM is ready.
 - WHP tells the guest that it has a LAPIC, and doesn't tell it that it's in a VM. `hypervisor_cpu.c` corrects both by stopping at `cpuid`. The simpler way, `CpuidResultList2`, doesn't exist in this Windows.
@@ -170,6 +170,7 @@
 - BusyBox's `wget --post-file` sends a file only up to its first 0 byte. A test that uploads needs text.
 - `ping` only works to 10.0.2.2. Other addresses don't answer.
 - `test.ps1` needs internet now. It asks for `dns.msftncsi.com`, which Windows uses to check its own connection, so its address never changes.
+- Each part of the tests (`tools/tests-*.ps1`) can run alone after a build.
 - Run `test.ps1` from a normal terminal. The shell of Claude's tools types an invisible byte (a "BOM", 0xFEFF) before the first key, so "KodasOS obeys" fails there.
 - `vm-tests.exe` only starts from `test.ps1`, because that's where the path to AddressSanitizer is set.
 - If a VM is open, `build.ps1` can't replace `vm.exe`. Rename the open one instead of closing the user's VM.

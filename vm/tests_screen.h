@@ -23,6 +23,11 @@ bool screen_prepare(const char *font_path);
 // Use screen_end_vm afterwards.
 bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATION *process);
 
+// What vm.exe prints goes to this file, if it's set before screen_start_vm. Then screen_log_has says
+// whether it printed this text.
+extern const char *screen_log;
+bool screen_log_has(const char *expected);
+
 // Closes its window, as the user does, and checks that the VM ends well.
 void screen_end_vm(HWND window, PROCESS_INFORMATION *process);
 

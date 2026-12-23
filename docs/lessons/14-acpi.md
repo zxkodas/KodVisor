@@ -34,6 +34,14 @@ Intel CPUs have a hidden mode for the BIOS, called SMM. When SeaBIOS sees a powe
 
 FreeDOS crashed at `shutdown` when its memory driver, JEMMEX, was loaded. Without a power chip, SeaBIOS could only halt the CPU, and JEMMEX runs DOS in a mode where that isn't allowed. We repeated the crash with the VM from before this step. With the chip, the PC is off before it gets there.
 
+## The power button
+
+A real power button doesn't cut the power. It only tells the system, which closes the programs, saves what is open, and then turns the PC off with the order from above. In our window, "Turn off" offers **Shut down** for that.
+
+When you press it, the chip sets bit 8 of its events and calls the CPU with IRQ 9. The guest reads the event, clears it by writing a 1 there, and shuts down. The FADT has to say that there is such a button.
+
+A guest without ACPI never hears it. The chip knows, because the guest must first write "I want to hear about this event". So "Shut down" is only there when somebody listens. Otherwise you only see "Turn off", which is like pulling the plug.
+
 ## Which systems use it
 
 - **FreeDOS** and **KolibriOS** turn the PC off, and the VM ends.
@@ -41,7 +49,7 @@ FreeDOS crashed at `shutdown` when its memory driver, JEMMEX, was loaded. Withou
 
 ## The tests
 
-[tests_power.c](../../vm/tests_power.c) tests the chip with invented times. Then it does SeaBIOS's part with the tables, and follows the addresses as a guest does. `test.ps1` has a tiny BIOS that turns the PC off, and prints an X if it's still on. `vm/tests_dos.c` turns FreeDOS off with JEMMEX loaded.
+[tests_power.c](../../vm/tests_power.c) tests the chip with invented times. Then it does SeaBIOS's part with the tables, and follows the addresses as a guest does. `test.ps1` has a tiny BIOS that turns the PC off, and prints an X if it's still on. `vm/tests_dos.c` turns FreeDOS off with JEMMEX loaded. `vm/tests_reactos.c` clicks on "Shut down" and waits until ReactOS has turned the PC off itself.
 
 ## Try it
 

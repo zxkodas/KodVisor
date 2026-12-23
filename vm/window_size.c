@@ -5,7 +5,7 @@
 
 #define MAX_SIZE 10000 // more than any picture
 // In pixels of a normal screen.
-#define SMALLEST_WIDTH 440 // room for the question
+#define SMALLEST_WIDTH 520 // room for the question
 #define SMALLEST_HEIGHT 150 // of the guest's screen
 
 static int scale(const Window *window, int size)

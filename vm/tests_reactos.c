@@ -1,6 +1,6 @@
 // Starts ReactOS from a hard disk where it is installed, and looks at its desktop: the size, the
 // taskbar, the background and the names of the icons. Then the VM has to rest, because ReactOS
-// has nothing to do. ReactOS needs the RTC's periodic interrupt, the bus master's ports and the
+// has nothing to do. At the end, the power button has to turn the PC off. ReactOS needs the RTC's periodic interrupt, the bus master's ports and the
 // disk's settings commands to get this far.
 #include "tests.h"
 #include "tests_screen.h"
@@ -64,12 +64,29 @@ static void check_desktop(HWND window)
     if (letters <= 200) printf("Only %d white pixels where the icons' names are\n", letters);
 }
 
+// The button "Turn off" of the window is on the right, and "Shut down" comes to the same place.
+// ReactOS closes everything, and then turns the PC off itself.
+static void press_power_button(HWND window, HANDLE vm)
+{
+    HWND frame = GetAncestor(window, GA_ROOT);
+    RECT size;
+    GetClientRect(frame, &size);
+    for (int i = 0; i < 2; i++) {
+        fake_mouse(frame, WM_LBUTTONDOWN, size.right - 40, 26, MK_LBUTTON);
+        fake_mouse(frame, WM_LBUTTONUP, size.right - 40, 26, 0);
+        Sleep(500);
+    }
+    CHECK(WaitForSingleObject(vm, BOOT_TIME), WAIT_OBJECT_0);
+    CHECK(screen_log_has("[the guest turned itself off]"), true); // and not "you closed the VM"
+}
+
 static void use_reactos(HWND window, HANDLE vm)
 {
     if (!screen_expect(window, "Booting from Hard Disk...") || !wait_for_desktop(window)) return;
     check_desktop(window);
 
     screen_check_rest(vm);
+    press_power_button(window, vm);
 }
 
 int main(int argc, char **argv)
@@ -80,6 +97,9 @@ int main(int argc, char **argv)
     char options[1024];
     snprintf(options, sizeof(options), "--disk \"%s\" --screen \"%s\" --bios \"%s\"",
              argv[4], argv[3], argv[2]);
+    char log[1024];
+    snprintf(log, sizeof(log), "%s.log", argv[4]);
+    screen_log = log;
     PROCESS_INFORMATION process;
     if (screen_start_vm(argv[1], options, &process)) {
         HWND window = screen_wait_for_window();
@@ -87,7 +107,8 @@ int main(int argc, char **argv)
         if (window) use_reactos(window, process.hProcess);
         screen_end_vm(window, &process);
     }
+    remove(log);
     if (failures) return 1;
-    printf("ok      ReactOS starts from its disk and shows its desktop: %d checks\n", checks);
+    printf("ok      ReactOS shows its desktop, and the power button shuts it down: %d checks\n", checks);
     return 0;
 }

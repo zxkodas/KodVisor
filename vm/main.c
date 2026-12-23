@@ -76,6 +76,16 @@ static void restart_wanted(void *context)
     machine_restart(context);
 }
 
+static void power_button_pressed(void *context)
+{
+    machine_press_power_button(context);
+}
+
+static bool hears_power_button(void *context)
+{
+    return machine_hears_power_button(context);
+}
+
 static void pause_wanted(void *context, bool paused)
 {
     machine_pause(context, paused);
@@ -186,7 +196,9 @@ static bool add_screen(Machine *machine, Window *window, const char *path, const
     }
     static const WindowActions actions = {
         .draw = draw, .press = press, .move_mouse = move_mouse, .look = look,
-        .restart = restart_wanted, .pause = pause_wanted, .change_cd = change_cd, .close = close_wanted
+        .restart = restart_wanted, .pause = pause_wanted, .change_cd = change_cd,
+        .hears_power_button = hears_power_button, .press_power_button = power_button_pressed,
+        .close = close_wanted
     };
     if (!window_create(window, machine, &actions)) {
         printf("Can't open a window\n");

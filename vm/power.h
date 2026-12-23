@@ -1,4 +1,5 @@
-// The power chip. The guest uses it to turn the PC off. It's the part of Intel's PIIX4 that
+// The power chip. The guest uses it to turn the PC off, and hears from it
+// when the user presses the power button. It's the part of Intel's PIIX4 that
 // follows ACPI, the standard for how a system and a PC talk about power. The guest learns where
 // the ports are from the tables in acpi.c.
 //
@@ -48,6 +49,13 @@ uint8_t power_read_command(const Power *power, uint16_t offset);
 
 // Does the chip call the CPU now? It goes on until the guest has cleared the event.
 bool power_is_calling(Power *power, uint64_t now);
+
+// The user presses the PC's power button. The chip only tells the guest, which can then close its
+// programs and turn the PC off itself.
+void power_press_button(Power *power);
+
+// Does the guest want to hear about the button? Old systems without ACPI don't.
+bool power_hears_button(const Power *power);
 
 // When the timer will call the CPU, or PIT_NEVER.
 uint64_t power_next_call(const Power *power);

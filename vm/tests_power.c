@@ -42,6 +42,17 @@ void test_power(void)
     CHECK(power_is_calling(&power, next), false);
     CHECK(power_read(&power, POWER_EVENTS, 4, next), 0x00010000);
 
+    // The power button. The guest hears it only if it wants to, and until it clears the event.
+    power_press_button(&power);
+    CHECK(power_hears_button(&power), false);
+    CHECK(power_is_calling(&power, next), false);
+    power_write(&power, POWER_EVENTS + 2, 2, 0x0100, next);
+    CHECK(power_hears_button(&power), true);
+    CHECK(power_is_calling(&power, next), true);
+    CHECK(power_read(&power, POWER_EVENTS, 2, next), 0x0100);
+    power_write(&power, POWER_EVENTS, 2, 0x0100, next);
+    CHECK(power_is_calling(&power, next), false);
+
     // Turning off. The guest can't turn ACPI off here.
     power_write(&power, POWER_CONTROL, 2, 0x1C00, next); // only chooses a kind of sleep
     CHECK(power.is_off, false);
@@ -137,6 +148,7 @@ void test_acpi(void)
     if (facs && dsdt) {
         CHECK(fadt[46], IRQ_POWER);
         CHECK(read32(fadt + 64), POWER_PORT + POWER_CONTROL);
+        CHECK(read32(fadt + 112) & 1 << 4, 0); // there is a power button
         // The first name is _S5_, with a list of 4 zeros: how to turn off.
         CHECK(memcmp(dsdt + 36, "\x08_S5_\x12\x4B\x00\x04\x0A\0\x0A\0\x0A\0\x0A\0", 17), 0);
         // The box with the devices comes next, and goes exactly to the end of the table.

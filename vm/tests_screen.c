@@ -20,6 +20,7 @@ static uint8_t program[0x10000]; // the one of the graphics card, which has the 
 static const uint8_t *font;      // 16 bytes for each letter
 static HDC canvas; // what we draw there ends up in "screen_pixels"
 static bool is_visible; // the windows are on the user's desktop
+const char *screen_log;
 static char desktop_name[32]; // each test program has its own, so two can run at the same time
 
 // Finds the font by the shape of the letter A.
@@ -168,11 +169,30 @@ bool screen_start_vm(const char *vm_path, const char *options, PROCESS_INFORMATI
     char command[2048];
     snprintf(command, sizeof(command), "\"%s\" %s", vm_path, options);
     STARTUPINFOA startup = {.cb = sizeof(startup), .lpDesktop = is_visible ? NULL : desktop_name};
+    SECURITY_ATTRIBUTES inherited = {.nLength = sizeof(inherited), .bInheritHandle = TRUE};
+    HANDLE log = !screen_log ? NULL : CreateFileA(screen_log, GENERIC_WRITE, FILE_SHARE_READ, &inherited,
+                                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (log == INVALID_HANDLE_VALUE) log = NULL;
+    if (log) {
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdOutput = startup.hStdError = log;
+    }
     // It gets a console that nobody sees, so its text doesn't mix with ours.
-    BOOL started = CreateProcessA(NULL, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL,
+    BOOL started = CreateProcessA(NULL, command, NULL, NULL, log != NULL, CREATE_NO_WINDOW, NULL, NULL,
                                   &startup, process);
+    if (log) CloseHandle(log); // the VM has its own
     CHECK(started, true);
     return started;
+}
+
+bool screen_log_has(const char *expected)
+{
+    static char text[0x10000];
+    FILE *file = fopen(screen_log, "rb");
+    size_t size = file ? fread(text, 1, sizeof(text) - 1, file) : 0;
+    if (file) fclose(file);
+    text[size] = 0;
+    return strstr(text, expected) != NULL;
 }
 
 void screen_expect_off(HANDLE process)

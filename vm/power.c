@@ -9,9 +9,10 @@
 #define TIMER_MASK 0xFFFFFF
 #define HALF 23 // the number of its highest bit
 
-// The only event that we have: the timer's highest bit changed. With it, the guest can count how
-// often the timer started again.
+// The two events that we have. The timer's highest bit changed: with it, the guest can count how
+// often the timer started again. And the user pressed the power button.
 #define TIMER_EVENT 0x1
+#define BUTTON_EVENT 0x100
 
 // Bits of the control port.
 #define ACPI_IS_ON 0x0001
@@ -113,6 +114,16 @@ bool power_is_calling(Power *power, uint64_t now)
 {
     look_at_timer(power, now);
     return (power->control & ACPI_IS_ON) && (power->events & power->wanted);
+}
+
+void power_press_button(Power *power)
+{
+    power->events |= BUTTON_EVENT;
+}
+
+bool power_hears_button(const Power *power)
+{
+    return (power->control & ACPI_IS_ON) && (power->wanted & BUTTON_EVENT);
 }
 
 uint64_t power_next_call(const Power *power)

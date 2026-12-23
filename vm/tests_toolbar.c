@@ -9,7 +9,8 @@
 
 static int picture_width = SCREEN_WIDTH;
 static uint32_t keys[16]; // what the guest got. The highest bit means "it came up"
-static int key_count, restarts, closes, pauses, continues, taken_out;
+static bool hears_button;
+static int key_count, button_presses, restarts, closes, pauses, continues, taken_out;
 static volatile LONG disk_uses, cd_uses;
 
 static bool draw(void *context, VgaPicture *picture)
@@ -62,6 +63,18 @@ static const char *change_cd(void *context, const char *path)
     return NULL;
 }
 
+static bool hears_power_button(void *context)
+{
+    (void)context;
+    return hears_button;
+}
+
+static void press_power_button(void *context)
+{
+    (void)context;
+    button_presses++;
+}
+
 static void close_wanted(void *context)
 {
     (void)context;
@@ -70,7 +83,8 @@ static void close_wanted(void *context)
 
 static const WindowActions actions = {
     .draw = draw, .press = press, .move_mouse = move_mouse, .look = look, .restart = restart,
-    .pause = pause_vm, .change_cd = change_cd, .close = close_wanted
+    .pause = pause_vm, .change_cd = change_cd, .hears_power_button = hears_power_button,
+    .press_power_button = press_power_button, .close = close_wanted
 };
 
 // SendMessage waits until the window is done with the message, so the results are there afterwards.
@@ -136,6 +150,36 @@ static void test_turn_off(Window *window)
     press_key(window, VK_TAB);
     press_key(window, VK_RETURN);
     CHECK(closes, 2);
+}
+
+// "Shut down" is only there if the guest hears the power button.
+static void test_shut_down(Window *window)
+{
+    closes = 0;
+    click(window, TOOL_OFF);
+    CHECK(IsRectEmpty(&window->tools[TOOL_SHUT_DOWN].box), true);
+    CHECK(window->tools[TOOL_YES].is_main, true);
+    click(window, TOOL_CANCEL);
+
+    hears_button = true;
+    click(window, TOOL_OFF);
+    CHECK(window->tools[TOOL_YES].is_main, false);
+    CHECK(window->tools[TOOL_SHUT_DOWN].is_main, true);
+    click(window, TOOL_SHUT_DOWN);
+    CHECK(button_presses, 1);
+    CHECK(window->asks, ASKS_NOTHING);
+    CHECK(*window->notice != 0, true);
+    CHECK(closes, 0); // the guest does the rest
+    click(window, TOOL_OFF);
+    click(window, TOOL_YES); // turning off at once still works
+    CHECK(closes, 1);
+    CHECK(button_presses, 1);
+    click(window, TOOL_PAUSE);
+    click(window, TOOL_OFF);
+    click(window, TOOL_SHUT_DOWN); // this also ends the pause
+    CHECK(window->is_paused, false);
+    CHECK(button_presses, 2);
+    pauses = 0;
 }
 
 static void test_pause(Window *window)
@@ -273,6 +317,7 @@ static void test_narrow(Window *window)
     CHECK(window->tools[TOOL_SCREENSHOT].box.right < window->tools[TOOL_OFF].box.left, true);
     CHECK(window->tools[TOOL_OFF].box.right < bars.right, true);
     click(window, TOOL_OFF);
+    CHECK(window->tools[TOOL_SHUT_DOWN].is_main, true); // with all its buttons
     CHECK(window->tools[TOOL_CANCEL].box.left > draw_scale(&window->bars, 200), true); // room for the text
     click(window, TOOL_CANCEL);
 }
@@ -285,6 +330,7 @@ void test_toolbar(void)
     if (!opened) return;
     test_buttons(&window);
     test_turn_off(&window);
+    test_shut_down(&window);
     test_pause(&window);
     test_cd_button(&window);
     test_lights(&window);

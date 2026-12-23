@@ -157,6 +157,17 @@ void machine_restart(Machine *machine)
     machine_pause(machine, false);
 }
 
+void machine_press_power_button(Machine *machine)
+{
+    machine->power_button = true;
+    machine_pause(machine, false); // a guest that stands still can't close anything
+}
+
+bool machine_hears_power_button(const Machine *machine)
+{
+    return power_hears_button(&machine->power);
+}
+
 void machine_pause(Machine *machine, bool paused)
 {
     machine->pause = paused;
@@ -245,6 +256,10 @@ static void update_timer(Machine *machine)
 
 static void update_power(Machine *machine)
 {
+    if (machine->power_button) {
+        machine->power_button = false;
+        power_press_button(&machine->power);
+    }
     // Unlike the other devices, this one calls until the guest has done something about it.
     if (power_is_calling(&machine->power, alarm_now())) pic_raise(&machine->pic, IRQ_POWER);
     else pic_cancel(&machine->pic, IRQ_POWER);

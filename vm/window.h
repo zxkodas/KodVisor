@@ -33,6 +33,9 @@ typedef struct {
     // Puts this disc in the drive, or takes the old one out if "path" is NULL. Returns NULL, or what
     // went wrong. Then the old one is still there.
     const char *(*change_cd)(void *context, const char *path);
+    // The PC's power button. The guest only shuts down if it hears it, and that takes it a while.
+    bool (*hears_power_button)(void *context);
+    void (*press_power_button)(void *context); // this also ends the pause
     // The user turns the PC off or closes the window, which stays open until window_destroy.
     void (*close)(void *context);
 } WindowActions;
@@ -40,7 +43,7 @@ typedef struct {
 // The buttons of the toolbar. Those from TOOL_CANCEL on are only there while it asks something.
 enum {
     TOOL_NONE = -1, TOOL_RESTART, TOOL_PAUSE, TOOL_KEYS, TOOL_SCREENSHOT, TOOL_CD, TOOL_FULL, TOOL_OFF,
-    TOOL_CANCEL, TOOL_YES, TOOL_CD_OUT, TOOL_CD_OTHER, TOOL_COUNT
+    TOOL_CANCEL, TOOL_YES, TOOL_SHUT_DOWN, TOOL_CD_OUT, TOOL_CD_OTHER, TOOL_COUNT
 };
 typedef enum { ASKS_NOTHING, ASKS_OFF, ASKS_CD } Question;
 
@@ -69,6 +72,7 @@ typedef struct {
     Button tools[TOOL_COUNT]; // those with an empty box aren't there now
     int hot, down, focus;     // buttons, or TOOL_NONE. "focus" is only for the question
     Question asks;            // what the toolbar asks now
+    bool can_shut_down;       // the guest heard the power button when the question came
     bool is_paused;
     wchar_t cd_name[80];      // of the disc's file, without its folder. Empty if there's no disc
     struct {

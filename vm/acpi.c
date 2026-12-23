@@ -200,9 +200,9 @@ static void write_fadt(uint8_t *fadt, uint32_t facs, uint32_t dsdt)
     fadt[91] = 4;
     put16(fadt + 96, 0xFFFF); // our CPU has no deeper ways to rest than "hlt"
     put16(fadt + 98, 0xFFFF);
-    // Bit 0: the instruction "wbinvd" works. Bit 2: "hlt" works. Bits 4, 5 and 6: the chip has no
-    // power button, no sleep button, and no alarm clock.
-    put32(fadt + 112, 0x75);
+    // Bit 0: the instruction "wbinvd" works. Bit 2: "hlt" works. Bits 5 and 6: the chip has no
+    // sleep button and no alarm clock. Bit 4 would say that it has no power button either.
+    put32(fadt + 112, 0x65);
 }
 
 bool acpi_add_tables(Settings *settings)

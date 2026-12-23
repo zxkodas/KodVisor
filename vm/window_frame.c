@@ -26,6 +26,7 @@ static const struct {
     [TOOL_OFF] = {ICON_POWER, L"Turn off"},
     [TOOL_CANCEL] = {NULL, L"Cancel"},
     [TOOL_YES] = {NULL, L"Turn off"},
+    [TOOL_SHUT_DOWN] = {NULL, L"Shut down"},
     [TOOL_CD_OUT] = {NULL, L"Take out"},
     [TOOL_CD_OTHER] = {NULL, L"Choose a disc"},
 };
@@ -49,10 +50,16 @@ static const wchar_t *word_of(const Window *window, int tool)
     return tools[tool].word;
 }
 
+// The answer that we suggest. Shutting down is better than turning off, because nothing is lost.
+static bool is_main(const Window *window, int tool)
+{
+    return tool == TOOL_SHUT_DOWN || (tool == TOOL_YES && !window->can_shut_down);
+}
+
 static int tool_width(Window *window, int tool, bool has_word)
 {
     if (!has_word) return scale(window, ICON_WIDTH);
-    int width = draw_text_width(&window->bars, word_of(window, tool), tool == TOOL_YES ? FONT_MAIN : FONT_BOLD)
+    int width = draw_text_width(&window->bars, word_of(window, tool), is_main(window, tool) ? FONT_MAIN : FONT_BOLD)
               + 2 * scale(window, MARGIN);
     if (tools[tool].icon) width += draw_text_width(&window->bars, tools[tool].icon, FONT_ICON) + scale(window, 9);
     return width;
@@ -69,7 +76,7 @@ static int place_tool(Window *window, int tool, int x, bool from_right, bool has
     window->tools[tool] = (Button){
         .box = {left, top, left + width, top + height},
         .icon = is_on ? ICON_PLAY : tools[tool].icon, .text = has_word ? word_of(window, tool) : NULL,
-        .is_main = tool == TOOL_YES, .is_flat = tool < TOOL_CANCEL, .has_line = tool == TOOL_OFF,
+        .is_main = is_main(window, tool), .is_flat = tool < TOOL_CANCEL, .has_line = tool == TOOL_OFF,
         .is_chosen = is_on, .is_disabled = tool == TOOL_KEYS && window->is_paused // nobody would get them
     };
     return width;
@@ -170,7 +177,9 @@ static void draw_bars(Window *window)
     if (window->asks) {
         RECT place = {scale(window, MARGIN), 0, window->tools[TOOL_CANCEL].box.left - scale(window, MARGIN),
                       scale(window, TOOLBAR_HEIGHT)};
-        const wchar_t *text = window->asks == ASKS_CD ? window->cd_name : L"Turn off? Unsaved work is lost.";
+        const wchar_t *text = window->asks == ASKS_CD ? window->cd_name
+                            : window->can_shut_down ? L"Turning off loses unsaved work."
+                                                    : L"Turn off? Unsaved work is lost.";
         draw_text(bars, place, text, FONT_NORMAL, THEME_TEXT, DT_LEFT);
     }
     for (int i = 0; i < TOOL_COUNT; i++) {

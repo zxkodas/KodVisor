@@ -141,7 +141,7 @@ static void test_resize(Window *window)
     CHECK(size_of(window->handle).cy, 600);
 
     resize(window, 10, 10); // there is a smallest size
-    CHECK(size_of(window->frame).cx >= draw_scale(&window->bars, 440), true);
+    CHECK(size_of(window->frame).cx >= draw_scale(&window->bars, 520), true);
     CHECK(size_of(window->handle).cy > 0, true);
 
     use_mode(window, 640, 480);
