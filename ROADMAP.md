@@ -63,7 +63,17 @@
   - **Checked by hand** on 2026-12-22: the user ran the unpacked zip with a FreeDOS machine and `pc\windows.img` (buttons, full screen, pause, CD, F2 and boot order), and said that all worked. Not tried on another PC, so the release says that it was only tested on this one.
   - **Not in the beta:** Linux and KodasOS in the launcher (they need the terminal), downloads of guest systems, snapshots, sound, USB, a network for guests with a BIOS, an installer, and a signature. Windows will warn that the program is unknown, and the README explains it.
 
-**Next:** plan stage 6 (UEFI, a network card for XP, a power button), on Opus at medium effort. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+- [ ] **Stage 6:** UEFI, a network card for XP, a power button, and Debian. On 2026-12-23 the user let Claude plan it and work through it alone. **No download is approved yet**, so the steps that need one wait. Goal: Debian is installed using only the launcher.
+  - **One network card for all guests:** Intel's 82543GC ("e1000", PCI number `8086:1004`). Drivers for this family are in Windows XP (its list has exactly this number), ReactOS and Alpine's kernel. The virtio card stays for the Linux without a BIOS.
+  - [ ] **6.1 The power button** (Sonnet, medium). "Turn off" also offers "Shut down" when the guest listens to the power button of ACPI. Tested with ReactOS.
+  - [ ] **6.2 The network card** (Opus, medium). `vm/intel_card.c`, on the PCI bus with an IRQ, connected to the same network as the other card. Tested alone, in ReactOS and in XP.
+  - [ ] **6.3 The network in the launcher** (Sonnet, medium). A choice in the form, saved in `machine.ini`.
+  - [ ] **6.4 Ready for Linux from a CD** (Sonnet, medium). The questions to the CD drive that Linux asks (`MODE SENSE`, `GET CONFIGURATION`, `GET EVENT STATUS`), "Eject" from inside the guest, and a clock in UTC as a choice.
+  - [ ] **6.5 Alpine and Debian from their CDs** (Opus, medium). Needs downloads: Alpine's CD (about 70 MB for "virt") and Debian's network installer (about 700 to 800 MB).
+  - [ ] **6.6 UEFI** (Opus, medium). Needs a download: OVMF, the UEFI for VMs, from QEMU (a few MB). It probably needs the flash chip where UEFI keeps its settings, and maybe the LAPIC.
+  - [ ] **6.7 Debian with a desktop, and the next release** (Opus, medium).
+
+**Next:** step 6.1. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -82,6 +92,7 @@
 ## Known problems
 
 - **FreeDOS sometimes freezes**, and it's rare. Once, it stopped getting typed keys at the prompt, after a restart. Another time it stopped in `fdapm warmboot`, at `Resetting DOS filesystem and BIOS disk handler...`: new keys did nothing, and the VM used about 56% of a CPU thread. That one came in 1 of 3 long runs, each with 8 starts and 25 commands per start. We don't know the reason. Both look as if the guest stops getting interrupts, but that's only a guess. If `vm-tests-dos.exe` fails once, run it again. On 2026-12-22 it happened again, at the installer's menu at the start (1 of 4 runs). In step B.7, it froze twice at `attempting to use the UDVD2 CD driver`, with an empty CD drive: once in the launcher's window test (10 later runs passed), and once in many starts in a row, using a whole CPU thread. Of those starts, 1 of 85 froze with `--setup`, and 0 of 82 without it. That's too rare to say whether `setup.rom` has a part in it. To catch it, start FreeDOS again and again with a copy of `vm.exe` that writes the PIC, the PIT, the RTC, the disks and the CPU's registers to a file when it's closed. 142 of those starts had this, and none froze.
+- **Sometimes the VM's window gets the wrong size in the tests**, and then nobody can read its text: it's bigger, and starts lower. On 2026-12-23 it happened in `vm-tests-window` once and in `vm-tests-dos` twice, and the runs after it passed. All three came soon after Windows had turned the PC's screen off (event 506 of Kernel-Power). A guess: Windows changes the size of the window then, `size_changed` in `vm/window_size.c` thinks that it was the user (`has_own_size`), and the window stops following the guest's screen. The tests now print the sizes when it happens. The next problem may be the same one.
 - **The window test's full screen checks failed once**, on 2026-12-22 in step B.8 (`vm/tests_size.c`, lines 91 to 255: the window stayed at 1920 x 1080). No program code had changed, and the runs after it passed. We don't know the reason. `test.ps1` deletes `build\boot.iso` at its end, so to run `vm-tests-window.exe` alone, make that CD again with `New-BootCd`.
 - **The first ReactOS install once stopped at 92% of the copy** (file `explorer_old.exe`), with the VM using a whole CPU thread and the disk no longer written. The install after it, with the same code, went through. We don't know the reason. If it comes back: press Tab+K in the window to enter ReactOS's debugger, but it reads commands only from the serial port, so start `vm.exe` with its input from another program.
 - **The mouse doesn't move in a ReactOS that was installed before 5.7**. Without ACPI, ReactOS never starts its driver for the keyboard chip. With a new installation, the mouse and the keyboard work.

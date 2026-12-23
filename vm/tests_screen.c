@@ -111,6 +111,19 @@ static void read_window(HWND window, char *text)
     *text = 0;
 }
 
+// If the window has another size than the guest's screen, nobody can read its text. Then these
+// numbers say why.
+static void print_sizes(HWND window)
+{
+    RECT picture, inside;
+    HWND frame = GetAncestor(window, GA_ROOT);
+    GetClientRect(window, &picture);
+    GetClientRect(frame, &inside);
+    printf("Its picture has %ld x %ld pixels, in a window of %ld x %ld%s. The PC's screen has %d x %d.\n",
+           picture.right, picture.bottom, inside.right, inside.bottom, IsZoomed(frame) ? " (maximized)" : "",
+           GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+}
+
 bool screen_expect(HWND window, const char *expected)
 {
     char text[ROWS * (COLUMNS + 1) + 1];
@@ -123,6 +136,7 @@ bool screen_expect(HWND window, const char *expected)
     } while (GetTickCount64() - start < PATIENCE);
     failures++;
     printf("FAILED  the window doesn't show \"%s\". It shows:\n%s", expected, text);
+    print_sizes(window);
     return false;
 }
 
