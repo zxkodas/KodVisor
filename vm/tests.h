@@ -33,6 +33,7 @@ void test_vga(void); // in tests_vga.c
 void test_vga_modes(void); // in tests_vga_modes.c
 void test_vga_planar(void); // in tests_vga_planar.c
 void test_network(void); // in tests_network.c
+void test_intel_card(void); // in tests_intel_card.c
 void test_internet(void); // in tests_nat.c
 void test_tcp(void); // in tests_tcp.c
 void test_nat_tcp(void); // in tests_nat_tcp.c

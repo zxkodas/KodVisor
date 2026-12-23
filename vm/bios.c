@@ -92,6 +92,14 @@ static bool is_for_our_card(const uint8_t *program, size_t size)
     return vendor == PCI_VGA_VENDOR && device == PCI_VGA_DEVICE;
 }
 
+const char *bios_add_network(Machine *machine)
+{
+    machine->network_function = pci_add_network(&machine->pci, INTEL_CARD_VENDOR, INTEL_CARD_DEVICE,
+                                                INTEL_CARD_REVISION, INTEL_CARD_SIZE,
+                                                INTEL_CARD_PORT_COUNT);
+    return machine->network_function ? NULL : "there's no room on the PCI bus";
+}
+
 // The BIOS recognizes the programs that it can start by these two bytes.
 static bool is_program(const uint8_t *program, size_t size)
 {

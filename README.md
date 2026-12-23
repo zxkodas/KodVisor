@@ -48,7 +48,7 @@ The beta has no network for these machines, no sound, no USB and no snapshots. L
 | **FreeDOS** | Starts from a hard disk, installs itself on a second one, and restarts the PC |
 | **KolibriOS** | A desktop in high resolution, from a floppy disk of 1.44 MB |
 | **ReactOS** | A free system like Windows. It installs from its CD onto a hard disk |
-| **Windows XP** | The same with your own CD image and product key, up to the desktop with the green hill |
+| **Windows XP** | The same with your own CD image and product key, up to the desktop with the green hill. With `--network nat`, it reaches the internet |
 
 <p align="center">
   <img src="docs/images/vm-window.png" alt="The KolibriOS desktop in a KodVisor window, with the toolbar above it and the status bar below" width="720">
@@ -146,6 +146,7 @@ Each lesson is about one page. It explains one idea, shows where it is in the co
 14. [Turning off](docs/lessons/14-acpi.md): ACPI
 15. [DMA](docs/lessons/15-dma.md): letting the disk do the carrying
 16. [The setup of a BIOS](docs/lessons/16-bios-setup.md)
+17. [A network card for Windows XP](docs/lessons/17-network-card.md)
 
 The comments in the code say *why* something is done, in plain words.
 
@@ -156,8 +157,8 @@ The comments in the code say *why* something is done, in plain words.
 - [x] Linux, with internet
 - [x] BIOS, disks, a window and a mouse, with FreeDOS and the KolibriOS desktop
 - [x] More PC hardware: ReactOS and Windows XP, turning off, and faster disks
-- [ ] **Now:** the first beta of the app, with a list of machines and their settings
-- [ ] UEFI, so that a current Linux can be installed
+- [x] The first beta of the app, with a list of machines and their settings
+- [ ] **Now:** a power button, a network card for guests with a BIOS, and UEFI, so that a current Linux can be installed
 - [ ] Modern Windows
 
 [ROADMAP.md](ROADMAP.md) has every step, decision and known problem.

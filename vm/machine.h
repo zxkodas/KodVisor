@@ -6,6 +6,7 @@
 #include "devices.h"
 #include "disk.h"
 #include "hypervisor.h"
+#include "intel_card.h"
 #include "keyboard_chip.h"
 #include "nat.h"
 #include "netcard.h"
@@ -27,12 +28,16 @@ typedef struct {
     PciFunction *vga_function; // the graphics card on it, or NULL
     PciFunction *ide_function; // the disks' chip on it, or NULL
     PciFunction *power_function; // the power chip on it, or NULL
+    PciFunction *network_function; // the Intel network card on it, or NULL
     Power power;
     Vga vga;
     KeyboardChip keyboard;
     void *lock; // an SRWLOCK of Windows. See bus_lock
     void *disk_lock; // another one, because the window can change the CD. See bus_lock_disks
+    // There are two network cards, but only one is connected. A guest without a BIOS has the first
+    // one. The second one is there if network_function is.
     NetCard card;
+    IntelCard intel_card;
     Network network; // what the card is connected to
     Nat nat;         // and what the network is connected to
     bool has_bios; // see bios.h

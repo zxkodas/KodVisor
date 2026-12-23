@@ -239,6 +239,22 @@ void fake_text(HWND window, const char *text)
     }
 }
 
+void fake_run(HWND window, const char *command)
+{
+    fake_key(window, VK_LWIN, 0x5B, true, true);
+    Sleep(50);
+    fake_key(window, 'R', 0x13, false, true);
+    Sleep(50);
+    fake_key(window, 'R', 0x13, false, false);
+    fake_key(window, VK_LWIN, 0x5B, true, false);
+    Sleep(3000);
+    for (; *command; command++) {
+        fake_text(window, (char[]){*command, 0});
+        Sleep(50); // the window looks for old commands that start like this one, after each key
+    }
+    fake_text(window, "\r");
+}
+
 void fake_mouse(HWND window, UINT message, int x, int y, WPARAM buttons)
 {
     PostMessageW(window, message, buttons, MAKELPARAM(x, y));

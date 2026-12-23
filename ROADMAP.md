@@ -66,14 +66,14 @@
 - [ ] **Stage 6:** UEFI, a network card for XP, a power button, and Debian. On 2026-12-23 the user let Claude plan it and work through it alone. **No download is approved yet**, so the steps that need one wait. Goal: Debian is installed using only the launcher.
   - **One network card for all guests:** Intel's 82543GC ("e1000", PCI number `8086:1004`). Drivers for this family are in Windows XP (its list has exactly this number), ReactOS and Alpine's kernel. The virtio card stays for the Linux without a BIOS.
   - [x] **6.1 The power button.** "Turn off" also offers "Shut down" when the guest listens to the power button of ACPI (`power_press_button` in `vm/power.c`). ReactOS closes everything and turns the PC off itself, and `vm/tests_reactos.c` checks that. The Windows XP in `pc\windows.img` doesn't hear it, because it's a "Standard PC". Not looked at by hand yet: the question with its three buttons. The lesson got a part about it: `docs/lessons/14-acpi.md`. `test.ps1` is split now: `tools/tests-systems.ps1` runs at the same time as `tests-basic.ps1` and `tests-linux.ps1`, so all tests take about 2.5 minutes instead of 4.
-  - [ ] **6.2 The network card** (Opus, medium). `vm/intel_card.c`, on the PCI bus with an IRQ, connected to the same network as the other card. Tested alone, in ReactOS and in XP.
+  - [x] **6.2 The network card.** `--network nat` puts Intel's card in a PC with a BIOS (`vm/intel_card.c`; `vm/intel_wires.c` has its two slow parts, the EEPROM and the PHY). It's in PCI slot 3 with IRQ 11, on the same network as the virtio card. `vm/tests_intel_card.c` tests it alone. Windows XP and ReactOS find it without a driver disk and get their address. `vm/tests_xp.c` moves 5 MB to XP and back and compares every byte, and `vm/tests_reactos.c` downloads a small page, both from our own server (`vm/tests_web.c`). The lesson is `docs/lessons/17-network-card.md`. Not tried: Linux, an XP installed with ACPI, and checksums made by the card for a real guest.
   - [ ] **6.3 The network in the launcher** (Sonnet, medium). A choice in the form, saved in `machine.ini`.
   - [ ] **6.4 Ready for Linux from a CD** (Sonnet, medium). The questions to the CD drive that Linux asks (`MODE SENSE`, `GET CONFIGURATION`, `GET EVENT STATUS`), "Eject" from inside the guest, and a clock in UTC as a choice.
   - [ ] **6.5 Alpine and Debian from their CDs** (Opus, medium). Needs downloads: Alpine's CD (about 70 MB for "virt") and Debian's network installer (about 700 to 800 MB).
   - [ ] **6.6 UEFI** (Opus, medium). Needs a download: OVMF, the UEFI for VMs, from QEMU (a few MB). It probably needs the flash chip where UEFI keeps its settings, and maybe the LAPIC.
   - [ ] **6.7 Debian with a desktop, and the next release** (Opus, medium).
 
-**Next:** step 6.2 (Opus, medium). Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** step 6.3 (Sonnet, medium). Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 
@@ -150,7 +150,7 @@
 - The tests always use a clean copy of the FreeDOS disk. The one in `pc/` is the user's. To get a clean one, delete it and run `tools\get-pc.ps1`.
 - With a BIOS, an address without a device answers with all bits on. Without one, it still stops the VM and is explained.
 - **Linux uses our PIC and PIT, without a LAPIC, ACPI or PCI.** It accepts that. The LAPIC and IOAPIC wait until a guest needs them (stage 5 or 7).
-- The ACPI tables have no list of interrupt controllers (MADT), because we have only the PIC. They offer no sleep. The PCI bus's list of IRQs (`_PRT`) is empty, because none of our PCI devices uses one. A PCI network card will need an entry there.
+- The ACPI tables have no list of interrupt controllers (MADT), because we have only the PIC. They offer no sleep. The PCI bus's list of IRQs (`_PRT`) has one entry: the network card's slot uses IRQ 11, which SeaBIOS chooses too (`NETWORK_IRQ` in `vm/acpi.c`).
 - The FADT says that the power chip is at port 0x600, where SeaBIOS puts it. If another SeaBIOS chooses another place, `POWER_PORT` must change too.
 - SeaBIOS would wait forever for SMM, a hidden mode of the CPU that WHP doesn't have. Bit 1 of position 0x5B in the power chip's PCI table tells it that SMM is ready.
 - WHP tells the guest that it has a LAPIC, and doesn't tell it that it's in a VM. `hypervisor_cpu.c` corrects both by stopping at `cpuid`. The simpler way, `CpuidResultList2`, doesn't exist in this Windows.
@@ -159,7 +159,8 @@
 - After a first try, the empty disk has a signature but no program to start, and the PC hangs at "Booting from Hard Disk...". Make the disk again, or choose the CD with Esc.
 - WHP doesn't tell the guest the CPU's speed either (`cpuid` 0x15 and 0x16 are 0). WHP's `ProcessorClockFrequency` knows it: 2592007152 Hz. Linux can't measure it with the PIT, probably because each question stops the VM and takes too long. So `hypervisor.c` answers `cpuid` 0x15 with that number.
 - For a device at a memory address, WHP doesn't say what the instruction does. `WinHvEmulation`, which is part of Windows, does the instruction's work. So we don't decode instructions ourselves.
-- The network card's driver comes from Alpine's `initramfs-virt` (10 MB), not from the package `linux-virt` (42 MB). It has `virtio_net`, `failover`, `net_failover` and `af_packet`.
+- **Intel's network card also needs its 8 ports** (BAR 2) and the registers EERD (0x14) and MDIC (0x20). Without the ports, ReactOS's driver gives up, and its cleanup crashes with `STOP 0x7E` in `e1000.sys`. Without EERD, it waits forever. The card has no segmentation offload, VLANs or receive filters: it takes every packet.
+- The virtio network card's driver comes from Alpine's `initramfs-virt` (10 MB), not from the package `linux-virt` (42 MB). It has `virtio_net`, `failover`, `net_failover` and `af_packet`.
 - The network card takes no packets while the guest has no free buffer: they're lost, as in a real network. TCP sends them again, when the guest says something or after half a second.
 - NAT keeps 64 UDP conversations, and forgets the quietest one when it needs room. An answer of more than 1472 bytes is lost, because we don't join or split packets. Normal DNS answers are shorter.
 - The guest can reach the internet and the home network, but not 127.0.0.1. Of 10.0.2.2 it can only use port 53 (names) and the one of `--share-port`.

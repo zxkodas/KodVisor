@@ -1,8 +1,10 @@
 // Starts Windows XP from a hard disk where it is installed, and looks at its desktop: the start
 // button, the taskbar, and the picture with the sky and the green hill. Then the VM has to rest.
+// At the end, it has to get 5 MB through the network and send them back.
 // The user can choose another size for XP's screen, so this works with any size.
 #include "tests.h"
 #include "tests_screen.h"
+#include "tests_web.h"
 
 #define BOOT_TIME 180000 // milliseconds. It takes about 60 seconds
 
@@ -75,14 +77,25 @@ static void check_desktop(HWND window)
     if (sky <= 80 || hill <= 80) printf("The sky is %d%% blue, and the hill %d%% green\n", sky, hill);
 }
 
+// XP has to find the card, install its own driver for it, and get an address, all alone.
+static void use_network(HWND window, int port)
+{
+    char command[64];
+    snprintf(command, sizeof(command), "mshta http://10.0.2.2:%d/", port);
+    fake_run(window, command);
+    CHECK(web_expect_echo(60000), true);
+}
+
 int main(int argc, char **argv)
 {
     // vm.exe, the BIOS, the graphics card's program and the disk
     if (argc != 5) return 2;
     if (!screen_prepare(argv[3])) return 1;
     char options[1024];
-    snprintf(options, sizeof(options), "--disk \"%s\" --screen \"%s\" --bios \"%s\"",
-             argv[4], argv[3], argv[2]);
+    int port = web_start();
+    CHECK(port != 0, true);
+    snprintf(options, sizeof(options), "--network nat --share-port %d --disk \"%s\" --screen \"%s\" --bios \"%s\"",
+             port, argv[4], argv[3], argv[2]);
     PROCESS_INFORMATION process;
     if (screen_start_vm(argv[1], options, &process)) {
         HWND window = screen_wait_for_window();
@@ -90,10 +103,11 @@ int main(int argc, char **argv)
         if (window && wait_for_desktop(window)) {
             check_desktop(window);
             screen_check_rest(process.hProcess);
+            use_network(window, port);
         }
         screen_end_vm(window, &process);
     }
     if (failures) return 1;
-    printf("ok      Windows XP starts from its disk and shows its desktop: %d checks\n", checks);
+    printf("ok      Windows XP shows its desktop, and 5 MB go through the network and back: %d checks\n", checks);
     return 0;
 }

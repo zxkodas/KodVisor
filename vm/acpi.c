@@ -8,9 +8,12 @@
 #include "acpi.h"
 #include "aml.h"
 #include "devices.h"
+#include "pci.h"
 #include "power.h"
 
 #include <string.h>
+
+#define NETWORK_IRQ 11 // what SeaBIOS chooses for a card in slot 3. See pci_irq
 
 #define TABLES_FILE "etc/acpi/tables"
 #define RSDP_FILE "etc/acpi/rsdp"
@@ -129,9 +132,17 @@ static void add_pci_bus(Aml *aml)
     aml_offers(aml, AML_MEMORY, 0xA0000, 0xBFFFF);       // the old graphics card's memory
     aml_offers(aml, AML_MEMORY, 0xE0000000, 0xFEBFFFFF); // where SeaBIOS puts the rest
     aml_close_buffer(aml, uses);
-    // Which IRQ each PCI device has. None of ours uses one of the PCI bus.
+    // Which IRQ each PCI device has. Only the network card uses one. Its entry says: slot 3 with all
+    // its functions, the first wire (0), the IRQ directly (0), and which one.
     aml_name(aml, "_PRT");
-    aml_close(aml, aml_open_package(aml, 0));
+    size_t irqs = aml_open_package(aml, 1);
+    size_t entry = aml_open_package(aml, 4);
+    aml_number(aml, PCI_NETWORK_SLOT << 16 | 0xFFFF);
+    aml_number(aml, 0);
+    aml_number(aml, 0);
+    aml_number(aml, NETWORK_IRQ);
+    aml_close(aml, entry);
+    aml_close(aml, irqs);
 
     // The chip with the parts of older PCs. It's in slot 1, function 0 of the bus.
     size_t old = aml_open_device(aml, "ISA_");

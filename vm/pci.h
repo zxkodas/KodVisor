@@ -26,10 +26,13 @@
 #define PCI_VENDOR 0x00   // who made it: 2 bytes
 #define PCI_DEVICE 0x02   // the maker's number for it: 2 bytes
 #define PCI_COMMAND 0x04  // what it may do. See below
+#define PCI_REVISION 0x08 // the version of the device
 #define PCI_CLASS 0x09    // what kind of device: 3 bytes
 #define PCI_HEADER 0x0E   // the kind of table. Bit 7: the device has more than one function
 #define PCI_BAR0 0x10     // the first BAR. Each has 4 bytes
+#define PCI_MAKER 0x2C    // who made the card around the chip, and their number for it: 2 bytes each
 #define PCI_IRQ_LINE 0x3C // which IRQ the BIOS chose. Only the guest uses it
+#define PCI_IRQ_PIN 0x3D  // 1 to 4: which of its 4 wires the device calls with. 0: none
 
 // Bits of PCI_COMMAND. A device only answers at its ports and addresses if the guest allows it.
 #define PCI_USES_PORTS 0x1
@@ -77,6 +80,17 @@ void pci_add_bar(PciFunction *function, int bar, uint32_t size, uint8_t bits);
 PciFunction *pci_add_chipset(Pci *pci);
 PciFunction *pci_add_vga(Pci *pci, uint32_t pixels_size);
 PciFunction *pci_add_power(Pci *pci); // see power.h
+
+// A network card, with "size" bytes of memory addresses and some ports. It calls the CPU with its
+// first wire.
+#define PCI_NETWORK_SLOT 3
+#define PCI_NETWORK_PORTS_BAR 2
+PciFunction *pci_add_network(Pci *pci, uint16_t vendor, uint16_t device, uint8_t revision,
+                             uint32_t size, uint32_t port_count);
+
+// The IRQ that a function calls with, or 0 if it has none. Its wire goes to the ISA bridge, and
+// the BIOS chose there which IRQ that means.
+int pci_irq(const Pci *pci, const PciFunction *function);
 
 // What a function's table says when the PC gets power: no addresses yet, and nothing allowed.
 void pci_reset(Pci *pci);

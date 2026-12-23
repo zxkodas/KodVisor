@@ -116,6 +116,7 @@ int main(void)
     test_vga_modes();
     test_vga_planar();
     test_network();
+    test_intel_card();
     test_internet();
     test_tcp();
     test_nat_tcp();

@@ -66,4 +66,7 @@ void fake_mouse(HWND window, UINT message, int x, int y, WPARAM buttons);
 // Presses the keys for this text, on an American keyboard.
 void fake_text(HWND window, const char *text);
 
+// Starts a program in Windows or ReactOS: opens its window "Run", and types this there.
+void fake_run(HWND window, const char *command);
+
 #endif

@@ -56,13 +56,15 @@ void test_pci(void)
     PciFunction *ide = pci_add_chipset(&pci);
     PciFunction *power = pci_add_power(&pci);
     PciFunction *vga = pci_add_vga(&pci, 16 * 1024 * 1024);
+    PciFunction *network = pci_add_network(&pci, 0x8086, 0x1004, 2, 0x20000, 8);
     char list[256];
     list_devices(&pci, list, sizeof(list));
     const char *expected = "00.0 8086:1237 060000\n" // host bridge
                            "01.0 8086:7000 060100\n" // ISA bridge
                            "01.1 8086:7010 010180\n" // the cables for disks
                            "01.3 8086:7113 068000\n" // power chip
-                           "02.0 1234:1111 030000\n"; // graphics card
+                           "02.0 1234:1111 030000\n"  // graphics card
+                           "03.0 8086:1004 020000\n"; // network card
     CHECK(strcmp(list, expected), 0);
     if (strcmp(list, expected) != 0) printf("The devices are:\n%s", list);
 
@@ -74,7 +76,17 @@ void test_pci(void)
     CHECK(pci_read(&pci, 0, 4), 0xFFFFFFFF);
     pci_write_address(&pci, ENABLED | 1 << 16);
     CHECK(pci_read(&pci, 0, 2), 0xFFFF);
-    CHECK(read_at(&pci, 3, 0, PCI_VENDOR, 1), 0xFF);
+    CHECK(read_at(&pci, 4, 0, PCI_VENDOR, 1), 0xFF);
+
+    // The network card calls with its first wire. In slot 3, that's the third one of the bus, and
+    // the ISA bridge knows which IRQ it has.
+    CHECK(read_at(&pci, 3, 0, PCI_IRQ_PIN, 1), 1);
+    CHECK(pci_irq(&pci, network), 0);
+    write_at(&pci, 1, 0, 0x60, 4, 0x0B0A0980);
+    CHECK(pci_irq(&pci, network), 10);
+    write_at(&pci, 1, 0, 0x62, 1, 0x80); // leads nowhere
+    CHECK(pci_irq(&pci, network), 0);
+    CHECK(pci_irq(&pci, vga), 0); // it never calls
 
     // The BIOS asks how much memory the card needs: it writes all 1s, and the bits that stay 0
     // say the size. Bit 3 says that the memory works like RAM.

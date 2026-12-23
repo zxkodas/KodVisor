@@ -67,7 +67,7 @@ Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsani
 # hypervisor and a window. Some tests are separate programs, which come below.
 $all = @(Get-ChildItem (Join-Path $root "vm\*.c") | ForEach-Object { "vm\$($_.Name)" })
 $whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_cpu', 'hypervisor_emulator', 'window', 'window_input', 'window_frame', 'window_size', 'window_tools', 'alarm', 'keyboard', 'console'
-$separate = 'tests_console', 'tests_window', 'tests_toolbar', 'tests_size', 'tests_screen', 'tests_dos', 'tests_kolibri', 'tests_reactos', 'tests_xp', 'tests_setup'
+$separate = 'tests_console', 'tests_window', 'tests_toolbar', 'tests_size', 'tests_screen', 'tests_web', 'tests_dos', 'tests_kolibri', 'tests_reactos', 'tests_xp', 'tests_setup'
 $notInTests = @($whole + $separate | ForEach-Object { "vm\$_.c" })
 $ui = 'ui\draw.c', 'ui\button.c', 'ui\picture.c'
 Invoke-Compile 'vm' (@($all -notlike 'vm\tests*') + $ui + 'vm\vm.rc') @('/O2')
@@ -80,8 +80,8 @@ Invoke-Compile 'vm-tests-window' (@('vm\tests_window.c', 'vm\tests_toolbar.c', '
 Invoke-Compile 'vm-tests-dos' @('vm\tests_dos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-setup' @('vm\tests_setup.c', 'vm\tests_screen.c') @('/Od', '/Zi')
 Invoke-Compile 'vm-tests-kolibri' @('vm\tests_kolibri.c', 'vm\tests_screen.c') @('/Od', '/Zi')
-Invoke-Compile 'vm-tests-reactos' @('vm\tests_reactos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
-Invoke-Compile 'vm-tests-xp' @('vm\tests_xp.c', 'vm\tests_screen.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-reactos' @('vm\tests_reactos.c', 'vm\tests_screen.c', 'vm\tests_web.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-xp' @('vm\tests_xp.c', 'vm\tests_screen.c', 'vm\tests_web.c') @('/Od', '/Zi')
 
 # The launcher. "/SUBSYSTEM:WINDOWS" means that it gets no console.
 $launcher = 'launcher\machines.c', 'launcher\start.c', 'launcher\form.c', 'launcher\remove.c', 'vm\disk_file.c', 'launcher\launcher.rc'

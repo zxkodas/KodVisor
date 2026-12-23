@@ -35,6 +35,10 @@ void bios_add_disk(Machine *machine, const DiskStorage *storage);
 // what went wrong.
 const char *bios_add_cd(Machine *machine, const DiskStorage *storage);
 
+// Adds Intel's network card, which reaches the internet through this PC. It returns the same as
+// bios_load.
+const char *bios_add_network(Machine *machine);
+
 // What the restart button of a PC does. Afterwards, machine_run starts the BIOS again.
 void bios_restart(Machine *machine);
 

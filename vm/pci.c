@@ -13,6 +13,9 @@
 #define IDE 0x7010         // its second function: the two cables for disks
 #define POWER 0x7113       // from the newer PIIX4, because the PIIX3 has no ACPI
 
+#define ISA_SLOT 1
+#define IRQ_CHOICES 0x60 // 4 settings of the ISA bridge: the IRQ for each wire of the bus
+
 // Settings of the power chip.
 #define POWER_ADDRESS 0x40 // its first port
 #define SMM_IS_READY 0x5B  // bit 1. See pci_add_power
@@ -89,6 +92,36 @@ PciFunction *pci_add_vga(Pci *pci, uint32_t pixels_size)
     PciFunction *vga = pci_add(pci, 2, 0, PCI_VGA_VENDOR, PCI_VGA_DEVICE, 0x030000);
     if (vga) pci_add_bar(vga, 0, pixels_size, PCI_BAR_PREFETCH);
     return vga;
+}
+
+PciFunction *pci_add_network(Pci *pci, uint16_t vendor, uint16_t device, uint8_t revision,
+                             uint32_t size, uint32_t port_count)
+{
+    // Class 2: network. Subclass 0: Ethernet, the usual kind with a cable.
+    PciFunction *card = pci_add(pci, PCI_NETWORK_SLOT, 0, vendor, device, 0x020000);
+    if (!card) return NULL;
+    pci_add_bar(card, 0, size, 0);
+    pci_add_bar(card, PCI_NETWORK_PORTS_BAR, port_count, PCI_BAR_PORTS);
+    card->table[PCI_REVISION] = revision;
+    write16(card->table + PCI_MAKER, vendor);
+    write16(card->table + PCI_MAKER + 2, device);
+    card->table[PCI_IRQ_PIN] = 1;
+    return card;
+}
+
+int pci_irq(const Pci *pci, const PciFunction *function)
+{
+    int pin = function->table[PCI_IRQ_PIN];
+    if (!pin) return 0;
+    // The bus has 4 wires. Each slot has them in another order, so not all cards share the first.
+    int wire = (pin - 1 + function->slot - 1) & 3;
+    for (int i = 0; i < pci->count; i++) {
+        const PciFunction *isa = &pci->functions[i];
+        if (isa->slot != ISA_SLOT || isa->function != 0) continue;
+        uint8_t choice = isa->table[IRQ_CHOICES + wire];
+        return choice & 0x80 ? 0 : choice & 0xF; // bit 7: the wire leads nowhere
+    }
+    return 0;
 }
 
 void pci_reset(Pci *pci)

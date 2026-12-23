@@ -33,6 +33,10 @@ static bool read_option(const char *option, const char *value, Options *options)
         options->cd = strcmp(value, "none") == 0 ? NULL : value;
         return true;
     }
+    if (strcmp(option, "--network") == 0) {
+        options->has_network = strcmp(value, "nat") == 0;
+        return options->has_network || strcmp(value, "none") == 0;
+    }
     if (strcmp(option, "--disk") == 0) {
         if (options->disk_count == DISK_CABLES) return false;
         options->disks[options->disk_count++] = value;
@@ -61,7 +65,7 @@ bool options_read(int argc, char **argv, Options *options)
     // Only a PC with a BIOS can use these. The memory too: boot.c prepares it for at most 1 GiB.
     return !options->screen && !options->floppy && !options->has_cd_drive && !options->disk_count
         && !options->memory && !options->name && !options->picture && !options->setup
-        && !options->pc_memory;
+        && !options->pc_memory && !options->has_network;
 }
 
 void options_show_help(void)
@@ -90,6 +94,9 @@ void options_show_help(void)
            "--name \"My PC\"     the name in the title of the window. It needs --bios\n"
            "--picture last.png saves a small picture of the screen there when the VM ends. It\n"
            "                   needs --screen\n"
+           "--network nat      adds a network card, an Intel PRO/1000 T, which reaches the internet\n"
+           "                   through this PC. With \"none\" there is no card, as without this\n"
+           "                   option. It needs --bios. A guest without a BIOS always has a card\n"
            "--share-port 8000  lets the guest use port 8000 of this PC, as 10.0.2.2:8000\n"
            "In the terminal, Ctrl+Alt+C closes the VM. Without a screen, Ctrl+Alt+P pauses it\n"
            "or goes on.\n");

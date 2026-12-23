@@ -76,6 +76,14 @@ bool bus_use_address(void *context, uint64_t address, uint8_t size, bool is_writ
         use_screen_memory(machine, address, size, is_write, value);
         return true;
     }
+    const PciFunction *network = machine->network_function;
+    uint64_t card = network ? pci_memory_address(network, 0) : 0;
+    if (card && address >= card && address < card + INTEL_CARD_SIZE) {
+        uint32_t offset = (uint32_t)(address - card);
+        if (is_write) intel_card_write(&machine->intel_card, offset, (uint32_t)*value);
+        else *value = intel_card_read(&machine->intel_card, offset) >> 8 * (offset & 3);
+        return true;
+    }
     if (address < NETCARD_ADDRESS || address >= NETCARD_ADDRESS + NETCARD_SIZE) {
         // Nothing is here. A BIOS tries such addresses on purpose, to find devices, and
         // real PCs answer with all bits on. KodasOS and Linux don't, so for them it's a bug.
@@ -208,6 +216,18 @@ static bool use_power(Machine *machine, uint16_t port, uint8_t size, bool is_wri
     return true;
 }
 
+// The same for the ports of the network card.
+static bool use_network(Machine *machine, uint16_t port, bool is_write, uint32_t written,
+                        uint32_t *answer)
+{
+    const PciFunction *network = machine->network_function;
+    uint16_t first = network ? pci_port_address(network, PCI_NETWORK_PORTS_BAR) : 0;
+    if (!first || !owns(port, first, INTEL_CARD_PORT_COUNT)) return false;
+    if (is_write) intel_card_write_port(&machine->intel_card, port - first, written);
+    else *answer = intel_card_read_port(&machine->intel_card, port - first);
+    return true;
+}
+
 // Finds the device that owns a port. Returns its answer if the guest is reading.
 uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write, uint32_t written)
 {
@@ -267,6 +287,8 @@ uint32_t bus_use_port(void *context, uint16_t port, uint8_t size, bool is_write,
     if (machine->has_bios && use_power(machine, port, size, is_write, written, &power_answer)) {
         return power_answer;
     }
+    uint32_t network_answer = 0;
+    if (use_network(machine, port, is_write, written, &network_answer)) return network_answer;
     if (machine->has_bios && owns(port, SETTINGS_PORT, SETTINGS_PORT_COUNT)) {
         uint16_t offset = port - SETTINGS_PORT;
         if (!is_write) return settings_read(&machine->settings, offset);

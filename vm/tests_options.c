@@ -39,13 +39,20 @@ void test_options(void)
     CHECK(options.has_cd_drive, true);
     CHECK(options.cd == NULL, true); // empty
 
+    CHECK(options.has_network, false);
+    CHECK(read("--bios|b|--network|nat", &options), true);
+    CHECK(options.has_network, true);
+    CHECK(read("--bios|b|--network|none", &options), true);
+    CHECK(options.has_network, false);
+
     CHECK(read("--bios|b|--memory|64", &options), true);
     CHECK(read("--bios|b|--memory|2048", &options), true);
     static const char *const wrong[] = {
         "", "--bios", "--bios|b|file", "a|b|c", "--what|x|file", "--cd|c|file", "--cd|none|file", "--memory|512|file",
         "--picture|p|file", "--bios|b|--picture|p", "--setup|r|file", "--pc-memory|m|file", "--bios|b|--setup|r",
         "--bios|b|--memory|63", "--bios|b|--memory|2049", "--bios|b|--memory|lots",
-        "--bios|b|--memory|512x", "--bios|b|--disk|1|--disk|2|--disk|3", "--share-port|0|file"
+        "--bios|b|--memory|512x", "--bios|b|--disk|1|--disk|2|--disk|3", "--share-port|0|file",
+        "--network|nat|file", "--bios|b|--network|wifi"
     };
     for (int i = 0; i < sizeof(wrong) / sizeof(*wrong); i++) {
         CHECK(read(wrong[i], &options), false);

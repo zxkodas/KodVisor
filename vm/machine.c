@@ -53,6 +53,7 @@ static void guest_sent(void *context, const uint8_t *packet, size_t size)
 static bool send_to_guest(void *context, const uint8_t *packet, size_t size)
 {
     Machine *machine = context;
+    if (machine->network_function) return intel_card_receive(&machine->intel_card, packet, size);
     return netcard_receive(&machine->card, packet, size);
 }
 
@@ -84,6 +85,7 @@ static void init_devices(Machine *machine)
     keyboard_chip_init(&machine->keyboard);
     vga_init(&machine->vga, memory + VGA_TEXT_ADDRESS, machine->hv.extra);
     netcard_init(&machine->card, memory, machine->hv.memory_size, machine, guest_sent);
+    intel_card_init(&machine->intel_card, memory, machine->hv.memory_size, NETCARD_MAC, machine, guest_sent);
 }
 
 bool machine_create(Machine *machine, size_t memory_size,
@@ -265,6 +267,17 @@ static void update_power(Machine *machine)
     else pic_cancel(&machine->pic, IRQ_POWER);
 }
 
+static void update_network(Machine *machine)
+{
+    if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);
+    if (!machine->network_function) return;
+    int irq = pci_irq(&machine->pci, machine->network_function);
+    if (!irq) return; // the BIOS hasn't chosen it yet
+    // PCI devices also call until the guest has done something about it.
+    if (intel_card_is_calling(&machine->intel_card)) pic_raise(&machine->pic, irq);
+    else pic_cancel(&machine->pic, irq);
+}
+
 static void set_alarm(Machine *machine)
 {
     uint64_t next = machine->network.tcp.next_time; // both use the same "never"
@@ -316,7 +329,7 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
         update_power(machine);
         nat_update(&machine->nat);
         tcp_update(&machine->network.tcp, alarm_now()); // after the NAT, which gives it data
-        if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);
+        update_network(machine);
         if (pic_has_interrupt(&machine->pic)) {
             if (last->can_interrupt) {
                 if (!hv_interrupt(hv, pic_take_interrupt(&machine->pic))) return MACHINE_FAILED;
