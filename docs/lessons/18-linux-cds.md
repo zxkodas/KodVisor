@@ -19,7 +19,7 @@ This takes about a minute. The CD is so small that it has no **bootloader**, the
 
 ## Installing Debian
 
-Debian's network installer is a CD of 795 MB. Get `debian-13.8.0-amd64-netinst.iso` from <https://www.debian.org/distrib/netinst> and save it as `pc\debian.iso`. Give it a disk of 8 GB and `--memory 1024`. Then choose "Graphical install", which works with the mouse.
+Debian's network installer is a CD of 795 MB. Get `debian-13.8.0-amd64-netinst.iso` from <https://www.debian.org/distrib/netinst> and save it as `pc\debian.iso`. Give it a disk of 8 GB and `--memory 1024`. Then choose "Graphical install", which works with the mouse. [Lesson 20](20-debian.md) does this with the launcher and a desktop.
 
 The installer can also read its answers from a file. Debian calls that a **preseed**, and ours is [debian-answers.cfg](../../tools/debian-answers.cfg). The guest gets it from a small web server on your PC. In the folder `tools`, start one with `python -m http.server 8125 --bind 127.0.0.1`, and add `--share-port 8125` to the VM's command. In Debian's first menu, press Esc and type:
 

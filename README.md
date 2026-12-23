@@ -44,6 +44,7 @@ The beta has no network for these machines, no sound, no USB and no snapshots. L
 |---|---|
 | **KodasOS** | A tiny 64-bit system, also written here. It prints, keeps time and reads the keyboard |
 | **Alpine Linux** | A real kernel with a shell. `wget`, `apk add` and `ssh` reach the internet through our own TCP |
+| **Debian** | A current Linux with the Xfce desktop. It starts with a UEFI and installs from the internet |
 | **SeaBIOS** | The PC starts in 16-bit mode, like a real one, and looks for a disk |
 | **FreeDOS** | Starts from a hard disk, installs itself on a second one, and restarts the PC |
 | **KolibriOS** | A desktop in high resolution, from a floppy disk of 1.44 MB |
@@ -88,7 +89,7 @@ flowchart LR
     bus --> network
 ```
 
-Two parts come from others. Windows provides the hypervisor, and [SeaBIOS](https://www.seabios.org) is the BIOS.
+Three parts come from others. Windows provides the hypervisor, [SeaBIOS](https://www.seabios.org) is the BIOS, and [OVMF](https://github.com/tianocore/tianocore.github.io/wiki/OVMF) is the UEFI.
 
 ## Build it yourself
 
@@ -149,6 +150,7 @@ Each lesson is about one page. It explains one idea, shows where it is in the co
 17. [A network card for Windows XP](docs/lessons/17-network-card.md)
 18. [Alpine and Debian from their CDs](docs/lessons/18-linux-cds.md)
 19. [UEFI](docs/lessons/19-uefi.md): what came after the BIOS
+20. [Debian with a desktop](docs/lessons/20-debian.md)
 
 The comments in the code say *why* something is done, in plain words.
 
@@ -160,8 +162,8 @@ The comments in the code say *why* something is done, in plain words.
 - [x] BIOS, disks, a window and a mouse, with FreeDOS and the KolibriOS desktop
 - [x] More PC hardware: ReactOS and Windows XP, turning off, and faster disks
 - [x] The first beta of the app, with a list of machines and their settings
-- [ ] **Now:** a power button, a network card for guests with a BIOS, and UEFI, so that a current Linux can be installed
-- [ ] Modern Windows
+- [x] A power button, a network card for guests with a BIOS, and UEFI: Debian with a desktop
+- [ ] **Next:** modern Windows
 
 [ROADMAP.md](ROADMAP.md) has every step, decision and known problem.
 

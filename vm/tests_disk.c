@@ -243,11 +243,11 @@ static void test_old_way(Disk *disk)
     disk_init(disk, &disk->storage);
 }
 
-// Commands that systems send while they start. They change nothing here, but must work.
+// Commands that systems send while they start or end. They change nothing here, but must work.
 static void test_settings(Disk *disk)
 {
-    // RECALIBRATE, SET GEOMETRY, FLUSH CACHE, FLUSH CACHE LONG, SET FEATURES
-    static const uint8_t accepted[] = {0x10, 0x91, 0xE7, 0xEA, 0xEF};
+    // RECALIBRATE, SET GEOMETRY, FLUSH CACHE, FLUSH CACHE LONG, STANDBY IMMEDIATE, SET FEATURES
+    static const uint8_t accepted[] = {0x10, 0x91, 0xE7, 0xEA, 0xE0, 0xEF};
     disk_read(disk, STATUS, 1);
     disk_take_call(disk); // the guest answered the last call, so the line is off now
     for (int i = 0; i < (int)sizeof(accepted); i++) {

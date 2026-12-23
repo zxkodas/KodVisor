@@ -1,4 +1,4 @@
-# The systems with a window: FreeDOS, KolibriOS, ReactOS, Windows XP, Alpine, and the launcher.
+# The systems with a window: FreeDOS, KolibriOS, ReactOS, Windows XP, Alpine, Debian, and the launcher.
 # test.ps1 starts it, after the build. It can also run alone.
 $ErrorActionPreference = 'Stop'
 $root  = Split-Path $PSScriptRoot
@@ -75,11 +75,22 @@ if ((Test-Path $bios) -and (Test-Path $floppy)) {
     Write-Result 'KolibriOS' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
 }
 
+# Debian needs a minute to start, so it runs at the same time as the next ones. It works on the disk
+# itself, because copying 10 GB takes too long. The test turns the PC off as a user does.
+$debian = Join-Path $root 'pc\debian.img'
+$debianSettings = Join-Path $root 'pc\debian-uefi.bin'
+$uefi = Join-Path $root 'pc\uefi.fd'
+if ((Test-Path $uefi) -and (Test-Path $debian) -and (Test-Path $debianSettings)) {
+    $debianTest = Start-TestProgram 'vm-tests-debian' "$build\vm.exe" $uefi $vgabios $debian $debianSettings "$build\tests-debian.log"
+    if ($env:VM_TESTS_VISIBLE) { $debianTest.WaitForExit() }
+} else {
+    Write-Result 'Debian' $false 'It is missing. Install it as docs\lessons\20-debian.md shows.'
+}
+
 # It runs from the CD and never writes on it, so this one needs no copy.
 $alpine = Join-Path $root 'pc\alpine.iso'
 if ((Test-Path $bios) -and (Test-Path $alpine)) {
     Invoke-TestProgram 'vm-tests-alpine' "$build\vm.exe" $bios $vgabios $alpine "$build\tests-alpine.log"
-    $uefi = Join-Path $root 'pc\uefi.fd'
     if (Test-Path $uefi) {
         $settings = "$build\tests-uefi-settings.bin"
         if (Test-Path $settings) { Remove-Item $settings }
@@ -101,6 +112,8 @@ foreach ($one in $running) {
     Complete-TestProgram $one.Test
     Remove-Item $one.Copy
 }
+
+if ($debianTest) { Complete-TestProgram $debianTest }
 
 if ($windowTest) {
     Complete-TestProgram $windowTest

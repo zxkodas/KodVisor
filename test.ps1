@@ -16,6 +16,9 @@ Write-Result 'hello program' ($LASTEXITCODE -eq 0 -and $text.StartsWith("Hello f
 Invoke-TestProgram 'vm-tests'
 Invoke-TestProgram 'launcher-tests' "$build\vm.exe"
 
+& (Join-Path $PSScriptRoot 'tools\tests-time.ps1') # first, because the others would disturb it
+if ($LASTEXITCODE -ne 0) { $failed = $true }
+
 # The systems with a window need the most time, and nothing of the rest. So they run at the same
 # time, in another PowerShell. With visible windows they go alone, because you want to watch.
 $log = "$build\tests-systems.txt"

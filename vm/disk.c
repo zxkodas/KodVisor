@@ -24,6 +24,7 @@
 #define RECALIBRATE 0x10        // move the heads to the start. Ours has no heads
 #define FLUSH_CACHE 0xE7        // write what's waiting in the disk's memory. We write at once
 #define FLUSH_CACHE_LONG 0xEA
+#define STOP_SPINNING 0xE0      // Linux sends this before it turns the PC off
 #define SET_FEATURES 0xEF       // speeds, caches and such
 
 // Old programs think of a disk as a stack of plates. A head reads each side, and each head finds
@@ -306,6 +307,7 @@ static void start_command(Disk *disk, uint8_t command)
     case RECALIBRATE:
     case FLUSH_CACHE:
     case FLUSH_CACHE_LONG:
+    case STOP_SPINNING:
         answer(disk, 0, 0); // done
         break;
     case SET_FEATURES:

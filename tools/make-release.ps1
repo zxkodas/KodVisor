@@ -1,6 +1,6 @@
 # Makes the zip that other people download, and tries it as they would: unpacked into an empty
 # folder. It needs tools\get-pc.ps1. No guest system goes into the zip.
-param($version = '0.1.0-beta')
+param($version = '0.2.0-beta')
 $ErrorActionPreference = 'Stop'
 $root  = Split-Path $PSScriptRoot
 $build = Join-Path $root 'build'

@@ -127,6 +127,7 @@ static void test_keys(void)
     while (key_count < ARRAYSIZE(expected) && GetTickCount64() - start < PATIENCE) Sleep(10);
     Sleep(50); // in case there are too many
     CHECK(key_count, ARRAYSIZE(expected));
+    if (key_count > ARRAYSIZE(expected)) printf("The first key too many is %X\n", keys[ARRAYSIZE(expected)]);
     for (int i = 0; i < ARRAYSIZE(expected); i++) CHECK(keys[i], expected[i]);
 
     window_destroy(&window);
