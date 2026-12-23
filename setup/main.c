@@ -15,8 +15,8 @@ static void draw_logo(void)
 {
     for (int i = 0; i < sizeof(logo) / sizeof(*logo); i++) {
         const LogoPiece *piece = &logo[i];
-        screen_fill(LOGO_LEFT + piece->left * LOGO_SCALE, LOGO_TOP + piece->top * LOGO_SCALE,
-                    piece->width * LOGO_SCALE, piece->height * LOGO_SCALE, piece->color);
+        screen_fill(LOGO_LEFT + piece->left, LOGO_TOP + piece->top, piece->width, piece->height,
+                    piece->color);
     }
 }
 

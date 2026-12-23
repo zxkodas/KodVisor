@@ -40,8 +40,8 @@ A complete PC (graphics card, disks, clock, network card) written from zero in r
 
 ## Brand Commitments
 
-- The name KodVisor, and the existing icon and banner: a computer inside a computer, as pixel art in the colors of old graphics cards.
-- The look of the interface is open. The dark palette of the first plan isn't binding.
+- The name KodVisor, and its mark: a K whose arm is one orange shape. Near-black, white and orange. `tools/make-images.ps1` draws the icon, the banner and the BIOS's logo.
+- The interface uses the same colors, from `ui/theme.h`.
 - Plain English in short sentences, without hype.
 
 ## Evidence on Hand

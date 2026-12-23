@@ -1,14 +1,16 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="KodVisor: a PC inside your PC, built piece by piece to learn how computers work" width="100%">
+  <img src="docs/images/banner.png" alt="KodVisor: a whole PC in a window. Behind the name, the app's list of machines and a window where KolibriOS shows its desktop" width="100%">
+</p>
+
+<p align="center">
+  <a href="#download"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="#what-runs-in-it">What runs in it</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#build-it-yourself">Build it</a> &nbsp;·&nbsp;
+  <a href="#learn-from-it">Lessons</a>
 </p>
 
 **KodVisor** is a virtual machine for Windows, in plain C. The name is Kod + hypervisor, the part that lets a guest run on the real CPU. It has its own graphics card, keyboard, disks, clock and network card, all written here. The goal is an app like VirtualBox, built in small stages that a beginner can read and follow.
-
-<p align="center">
-  <img src="docs/images/launcher.png" alt="The KodVisor launcher: ReactOS large on the left with a Start button, and a list with ReactOS, KolibriOS and FreeDOS on the right" width="720">
-</p>
-
-<p align="center"><em>KodVisor's list of machines, each with its last screen.</em></p>
 
 ## Download
 

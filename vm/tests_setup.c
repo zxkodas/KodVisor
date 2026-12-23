@@ -9,8 +9,6 @@
 
 #include <string.h>
 
-#define LOGO_SIZE (32 * LOGO_SCALE)
-
 // Scan codes.
 enum { ESCAPE = 0x01, ENTER = 0x1C, F2 = 0x3C, UP = 0x48, RIGHT = 0x4D, DOWN = 0x50 };
 
@@ -22,10 +20,9 @@ static bool shows_logo(HWND window)
         for (int i = 0; i < SCREEN_WIDTH * SCREEN_HEIGHT; i++) expected[0][i] = THEME_GROUND;
         for (int i = 0; i < ARRAYSIZE(logo); i++) {
             const LogoPiece *piece = &logo[i];
-            for (int y = 0; y < piece->height * LOGO_SCALE; y++) {
-                for (int x = 0; x < piece->width * LOGO_SCALE; x++) {
-                    expected[LOGO_TOP + piece->top * LOGO_SCALE + y]
-                            [LOGO_LEFT + piece->left * LOGO_SCALE + x] = piece->color;
+            for (int y = 0; y < piece->height; y++) {
+                for (int x = 0; x < piece->width; x++) {
+                    expected[LOGO_TOP + piece->top + y][LOGO_LEFT + piece->left + x] = piece->color;
                 }
             }
         }
