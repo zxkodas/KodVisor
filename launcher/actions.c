@@ -224,6 +224,9 @@ void actions_press(Launcher *launcher, HWND window, int item)
     case ITEM_DISK_BROWSE: browse(launcher, window, FIELD_DISK); break;
     case ITEM_CD_BROWSE: browse(launcher, window, FIELD_CD); break;
     case ITEM_FLOPPY_BROWSE: browse(launcher, window, FIELD_FLOPPY); break;
+    case ITEM_NETWORK_ON: case ITEM_NETWORK_OFF:
+        launcher->form.has_network = item == ITEM_NETWORK_ON;
+        break;
     case ITEM_CANCEL: close_form(launcher); break;
     case ITEM_REMOVE: ask_remove(launcher); break;
     case ITEM_YES: remove_chosen(launcher, window); break;

@@ -79,6 +79,12 @@ static void read_line(SavedMachine *machine, wchar_t *line)
         && !machine_read_number(value, MEMORY_MIN, MEMORY_MAX, &machine->memory)) {
         machine->problem = L"Its memory in machine.ini isn't from 64 to 2048";
     }
+    if (wcscmp(key, L"network") == 0) {
+        machine->has_network = wcscmp(value, L"nat") == 0;
+        if (!machine->has_network && *value && wcscmp(value, L"none") != 0) {
+            machine->problem = L"Its network in machine.ini isn't nat or none";
+        }
+    }
     if (!place) return;
     if (wcslen(value) < room) wcscpy(place, value);
     else machine->problem = too_long;
@@ -200,7 +206,8 @@ bool machine_write(const SavedMachine *machine)
     if (!add_line(text, L"name", machine->name) || !add_line(text, L"memory", memory)
         || !add_line(text, L"disk", machine->disks[0])
         || !add_line(text, L"disk2", machine->disks[1]) || !add_line(text, L"cd", machine->cd)
-        || !add_line(text, L"floppy", machine->floppy)) return false;
+        || !add_line(text, L"floppy", machine->floppy)
+        || !add_line(text, L"network", machine->has_network ? L"nat" : L"")) return false;
     // -1 also counts the 0 at the end, which doesn't go to the file.
     int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, bytes, FILE_ROOM, NULL, NULL) - 1;
     if (size < 0) return false;

@@ -46,8 +46,11 @@ if ((Test-Path $bios) -and (Test-Path $dosZip)) {
     Test-Guest 'a file that is not a start screen' @('--setup', $bad, '--screen', $vgabios, '--bios', $bios) `
         "Can't use ${bad}: this isn't a program for the BIOS" 2
     $setupDisk = "$build\tests-setup.img"
+    $launcherDisk = "$build\tests-launcher.img"
     New-BootCd "$build\tests-setup.iso" 'Hello from the CD'
-    Copy-Item $disk $setupDisk # a clean one, because the next test writes on the other
+    # Clean ones, because the next test writes on the other. If it fails, these two still can pass.
+    Copy-Item $disk $setupDisk
+    Copy-Item $disk $launcherDisk
     # More than 504 MB, because bigger disks need other numbers for their cylinders and heads.
     $empty = "$build\tests-empty.img"
     if (Test-Path $empty) { Remove-Item $empty }
@@ -57,7 +60,7 @@ if ((Test-Path $bios) -and (Test-Path $dosZip)) {
     Remove-Item $empty
     # These two also start FreeDOS. They run at the same time as KolibriOS below, which saves time.
     # With visible windows that isn't possible, because each test would find the others' windows.
-    $launcherTest = Start-TestProgram 'launcher-tests-window' "$build\KodVisor.exe" $vgabios "$build\tests-launcher" $disk
+    $launcherTest = Start-TestProgram 'launcher-tests-window' "$build\KodVisor.exe" $vgabios "$build\tests-launcher" $launcherDisk
     if ($env:VM_TESTS_VISIBLE) { $launcherTest.WaitForExit() }
     $setupTest = Start-TestProgram 'vm-tests-setup' "$build\vm.exe" $bios $vgabios "$build\setup.rom" $setupDisk "$build\tests-setup.iso" "$build\tests-setup.bin"
     if ($env:VM_TESTS_VISIBLE) { $setupTest.WaitForExit() }
@@ -74,7 +77,7 @@ if ((Test-Path $bios) -and (Test-Path $floppy)) {
 if ($launcherTest) {
     Complete-TestProgram $launcherTest
     Complete-TestProgram $setupTest
-    Remove-Item $disk, $setupDisk, "$build\tests-setup.iso"
+    Remove-Item $disk, $setupDisk, $launcherDisk, "$build\tests-setup.iso"
 }
 
 foreach ($one in $running) {

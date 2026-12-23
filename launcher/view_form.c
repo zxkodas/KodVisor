@@ -11,7 +11,7 @@
 #define HINT_HEIGHT 18
 #define ROW_MIN 54 // a field and its hint
 #define ROW_MAX 70
-#define ROWS 6
+#define ROWS 7
 #define NUMBER_WIDTH 120
 #define BROWSE_WIDTH 96
 #define GAP 8
@@ -23,6 +23,7 @@ static const int rows[FIELD_COUNT] = {
     [FIELD_NAME] = 0, [FIELD_MEMORY] = 1, [FIELD_SIZE] = 3, [FIELD_DISK] = 3, [FIELD_CD] = 4, [FIELD_FLOPPY] = 5
 };
 #define KIND_ROW 2
+#define NETWORK_ROW 6
 
 static int browse_item(Field field)
 {
@@ -47,6 +48,22 @@ static int row_top(const Launcher *launcher, const Canvas *canvas, int row)
     return box.top + title + row * height;
 }
 
+// Buttons next to each other, of which one is chosen. The first one is "item".
+static void place_choice(Launcher *launcher, Canvas *canvas, int row, int item, const wchar_t *const *texts,
+                         int count, int chosen)
+{
+    RECT box = form_box(launcher, canvas);
+    int left = box.left + draw_scale(canvas, LABEL_WIDTH), gap = draw_scale(canvas, GAP);
+    int width = min(draw_scale(canvas, KIND_WIDTH), (box.right - left - (count - 1) * gap) / count);
+    for (int i = 0; i < count; i++) {
+        launcher->buttons[item + i] = (Button){
+            .box = view_box(left + i * (width + gap), row_top(launcher, canvas, row), width,
+                            draw_scale(canvas, FIELD_HEIGHT)),
+            .icon = i == chosen ? ICON_CHECK : NULL, .text = texts[i], .is_chosen = i == chosen
+        };
+    }
+}
+
 void view_form_place(Launcher *launcher, Canvas *canvas)
 {
     const Form *form = &launcher->form;
@@ -67,15 +84,9 @@ void view_form_place(Launcher *launcher, Canvas *canvas)
     }
 
     static const wchar_t *const kinds[] = {L"New disk", L"A file", L"No disk"};
-    int top = row_top(launcher, canvas, KIND_ROW);
-    int width = min(draw_scale(canvas, KIND_WIDTH), (box.right - left - 2 * gap) / 3);
-    for (int i = 0; i < ARRAYSIZE(kinds); i++) {
-        bool is_chosen = (int)form->disk_kind == i;
-        launcher->buttons[ITEM_DISK_NEW + i] = (Button){
-            .box = view_box(left + i * (width + gap), top, width, height),
-            .icon = is_chosen ? ICON_CHECK : NULL, .text = kinds[i], .is_chosen = is_chosen
-        };
-    }
+    static const wchar_t *const networks[] = {L"On", L"Off"};
+    place_choice(launcher, canvas, KIND_ROW, ITEM_DISK_NEW, kinds, ARRAYSIZE(kinds), form->disk_kind);
+    place_choice(launcher, canvas, NETWORK_ROW, ITEM_NETWORK_ON, networks, ARRAYSIZE(networks), !form->has_network);
 
     int main_height = draw_scale(canvas, MAIN_BUTTON_HEIGHT), low = draw_scale(canvas, BUTTON_HEIGHT);
     int save = draw_scale(canvas, 128), cancel = draw_scale(canvas, 96);
@@ -83,7 +94,7 @@ void view_form_place(Launcher *launcher, Canvas *canvas)
         .box = view_box(box.right - save, box.bottom - main_height, save, main_height),
         .text = form->is_new ? L"Create" : L"Save", .is_main = true
     };
-    top = box.bottom - (main_height + low) / 2;
+    int top = box.bottom - (main_height + low) / 2;
     launcher->buttons[ITEM_CANCEL] = (Button){
         .box = view_box(box.right - save - draw_scale(canvas, 12) - cancel, top, cancel, low), .text = L"Cancel"
     };
@@ -126,7 +137,7 @@ static void draw_field(const Launcher *launcher, Canvas *canvas, Field field)
 
 void view_form_draw(const Launcher *launcher, Canvas *canvas)
 {
-    static const wchar_t *const labels[ROWS] = {L"Name", L"Memory", L"Disk", NULL, L"CD", L"Floppy disk"};
+    static const wchar_t *const labels[ROWS] = {L"Name", L"Memory", L"Disk", NULL, L"CD", L"Floppy disk", L"Network"};
     const Form *form = &launcher->form;
     RECT box = form_box(launcher, canvas);
     wchar_t title[NAME_ROOM + 10];
@@ -141,5 +152,9 @@ void view_form_draw(const Launcher *launcher, Canvas *canvas)
     for (int i = 0; i < FIELD_COUNT; i++) {
         if (form_has_field(form, i)) draw_field(launcher, canvas, i);
     }
+    RECT hint = launcher->buttons[ITEM_NETWORK_ON].box;
+    hint = view_box(hint.left, hint.bottom + draw_scale(canvas, 1), box.right - hint.left, draw_scale(canvas, HINT_HEIGHT));
+    draw_text(canvas, hint, L"Lets it use the internet and your home network", FONT_SMALL,
+              THEME_QUIET, DT_LEFT);
     for (int i = ITEM_DISK_NEW; i <= ITEM_REMOVE; i++) view_draw_button(launcher, canvas, i);
 }

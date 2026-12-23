@@ -77,11 +77,11 @@ Invoke-Compile 'vm-tests' @($all | Where-Object { $notInTests -notcontains $_ })
 Invoke-Compile 'vm-tests-console' @('vm\tests_console.c') @('/Od', '/Zi')
 # And this one gets a desktop of its own.
 Invoke-Compile 'vm-tests-window' (@('vm\tests_window.c', 'vm\tests_toolbar.c', 'vm\tests_size.c', 'vm\tests_screen.c', 'vm\window.c', 'vm\window_input.c', 'vm\window_frame.c', 'vm\window_size.c', 'vm\window_tools.c') + $ui) @('/Od', '/Zi')
-Invoke-Compile 'vm-tests-dos' @('vm\tests_dos.c', 'vm\tests_screen.c') @('/Od', '/Zi')
-Invoke-Compile 'vm-tests-setup' @('vm\tests_setup.c', 'vm\tests_screen.c') @('/Od', '/Zi')
-Invoke-Compile 'vm-tests-kolibri' @('vm\tests_kolibri.c', 'vm\tests_screen.c') @('/Od', '/Zi')
-Invoke-Compile 'vm-tests-reactos' @('vm\tests_reactos.c', 'vm\tests_screen.c', 'vm\tests_web.c') @('/Od', '/Zi')
-Invoke-Compile 'vm-tests-xp' @('vm\tests_xp.c', 'vm\tests_screen.c', 'vm\tests_web.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-dos' @('vm\tests_dos.c', 'vm\tests_screen.c', 'ui\picture.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-setup' @('vm\tests_setup.c', 'vm\tests_screen.c', 'ui\picture.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-kolibri' @('vm\tests_kolibri.c', 'vm\tests_screen.c', 'ui\picture.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-reactos' @('vm\tests_reactos.c', 'vm\tests_screen.c', 'vm\tests_web.c', 'ui\picture.c') @('/Od', '/Zi')
+Invoke-Compile 'vm-tests-xp' @('vm\tests_xp.c', 'vm\tests_screen.c', 'vm\tests_web.c', 'ui\picture.c') @('/Od', '/Zi')
 
 # The launcher. "/SUBSYSTEM:WINDOWS" means that it gets no console.
 $launcher = 'launcher\machines.c', 'launcher\start.c', 'launcher\form.c', 'launcher\remove.c', 'vm\disk_file.c', 'launcher\launcher.rc'

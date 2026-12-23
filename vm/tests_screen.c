@@ -3,6 +3,7 @@
 #include "tests_screen.h"
 #include "tests.h"
 #include "window.h"
+#include "../ui/picture.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -125,6 +126,18 @@ static void print_sizes(HWND window)
            GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
 }
 
+// The text says "?" for everything that isn't a letter of the font, so keep the picture too. It's next
+// to the test program, in "build". The number is the one of the process, so nothing gets replaced.
+static void save_failure(void)
+{
+    wchar_t program_path[MAX_PATH], path[MAX_PATH + 40];
+    DWORD length = GetModuleFileNameW(NULL, program_path, MAX_PATH);
+    if (length < 4 || length == MAX_PATH) return;
+    program_path[length - 4] = 0; // without ".exe"
+    swprintf(path, ARRAYSIZE(path), L"%ls-failed-%lu.png", program_path, GetCurrentProcessId());
+    if (picture_save(path, screen_pixels, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0)) printf("The picture is %ls\n", path);
+}
+
 bool screen_expect(HWND window, const char *expected)
 {
     char text[ROWS * (COLUMNS + 1) + 1];
@@ -138,6 +151,7 @@ bool screen_expect(HWND window, const char *expected)
     failures++;
     printf("FAILED  the window doesn't show \"%s\". It shows:\n%s", expected, text);
     print_sizes(window);
+    save_failure();
     return false;
 }
 
