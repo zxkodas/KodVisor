@@ -17,7 +17,7 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool u
 // "program" is the one for ours. Call this after bios_load. It returns the same as that.
 const char *bios_add_screen(Machine *machine, const uint8_t *program, size_t size);
 
-// Adds our own start screen, which the BIOS shows before it looks for a system. "program" is
+// Adds our own start screen and setup, which the BIOS starts before it looks for a system. "program" is
 // setup.rom, from the folder "setup". It needs a screen. It returns the same as bios_load.
 const char *bios_add_setup(Machine *machine, const uint8_t *program, size_t size);
 

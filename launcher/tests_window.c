@@ -56,7 +56,7 @@ static bool write_machines(const char *home)
 
 static void delete_machines(const char *home)
 {
-    static const char *const names[] = {"\\machine.ini", "\\vm.log", "\\screen.png", ""};
+    static const char *const names[] = {"\\machine.ini", "\\vm.log", "\\screen.png", "\\bios-settings.bin", ""};
     char path[MAX_PATH];
     for (int i = 0; i < ARRAYSIZE(machines); i++) {
         for (int j = 0; j < ARRAYSIZE(names); j++) {

@@ -338,10 +338,11 @@ static void check_command(const SavedMachine *machine, const Programs *programs,
 
 static void test_command(void)
 {
-    const Programs programs = {L"C:\\My Programs\\vm.exe", L"C:\\b\\bios.bin", L"C:\\b\\vga.bin"};
+    const Programs programs = {L"C:\\My Programs\\vm.exe", L"C:\\b\\bios.bin", L"C:\\b\\vga.bin", L"C:\\b\\setup.rom"};
     SavedMachine machine = {.folder = L"C:\\Users\\Some One\\100% & more\\it's ^me^"};
 #define FOLDER L"C:\\Users\\Some One\\100% & more\\it's ^me^"
 #define START L"C:\\My Programs\\vm.exe", L"--bios", L"C:\\b\\bios.bin", L"--screen", L"C:\\b\\vga.bin", \
+              L"--setup", L"C:\\b\\setup.rom", L"--pc-memory", FOLDER L"\\bios-settings.bin", \
               L"--picture", FOLDER L"\\screen.png"
     const wchar_t *const nothing[] = {START, L"--cd", L"none"}; // an empty drive
     check_command(&machine, &programs, nothing, ARRAYSIZE(nothing));

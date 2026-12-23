@@ -20,7 +20,8 @@ static bool read_option(const char *option, const char *value, Options *options)
         const char **place;
     } texts[] = {
         {"--bios", &options->bios}, {"--screen", &options->screen}, {"--floppy", &options->floppy},
-        {"--name", &options->name}, {"--picture", &options->picture}, {"--setup", &options->setup}
+        {"--name", &options->name}, {"--picture", &options->picture}, {"--setup", &options->setup},
+        {"--pc-memory", &options->pc_memory}
     };
     for (size_t i = 0; i < sizeof(texts) / sizeof(*texts); i++) {
         if (strcmp(option, texts[i].option) != 0) continue;
@@ -59,7 +60,8 @@ bool options_read(int argc, char **argv, Options *options)
     }
     // Only a PC with a BIOS can use these. The memory too: boot.c prepares it for at most 1 GiB.
     return !options->screen && !options->floppy && !options->has_cd_drive && !options->disk_count
-        && !options->memory && !options->name && !options->picture && !options->setup;
+        && !options->memory && !options->name && !options->picture && !options->setup
+        && !options->pc_memory;
 }
 
 void options_show_help(void)
@@ -71,8 +73,10 @@ void options_show_help(void)
            "--bios bios.bin    starts like a real PC, with this BIOS\n"
            "--screen vga.bin   adds a screen, in a window, with this program for its graphics\n"
            "                   card. It needs --bios\n"
-           "--setup setup.rom  shows KodVisor's start screen, instead of the BIOS's own menu. It\n"
-           "                   needs --screen\n"
+           "--setup setup.rom  shows KodVisor's start screen, instead of the BIOS's own menu. F2\n"
+           "                   opens its setup. It needs --screen\n"
+           "--pc-memory file   keeps the settings of the BIOS in this file while the PC is off.\n"
+           "                   It needs --bios\n"
            "--disk disk.img    adds a hard disk, which is this file. The guest changes it. It\n"
            "                   needs --bios. Use it twice for two disks. The first one starts\n"
            "--cd disc.iso      adds a CD drive with this disc, which the guest can't change. It\n"

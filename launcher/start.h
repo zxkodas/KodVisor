@@ -11,6 +11,7 @@ typedef struct {
     wchar_t vm[PATH_ROOM];     // vm.exe
     wchar_t bios[PATH_ROOM];   // SeaBIOS
     wchar_t screen[PATH_ROOM]; // the program of the graphics card
+    wchar_t setup[PATH_ROOM];  // our start screen and setup of the BIOS
 } Programs;
 
 // Looks for them next to our own program, and the BIOS files also in the project's pc folder.

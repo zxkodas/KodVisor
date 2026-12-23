@@ -237,9 +237,12 @@ if ((Test-Path $bios) -and (Test-Path $dosZip)) {
     # Always a clean disk, because the test writes on it. The one in the pc folder is the user's.
     & "$env:SystemRoot\System32\tar.exe" -xf $dosZip -C $build FD14LITE.img
     $disk = "$build\FD14LITE.img"
+    Test-Guest 'a file that is not the memory of a PC' @('--pc-memory', "$build\crash.bin", '--bios', $bios) `
+        "Can't use $build\crash.bin: this isn't the memory of a PC's clock" 2
     Test-Guest 'a file that is not a start screen' @('--setup', "$build\crash.bin", '--screen', $vgabios, '--bios', $bios) `
         "Can't use $build\crash.bin: this isn't a program for the BIOS" 2
     $setupDisk = "$build\tests-setup.img"
+    New-BootCd "$build\tests-setup.iso" 'Hello from the CD'
     Copy-Item $disk $setupDisk # a clean one, because the next test writes on the other
     # More than 504 MB, because bigger disks need other numbers for their cylinders and heads.
     $empty = "$build\tests-empty.img"
@@ -252,7 +255,7 @@ if ((Test-Path $bios) -and (Test-Path $dosZip)) {
     # With visible windows that isn't possible, because each test would find the others' windows.
     $launcherTest = Start-TestProgram 'launcher-tests-window' "$build\KodVisor.exe" $vgabios "$build\tests-launcher" $disk
     if ($env:VM_TESTS_VISIBLE) { $launcherTest.WaitForExit() }
-    $setupTest = Start-TestProgram 'vm-tests-setup' "$build\vm.exe" $bios $vgabios "$build\setup.rom" $setupDisk
+    $setupTest = Start-TestProgram 'vm-tests-setup' "$build\vm.exe" $bios $vgabios "$build\setup.rom" $setupDisk "$build\tests-setup.iso" "$build\tests-setup.bin"
     if ($env:VM_TESTS_VISIBLE) { $setupTest.WaitForExit() }
 } else {
     Write-Result 'FreeDOS' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
@@ -267,7 +270,7 @@ if ((Test-Path $bios) -and (Test-Path $floppy)) {
 if ($launcherTest) {
     Complete-TestProgram $launcherTest
     Complete-TestProgram $setupTest
-    Remove-Item $disk, $setupDisk
+    Remove-Item $disk, $setupDisk, "$build\tests-setup.iso"
 }
 
 foreach ($one in $running) {

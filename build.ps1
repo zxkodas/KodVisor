@@ -66,7 +66,7 @@ Invoke-Compile 'lc3-tests' @('lc3\tests.c', 'lc3\lc3.c') @('/Od', '/Zi', '/fsani
 # New files in the vm folder are found here. The tests only get the parts that work without a
 # hypervisor and a window. Some tests are separate programs, which come below.
 $all = @(Get-ChildItem (Join-Path $root "vm\*.c") | ForEach-Object { "vm\$($_.Name)" })
-$whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_cpu', 'hypervisor_emulator', 'window', 'window_input', 'window_frame', 'window_size', 'window_tools', 'alarm', 'keyboard'
+$whole = 'main', 'machine', 'bus', 'bios', 'hypervisor', 'hypervisor_cpu', 'hypervisor_emulator', 'window', 'window_input', 'window_frame', 'window_size', 'window_tools', 'alarm', 'keyboard', 'console'
 $separate = 'tests_console', 'tests_window', 'tests_toolbar', 'tests_size', 'tests_screen', 'tests_dos', 'tests_kolibri', 'tests_reactos', 'tests_xp', 'tests_setup'
 $notInTests = @($whole + $separate | ForEach-Object { "vm\$_.c" })
 $ui = 'ui\draw.c', 'ui\button.c', 'ui\picture.c'
@@ -97,9 +97,9 @@ Invoke-Compile 'kodasos' @('kodasos\kernel.c', 'kodasos\terminal.c', 'kodasos\ti
 & (Join-Path $root 'tools\exe2bin.ps1') (Join-Path $build 'kodasos.exe') (Join-Path $build 'kodasos.bin')
 Write-Host 'ok      kodasos.bin'
 
-# The start screen of the guest's BIOS. It has 32 bits, and also runs without Windows. /arch:IA32
+# The start screen and the setup of the guest's BIOS. It has 32 bits, and also runs without Windows. /arch:IA32
 # leaves out the SSE registers, which nobody has turned on there.
-Invoke-Compile 'setup' @('setup\main.c', 'setup\screen.c') @('/O2', '/GS-', '/Zl', '/arch:IA32') 'setup\entry.asm' @(
+Invoke-Compile 'setup' @(Get-ChildItem (Join-Path $root 'setup\*.c') | ForEach-Object { "setup\$($_.Name)" }) @('/O2', '/GS-', '/Zl', '/arch:IA32') 'setup\entry.asm' @(
     '/WX', '/NODEFAULTLIB', '/SUBSYSTEM:NATIVE', '/ENTRY:setup_start', '/FIXED', '/DYNAMICBASE:NO', '/BASE:0x20000',
     '/SAFESEH:NO', '/IGNORE:4281') -For32Bit
 & (Join-Path $root 'tools\exe2bin.ps1') (Join-Path $build 'setup.exe') (Join-Path $build 'setup.rom') -Rom

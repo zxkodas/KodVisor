@@ -11,7 +11,7 @@
 
 // Everything that isn't on the command line is NULL or 0.
 typedef struct {
-    const char *bios, *screen, *setup, *floppy, *cd, *picture;
+    const char *bios, *screen, *setup, *floppy, *cd, *picture, *pc_memory;
     const char *disks[DISK_CABLES];
     int disk_count;
     bool has_cd_drive; // "cd" is NULL if it's empty

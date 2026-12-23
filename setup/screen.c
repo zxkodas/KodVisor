@@ -71,11 +71,8 @@ void screen_fill(int left, int top, int width, int height, int color)
     }
 }
 
-void screen_center_text(const char *text, int top, int scale, int color)
+void screen_text(const char *text, int left, int top, int scale, int color)
 {
-    int length = 0;
-    while (text[length]) length++;
-    int left = (SCREEN_WIDTH - (length * LETTER_WIDTH - 1) * scale) / 2;
     for (; *text; text++, left += LETTER_WIDTH * scale) {
         const uint8_t *shape = font + (uint8_t)*text * LETTER_HEIGHT;
         for (int y = 0; y < LETTER_HEIGHT; y++) {
@@ -84,4 +81,22 @@ void screen_center_text(const char *text, int top, int scale, int color)
             }
         }
     }
+}
+
+void screen_put(const char *text, int column, int row, int color)
+{
+    screen_text(text, column * LETTER_WIDTH, row * LETTER_HEIGHT, 1, color);
+}
+
+void screen_fill_letters(int column, int row, int width, int height, int extra, int color)
+{
+    screen_fill(column * LETTER_WIDTH, row * LETTER_HEIGHT - extra, width * LETTER_WIDTH,
+                height * LETTER_HEIGHT + 2 * extra, color);
+}
+
+void screen_center_text(const char *text, int top, int scale, int color)
+{
+    int length = 0;
+    while (text[length]) length++;
+    screen_text(text, (SCREEN_WIDTH - (length * LETTER_WIDTH - 1) * scale) / 2, top, scale, color);
 }

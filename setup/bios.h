@@ -14,7 +14,7 @@ extern struct {
 
 // The groups of functions. "ax" says which one of the group.
 #define BIOS_SCREEN 0x10
-#define BIOS_TIME 0x15
+#define BIOS_SYSTEM 0x15
 #define BIOS_KEYBOARD 0x16
 
 void bios_call(int number);

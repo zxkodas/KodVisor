@@ -116,6 +116,8 @@ Each lesson is about one page. It explains one idea, shows where it is in the co
 12. [ReactOS](docs/lessons/12-reactos.md)
 13. [Windows XP](docs/lessons/13-windows-xp.md)
 14. [Turning off](docs/lessons/14-acpi.md): ACPI
+15. [DMA](docs/lessons/15-dma.md): letting the disk do the carrying
+16. [The setup of a BIOS](docs/lessons/16-bios-setup.md)
 
 The comments in the code say *why* something is done, in plain words.
 

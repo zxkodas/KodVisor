@@ -44,6 +44,8 @@ const wchar_t *start_find_programs(Programs *programs)
         return L"bios-256k.bin is missing. It has to be in the same folder as KodVisor.exe.";
     if (!find_file(folder, L"vgabios-stdvga.bin", programs->screen))
         return L"vgabios-stdvga.bin is missing. It has to be in the same folder as KodVisor.exe.";
+    if (!find_file(folder, L"setup.rom", programs->setup))
+        return L"setup.rom is missing. It has to be in the same folder as KodVisor.exe.";
     return NULL;
 }
 
@@ -86,6 +88,8 @@ bool start_make_command(const SavedMachine *machine, const Programs *programs, w
     command[0] = 0;
     if (!add_quoted(command, programs->vm) || !add_file(command, L"--bios", folder, programs->bios)
         || !add_file(command, L"--screen", folder, programs->screen)
+        || !add_file(command, L"--setup", folder, programs->setup)
+        || !add_file(command, L"--pc-memory", folder, MEMORY_FILE)
         || !add_file(command, L"--picture", folder, PICTURE_FILE)) return false;
     for (int i = 0; i < MACHINE_DISKS; i++) {
         if (!add_file(command, L"--disk", folder, machine->disks[i])) return false;

@@ -1,7 +1,9 @@
 // The program you start: loads a guest from a file, shows what it prints, and gives
 // it what you type.
+#include "battery.h"
 #include "bios.h"
 #include "boot.h"
+#include "console.h"
 #include "disk_file.h"
 #include "keyboard.h"
 #include "linux.h"
@@ -115,28 +117,6 @@ static void move_mouse(void *context, int x, int y, int wheel, uint8_t buttons)
     machine_move_mouse(context, x, y, wheel, buttons);
 }
 
-// Linux changes colors and moves the cursor with codes between the text. The console only
-// obeys them if we ask. Returns the old setting, or 0 if there is no console or it can't.
-static DWORD console_use_codes(void)
-{
-    HANDLE console = GetStdHandle(STD_OUTPUT_HANDLE);
-    DWORD mode;
-    if (!GetConsoleMode(console, &mode)) return 0;
-    return SetConsoleMode(console, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) ? mode : 0;
-}
-
-// The guest may have ended in the middle of something, such as a red text. These codes
-// clean up:
-// ESC 7       remember where the cursor is, because the next code moves it
-// ESC[?1049l  leave the second screen, which programs like vi use
-// ESC[!p      normal colors and a visible cursor
-static void console_restore(DWORD old_mode)
-{
-    if (!old_mode) return;
-    fputs("\x1b" "7\x1b[?1049l\x1b[!p", stdout);
-    SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), old_mode);
-}
-
 // Reads a whole file into memory. Use free(file->bytes) afterwards.
 static bool read_file(const char *path, File *file)
 {
@@ -216,6 +196,13 @@ static bool add_screen(Machine *machine, Window *window, const char *path, const
     return true;
 }
 
+static bool load_battery(Machine *machine, const char *path)
+{
+    const char *problem = battery_load(path, machine->rtc.memory);
+    if (problem) printf("Can't use %s: %s\n", path, problem);
+    return !problem;
+}
+
 static bool add_disk(Machine *machine, DiskFile *file, const char *path)
 {
     DiskStorage storage;
@@ -279,16 +266,25 @@ static bool must_restart(const Machine *machine, MachineResult result, const HvS
     return false;
 }
 
-// Runs the guest and says how it ended. Returns the exit code for the program.
-static int run(Machine *machine, const HvStart *start)
+static void save_battery(const Machine *machine, const char *path)
+{
+    const char *problem = path ? battery_save(path, machine->rtc.memory) : NULL;
+    if (problem) printf("Can't save %s: %s\n", path, problem);
+}
+
+// Runs the guest and says how it ended. "battery" is the file for the memory of the RTC, or NULL.
+// Returns the exit code for the program.
+static int run(Machine *machine, const HvStart *start, const char *battery)
 {
     HvStop last;
     DWORD old_mode = console_use_codes();
     MachineResult result = machine_run(machine, start, &last);
     while (must_restart(machine, result, &last)) {
+        save_battery(machine, battery); // not only at the end, in case Windows ends us before it
         bios_restart(machine);
         result = machine_run(machine, NULL, &last);
     }
+    save_battery(machine, battery);
     console_restore(old_mode);
     switch (result) {
     case MACHINE_OFF:
@@ -371,10 +367,12 @@ int main(int argc, char **argv)
         printf("Can't create the VM: %s\n", machine.hv.error);
     } else if (options.bios ? load_bios(&machine, guest_path, &guest, &options)
                          : load_guest(&machine, guest_path, &guest, &initramfs, &start)) {
+        // The battery is first, because add_disk writes something in its memory, too.
+        bool has_battery = !options.pc_memory || load_battery(&machine, options.pc_memory);
         int added = 0;
-        while (added < options.disk_count && add_disk(&machine, &disks[added], options.disks[added])) added++;
-        if (added < options.disk_count) {
-            // add_disk said why
+        while (has_battery && added < options.disk_count && add_disk(&machine, &disks[added], options.disks[added])) added++;
+        if (!has_battery || added < options.disk_count) {
+            // load_battery or add_disk said why
         } else if (options.has_cd_drive && !add_cd(&machine, options.cd)) {
             // add_cd said why
         } else if ((options.floppy && !add_file(&machine, options.floppy, &floppy, bios_add_floppy))
@@ -384,7 +382,7 @@ int main(int argc, char **argv)
             // add_screen said why
         } else if (keyboard_create(&keyboard, &machine, key_pressed, pause_key, close_wanted)) {
             machine.network.shared_port = (uint16_t)options.shared_port;
-            exit_code = run(&machine, options.bios ? NULL : &start);
+            exit_code = run(&machine, options.bios ? NULL : &start, options.pc_memory);
         } else {
             printf("Can't use the keyboard\n");
         }

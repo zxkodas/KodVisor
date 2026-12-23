@@ -20,6 +20,7 @@
 #define MACHINE_FILE L"machine.ini"
 #define LOG_FILE L"vm.log" // where vm.exe prints, in the machine's folder. See start.c
 #define PICTURE_FILE L"screen.png" // its last screen, from vm.exe
+#define MEMORY_FILE L"bios-settings.bin" // what the user saves in the setup of its BIOS
 #define USED_ROOM 40
 #define MEMORY_NORMAL 256 // in MB, if the file doesn't say it. The limits are those of vm.exe
 

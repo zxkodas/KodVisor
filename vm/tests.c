@@ -120,6 +120,7 @@ int main(void)
     test_tcp();
     test_nat_tcp();
     test_options();
+    test_battery();
     test_boot();
     test_linux();
 
