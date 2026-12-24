@@ -285,6 +285,16 @@ static void update_status(Window *window)
     if (has_changed) frame_redraw(window);
 }
 
+// The user shuts Windows down anyway. It may end our program as soon as our window has answered. So
+// first this waits until the VM has ended and saved its settings: then window_destroy calls us.
+static void end_with_windows(Window *window)
+{
+    window->actions.close(window->context);
+    MSG message;
+    while (GetMessageW(&message, NULL, 0, 0) > 0) DispatchMessageW(&message);
+    PostQuitMessage(0); // once more for the loop in run_thread, because ours took the first one
+}
+
 // Windows calls this for everything that happens to the window, except to the guest's screen.
 LRESULT CALLBACK frame_handle_message(HWND handle, UINT message, WPARAM wparam, LPARAM lparam)
 {
@@ -325,6 +335,13 @@ LRESULT CALLBACK frame_handle_message(HWND handle, UINT message, WPARAM wparam, 
         return 0;
     case WM_CLOSE: // the user wants to close it. The VM ends first, and then calls us
         window->actions.close(window->context);
+        return 0;
+    case WM_QUERYENDSESSION: // may Windows shut down? For the guest, that would be a power cut
+        // Windows shows this text, and the user can go back or shut down anyway.
+        ShutdownBlockReasonCreate(handle, L"A virtual machine is running. Shut it down first, or it may lose data.");
+        return FALSE;
+    case WM_ENDSESSION: // what the user chose
+        if (wparam) end_with_windows(window);
         return 0;
     case MESSAGE_END:
         DestroyWindow(handle);

@@ -4,6 +4,7 @@
 // It also holds the header: facts about the kernel. The second is the kernel itself,
 // compressed. It starts with a small program that unpacks the rest.
 #include "linux.h"
+#include "guest_memory.h"
 
 #include <string.h>
 
@@ -42,13 +43,6 @@
 
 #define OLD_PC_AREA 0x9FC00 // from here to 1 MiB, PCs have the BIOS and the screen
 #define ONE_MIB 0x100000
-
-static uint64_t read_number(const uint8_t *from, size_t size)
-{
-    uint64_t value = 0;
-    memcpy(&value, from, size);
-    return value;
-}
 
 static void write32(uint8_t *to, size_t value)
 {

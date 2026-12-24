@@ -22,10 +22,12 @@
 #define SET_GEOMETRY 0x91 // how many heads and sectors to pretend. See find_sector
 // Commands with nothing to do here, which real disks accept. Systems send them while they start.
 #define RECALIBRATE 0x10        // move the heads to the start. Ours has no heads
-#define FLUSH_CACHE 0xE7        // write what's waiting in the disk's memory. We write at once
-#define FLUSH_CACHE_LONG 0xEA
 #define STOP_SPINNING 0xE0      // Linux sends this before it turns the PC off
 #define SET_FEATURES 0xEF       // speeds, caches and such
+// "Make sure that all I wrote is really on the disk." Real disks keep new sectors in their memory
+// for a moment. For us, Windows does that.
+#define FLUSH_CACHE 0xE7
+#define FLUSH_CACHE_LONG 0xEA
 
 // Old programs think of a disk as a stack of plates. A head reads each side, and each head finds
 // 63 sectors on one of its circles, or "cylinders". These numbers are invented, but every VM
@@ -259,9 +261,13 @@ static void identify(Disk *disk)
     set_word(disk, 63, multiword);
     set_word(disk, 88, ultra);
     set_word(disk, 80, 0x0040); // it follows version 6 of the ATA rules
+    // It has a memory for new sectors. Without this, Linux thinks that they're safe at once, and
+    // never sends FLUSH CACHE.
+    set_word(disk, 82, 0x0020);
     set_word(disk, 83, 0x7400); // it knows the long commands and both FLUSH CACHE
     set_word(disk, 84, 0x4000);
-    set_word(disk, 86, 0x3400); // and they're on
+    set_word(disk, 85, 0x0020); // and all of them are on
+    set_word(disk, 86, 0x3400);
     set_word(disk, 87, 0x4000);
     for (int i = 0; i < 4; i++) set_word(disk, 100 + i, count >> 16 * i);
     answer(disk, STATUS_DATA, 0);
@@ -304,9 +310,12 @@ static void start_command(Disk *disk, uint8_t command)
         disk->sectors_per_track = disk->registers[COUNT];
         answer(disk, 0, 0);
         break;
-    case RECALIBRATE:
     case FLUSH_CACHE:
     case FLUSH_CACHE_LONG:
+        if (disk->storage.flush(disk->storage.context)) answer(disk, 0, 0);
+        else fail(disk, ERROR_REFUSED);
+        break;
+    case RECALIBRATE:
     case STOP_SPINNING:
         answer(disk, 0, 0); // done
         break;

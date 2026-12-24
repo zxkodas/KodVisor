@@ -43,7 +43,7 @@ typedef struct {
 static void write_char(void *context, char c)
 {
     (void)context;
-    putchar(c);
+    console_print(c);
 }
 
 static bool read_key(void *context, char *key)

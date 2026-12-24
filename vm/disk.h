@@ -19,13 +19,15 @@
 #define DISK_NEXT_CABLE 0x80 // the second cable has its ports this much lower
 #define SECTOR_SIZE 512
 
-// Where the sectors are kept. Both functions return false if it didn't work. They're never
+// Where the sectors are kept. The functions return false if it didn't work. They're never
 // called with a sector that doesn't exist.
 typedef struct {
     uint64_t sector_count;
     void *context; // passed to the functions
     bool (*read)(void *context, uint64_t sector, uint8_t *bytes);
     bool (*write)(void *context, uint64_t sector, const uint8_t *bytes);
+    // Returns when everything written so far would survive a power cut. A CD doesn't need it.
+    bool (*flush)(void *context);
 } DiskStorage;
 
 typedef struct {

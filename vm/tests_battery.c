@@ -5,6 +5,7 @@
 #include "tests.h"
 
 #include <string.h>
+#include <windows.h>
 
 #define PATH "build\\tests-battery.bin"
 
@@ -28,6 +29,18 @@ void test_battery(void)
     CHECK(battery_load(PATH, memory, RTC_MEMORY_SIZE) == NULL, true);
     CHECK(memcmp(memory, saved, sizeof(saved)), 0);
     CHECK(battery_save("build\\nothing\\battery.bin", saved, RTC_MEMORY_SIZE) != NULL, true);
+
+    // If saving fails, the old file is still complete. Here it fails because another program has the
+    // old file open, and lets others write to it but not replace it. So nobody may write into it.
+    uint8_t changed[RTC_MEMORY_SIZE] = {1};
+    HANDLE other_program = CreateFileA(PATH, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                       OPEN_EXISTING, 0, NULL);
+    CHECK(other_program != INVALID_HANDLE_VALUE, true);
+    CHECK(battery_save(PATH, changed, RTC_MEMORY_SIZE) != NULL, true);
+    CloseHandle(other_program);
+    CHECK(battery_load(PATH, memory, RTC_MEMORY_SIZE) == NULL, true);
+    CHECK(memcmp(memory, saved, sizeof(saved)), 0);
+    CHECK(GetFileAttributesA(PATH ".new"), INVALID_FILE_ATTRIBUTES); // nothing stays behind
 
     // Other files are refused, because we would write over them.
     static const size_t wrong[] = {0, RTC_MEMORY_SIZE - 1, RTC_MEMORY_SIZE + 1, 5000};

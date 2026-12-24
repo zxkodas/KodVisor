@@ -336,6 +336,23 @@ static void test_narrow(Window *window)
     click(window, TOOL_CANCEL);
 }
 
+// Windows wants to restart, for example after an update. This has to be the last test.
+static void test_end_of_windows(Window *window)
+{
+    wchar_t reason[MAX_STR_BLOCKREASON];
+    DWORD size = ARRAYSIZE(reason);
+    closes = 0;
+    CHECK(SendMessageW(window->frame, WM_QUERYENDSESSION, 0, 0), FALSE);
+    CHECK(ShutdownBlockReasonQuery(window->frame, reason, &size) != 0, true);
+    SendMessageW(window->frame, WM_ENDSESSION, FALSE, 0); // the user went back
+    CHECK(closes, 0);
+    // The user restarts anyway. The window must not answer before the VM has ended.
+    DWORD_PTR answer;
+    CHECK(SendMessageTimeoutW(window->frame, WM_ENDSESSION, TRUE, 0, SMTO_NORMAL, 300, &answer), 0);
+    CHECK(closes, 1);
+    CHECK(IsWindow(window->frame) != 0, true); // window_destroy closes it
+}
+
 void test_toolbar(void)
 {
     static Window window = {.has_cd_drive = true, .cd_file = "C:\\discs/my disc.iso"};
@@ -350,5 +367,6 @@ void test_toolbar(void)
     test_lights(&window);
     test_screenshot(&window);
     test_narrow(&window);
+    test_end_of_windows(&window);
     window_destroy(&window);
 }

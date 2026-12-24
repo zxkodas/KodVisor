@@ -3,6 +3,7 @@
 // first one again. The guest moves the "tail" when it adds entries, and the card moves the "head"
 // when it's done with one. Head and tail at the same place means that nothing is left to do.
 #include "intel_card.h"
+#include "guest_memory.h"
 #include "network.h" // network_checksum
 
 #include <string.h>
@@ -97,28 +98,15 @@ void intel_card_init(IntelCard *card, uint8_t *memory, size_t memory_size, const
     restart(card);
 }
 
-// Finds a piece of the guest's memory. The guest chose the address, so it may be wrong. Then this
-// returns NULL.
-static uint8_t *guest_memory(const IntelCard *card, uint64_t address, size_t size)
-{
-    if (address > card->memory_size || size > card->memory_size - address) return NULL;
-    return card->memory + address;
-}
-
-static uint64_t read_number(const uint8_t *from, size_t size)
-{
-    uint64_t value = 0;
-    memcpy(&value, from, size);
-    return value;
-}
-
-// The entry at the head of a ring, or NULL if there is none.
+// The entry at the head of a ring, or NULL if there is none. The guest chose the tail, so it may be
+// past the end of the ring. The head would never get there, and go around forever.
 static uint8_t *next_entry(IntelCard *card, uint32_t ring)
 {
-    uint32_t head = *at(card, ring + RING_HEAD), count = *at(card, ring + RING_SIZE) / ENTRY_SIZE;
-    if (head == *at(card, ring + RING_TAIL) || head >= count) return NULL;
+    uint32_t head = *at(card, ring + RING_HEAD), tail = *at(card, ring + RING_TAIL);
+    uint32_t count = *at(card, ring + RING_SIZE) / ENTRY_SIZE;
+    if (head == tail || head >= count || tail >= count) return NULL;
     uint64_t start = *at(card, ring + RING_ADDRESS) | (uint64_t)*at(card, ring + RING_ADDRESS_HIGH) << 32;
-    return guest_memory(card, start + (uint64_t)head * ENTRY_SIZE, ENTRY_SIZE);
+    return guest_memory(card->memory, card->memory_size, start + (uint64_t)head * ENTRY_SIZE, ENTRY_SIZE);
 }
 
 static void move_head(IntelCard *card, uint32_t ring)
@@ -172,7 +160,7 @@ static void add_piece(IntelCard *card, uint64_t address, size_t size)
 {
     size_t room = sizeof(card->packet) - card->packet_size;
     if (size > room) size = room; // too long. It won't be sent
-    const uint8_t *piece = guest_memory(card, address, size);
+    const uint8_t *piece = guest_memory(card->memory, card->memory_size, address, size);
     if (piece) memcpy(card->packet + card->packet_size, piece, size);
     else size = room;
     card->packet_size += size;
@@ -250,7 +238,7 @@ bool intel_card_receive(IntelCard *card, const uint8_t *packet, size_t size)
         uint8_t *entry = next_entry(card, RECEIVE_RING);
         if (!entry) return false; // the ring is outside the memory
         size_t part = size - done < room ? size - done : room;
-        uint8_t *buffer = guest_memory(card, read_number(entry, 8), part);
+        uint8_t *buffer = guest_memory(card->memory, card->memory_size, read_number(entry, 8), part);
         if (buffer) memcpy(buffer, bytes + done, part);
         done += part;
         memset(entry + 8, 0, ENTRY_SIZE - 8);

@@ -34,6 +34,16 @@ static bool fake_write(void *context, uint64_t sector, const uint8_t *bytes)
     return true;
 }
 
+static int flushes;
+static bool flush_works = true;
+
+static bool fake_flush(void *context)
+{
+    CHECK(context == sectors, true);
+    flushes++;
+    return flush_works;
+}
+
 static void command(Disk *disk, uint8_t number, uint32_t sector, uint8_t count)
 {
     disk_write(disk, COUNT, 1, count);
@@ -102,7 +112,9 @@ static void test_identify(Disk *disk)
     CHECK(words[63], 0x0007); // the DMA speeds, and the one in use
     CHECK(words[88], 0x0407);
     CHECK(words[64], 3);      // PIO modes 3 and 4
+    CHECK(words[82], 0x0020); // it keeps new sectors in memory, so guests must send FLUSH CACHE
     CHECK(words[83], 0x7400); // long commands, FLUSH CACHE and FLUSH CACHE LONG
+    CHECK(words[85], 0x0020);
     CHECK(words[86], 0x3400);
 
     // A disk of 1 TiB says its full size only where there is room for it.
@@ -257,6 +269,11 @@ static void test_settings(Disk *disk)
         CHECK(disk_read(disk, ERROR_PORT, 1), 0);
         CHECK(disk_take_call(disk), false);
     }
+    CHECK(flushes, 2); // for the two FLUSH CACHE, and for nothing else
+    flush_works = false;
+    command(disk, 0xE7, 0, 0); // the guest has to know that its data isn't safe
+    CHECK(disk_read(disk, STATUS, 1), FAILED);
+    flush_works = true;
     command(disk, 0xC6, 0, 8); // SET MULTIPLE: ours can't, and IDENTIFY says so
     CHECK(disk_read(disk, STATUS, 1), FAILED);
 }
@@ -302,6 +319,7 @@ static void test_file(void)
     CHECK(bytes[0] == 2 && bytes[511] == 2, true);
     memset(bytes, 7, sizeof(bytes));
     CHECK(storage.write(storage.context, 1, bytes), true);
+    CHECK(storage.flush(storage.context), true);
     disk_file_close(&file);
 
     CHECK(disk_file_open(&file, path, &storage) == NULL, true);
@@ -355,7 +373,8 @@ void test_disk(void)
 {
     static Disk disk;
     disk_init(&disk, &(DiskStorage){
-        .sector_count = FAKE_COUNT, .context = sectors, .read = fake_read, .write = fake_write
+        .sector_count = FAKE_COUNT, .context = sectors, .read = fake_read, .write = fake_write,
+        .flush = fake_flush
     });
     test_reset(&disk);
     test_identify(&disk);

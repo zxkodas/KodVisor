@@ -19,13 +19,19 @@ static bool read_sector(void *context, uint64_t sector, uint8_t *bytes)
 }
 
 // Windows keeps what we write in memory for some seconds before it's really on the PC's disk.
-// That's fast, and nothing is lost if our program ends or crashes. Only a power cut is bad.
+// That's fast, and nothing is lost if our program ends or crashes. Only a power cut is bad, and
+// guests ask for "flush" when something must survive that.
 static bool write_sector(void *context, uint64_t sector, const uint8_t *bytes)
 {
     OVERLAPPED position = position_of(sector);
     DWORD count = 0;
     return WriteFile(((DiskFile *)context)->handle, bytes, SECTOR_SIZE, &count, &position)
         && count == SECTOR_SIZE;
+}
+
+static bool flush(void *context)
+{
+    return FlushFileBuffers(((DiskFile *)context)->handle) != 0;
 }
 
 // A CD never changes, so its file can be shared with other programs, and can be read-only.
@@ -57,7 +63,8 @@ static const char *open_file(DiskFile *file, const char *path, DiskStorage *stor
     file->handle = handle;
     *storage = (DiskStorage){
         .sector_count = size.QuadPart / SECTOR_SIZE,
-        .context = file, .read = read_sector, .write = is_cd ? refuse_write : write_sector
+        .context = file, .read = read_sector, .write = is_cd ? refuse_write : write_sector,
+        .flush = flush
     };
     return NULL;
 }

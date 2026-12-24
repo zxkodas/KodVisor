@@ -188,7 +188,11 @@ static void test_sending(void)
     }
     CHECK(sent_count, 21);
 
-    // What a broken guest may do: too long, outside the memory, a tail that isn't there.
+    // What a broken guest may do: a tail past the end of the ring, too long, outside the memory.
+    intel_card_write(&card, 0x3818, ENTRIES);
+    intel_card_write(&card, 0x3818, 0xFFFFFFFF);
+    CHECK(sent_count, 21);
+    CHECK(intel_card_read(&card, 0x3810), 22 % ENTRIES); // it waits for a better tail
     int next = 22 % ENTRIES;
     put_entry(next, BUFFER(0), 1515 | 0x01ull << 24);
     put_entry(next + 1, 0xFFFFFFFFFFFFFFF0, 100 | 0x01ull << 24);

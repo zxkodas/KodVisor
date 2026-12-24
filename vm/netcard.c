@@ -2,6 +2,7 @@
 // "registers". After that, the packets go through its memory, and the registers are only
 // for "look at this queue" and "I've seen your interrupt".
 #include "netcard.h"
+#include "guest_memory.h"
 
 #include <string.h>
 
@@ -68,27 +69,12 @@ void netcard_init(NetCard *card, uint8_t *memory, size_t memory_size, void *cont
     };
 }
 
-// Finds a piece of the guest's memory. The guest chose the address, so it may be wrong.
-// Then this returns NULL, instead of letting the guest touch the memory of our program.
-static uint8_t *guest_memory(const NetCard *card, uint64_t address, size_t size)
-{
-    if (address > card->memory_size || size > card->memory_size - address) return NULL;
-    return card->memory + address;
-}
-
-static uint64_t read_number(const uint8_t *from, size_t size)
-{
-    uint64_t value = 0;
-    memcpy(&value, from, size);
-    return value;
-}
-
 // Gets the next packet that the guest left in a queue, as the number of its first buffer.
 // It stays in the queue until finish_packet.
 static bool next_packet(const NetCard *card, const NetQueue *queue, uint16_t *first)
 {
     if (!queue->ready || !(card->status & STATUS_WORKING)) return false;
-    const uint8_t *list = guest_memory(card, queue->available,
+    const uint8_t *list = guest_memory(card->memory, card->memory_size, queue->available,
                                        LIST_START + queue->size * AVAILABLE_ENTRY);
     if (!list || read_number(list + 2, 2) == queue->next) return false;
     size_t entry = queue->next % queue->size;
@@ -105,14 +91,14 @@ static size_t copy_packet(const NetCard *card, const NetQueue *queue, uint16_t f
     uint64_t number = first;
     // A broken guest could make a circle of buffers, so don't follow more than there are.
     for (uint32_t i = 0; i < queue->size && number < queue->size; i++) {
-        const uint8_t *entry = guest_memory(card, queue->buffers + number * BUFFER_ENTRY,
-                                            BUFFER_ENTRY);
+        const uint8_t *entry = guest_memory(card->memory, card->memory_size,
+                                            queue->buffers + number * BUFFER_ENTRY, BUFFER_ENTRY);
         if (!entry) break;
         size_t length = (size_t)read_number(entry + 8, 4);
         uint64_t flags = read_number(entry + 12, 2);
         number = read_number(entry + 14, 2);
         if (length > size - done) length = size - done;
-        uint8_t *buffer = guest_memory(card, read_number(entry, 8), length);
+        uint8_t *buffer = guest_memory(card->memory, card->memory_size, read_number(entry, 8), length);
         if (!buffer || ((flags & BUFFER_EMPTY) != 0) != to_guest) break;
         if (to_guest) memcpy(buffer, bytes + done, length);
         else memcpy(bytes + done, buffer, length);
@@ -127,7 +113,8 @@ static size_t copy_packet(const NetCard *card, const NetQueue *queue, uint16_t f
 static void finish_packet(NetCard *card, NetQueue *queue, uint16_t first, size_t written)
 {
     queue->next++;
-    uint8_t *list = guest_memory(card, queue->used, LIST_START + queue->size * USED_ENTRY);
+    uint8_t *list = guest_memory(card->memory, card->memory_size, queue->used,
+                                 LIST_START + queue->size * USED_ENTRY);
     if (!list) return;
     uint16_t count = (uint16_t)read_number(list + 2, 2);
     const uint32_t entry[2] = {first, (uint32_t)written};
@@ -135,7 +122,7 @@ static void finish_packet(NetCard *card, NetQueue *queue, uint16_t first, size_t
     count++;
     memcpy(list + 2, &count, sizeof(count));
 
-    const uint8_t *flags = guest_memory(card, queue->available, 2);
+    const uint8_t *flags = guest_memory(card->memory, card->memory_size, queue->available, 2);
     if (flags && read_number(flags, 2) & DONT_CALL) return;
     // One interrupt is enough until the guest sees it: then it looks at the whole list.
     if (!card->reasons) card->must_call = true;
