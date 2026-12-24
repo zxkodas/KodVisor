@@ -257,6 +257,15 @@ static void test_large(Window *window)
     check_fits(window);
 }
 
+// The mouse of these tests isn't the real one, but Windows also tells the window about the real one:
+// where it rests, or that it isn't there. In full screen, that hid the toolbar, sometimes just before
+// a test clicked on it. The tests send their messages, and Windows posts its own, so we can tell.
+static LRESULT CALLBACK ignore_real_mouse(HWND handle, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    if ((message == WM_MOUSEMOVE || message == WM_MOUSELEAVE) && !InSendMessage()) return 0;
+    return frame_handle_message(handle, message, wparam, lparam);
+}
+
 void test_sizes(void)
 {
     static Window window;
@@ -268,6 +277,7 @@ void test_sizes(void)
     bool opened = window_create(&window, NULL, &actions);
     CHECK(opened, true);
     if (!opened) return;
+    SetWindowLongPtrW(window.frame, GWLP_WNDPROC, (LONG_PTR)ignore_real_mouse);
     test_resize(&window);
     test_full(&window);
     test_large(&window);
