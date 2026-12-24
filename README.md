@@ -14,10 +14,10 @@
 
 ## Download
 
-The first beta is for 64-bit Windows 10, and was only tested on one PC.
+The second beta, 0.2.0, is for 64-bit Windows 10, and was only tested on one PC.
 
 1. Turn on **Windows Hypervisor Platform** (in "Turn Windows features on or off"), and restart the PC.
-2. Get `KodVisor-0.1.0-beta.zip` from the [releases](https://github.com/zxkodas/KodVisor/releases), and unpack all of it into a folder.
+2. Get `KodVisor-0.2.0-beta.zip` from the [releases](https://github.com/zxkodas/KodVisor/releases), and unpack all of it into a folder.
 3. Start `KodVisor.exe`. The program isn't signed, so Windows may say that it protected your PC: "More info", then "Run anyway".
 
 No operating system comes with it. Press **New machine**, choose an install CD (an `.iso` file), and give it a new disk.
@@ -30,7 +30,9 @@ Each machine's window has buttons to restart, pause, change the CD, take a scree
 
 <p align="center"><em>The setup inside the machine's BIOS, also written here.</em></p>
 
-The beta has no network for these machines, no sound, no USB and no snapshots. Linux and KodasOS still need the terminal: see below.
+New machines have a network, and can start with a BIOS or a UEFI. Machines from 0.1.0 have the network off: "Edit" turns it on.
+
+The beta has no sound, no USB and no snapshots. KodasOS, and Linux without an install CD, still need the terminal: see below.
 
 <p align="center">
   <img src="docs/images/freedos-installer.png" alt="The FreeDOS 1.4 installer, running in the VM's window" width="720">
