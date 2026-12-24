@@ -100,7 +100,7 @@ int main(int argc, char **argv)
     if (screen_start_vm(argv[1], options, &process)) {
         HWND window = screen_wait_for_window();
         CHECK(window != NULL, true);
-        if (window && wait_for_desktop(window)) {
+        if (window && wait_for_desktop(window) && !screen_measure(process.hProcess, "Windows XP's desktop")) {
             check_desktop(window);
             screen_check_rest(process.hProcess);
             use_network(window, port);

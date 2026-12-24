@@ -21,20 +21,23 @@ enum { DMA_COMMAND = 0, DMA_STATUS = 2, DMA_TABLE = 4 };
 
 static uint8_t sectors[SECTORS][SECTOR_SIZE];
 static uint8_t memory[0x40000];
+static int calls; // how often the disk had to read or write
 
-static bool fake_read(void *context, uint64_t sector, uint8_t *bytes)
+static bool fake_read(void *context, uint64_t sector, uint32_t count, uint8_t *bytes)
 {
     (void)context;
-    if (sector == BROKEN_SECTOR) return false;
-    memcpy(bytes, sectors[sector], SECTOR_SIZE);
+    calls++;
+    if (sector <= BROKEN_SECTOR && BROKEN_SECTOR < sector + count) return false;
+    memcpy(bytes, sectors[sector], (size_t)count * SECTOR_SIZE);
     return true;
 }
 
-static bool fake_write(void *context, uint64_t sector, const uint8_t *bytes)
+static bool fake_write(void *context, uint64_t sector, uint32_t count, const uint8_t *bytes)
 {
     (void)context;
-    if (sector == BROKEN_SECTOR) return false;
-    memcpy(sectors[sector], bytes, SECTOR_SIZE);
+    calls++;
+    if (sector <= BROKEN_SECTOR && BROKEN_SECTOR < sector + count) return false;
+    memcpy(sectors[sector], bytes, (size_t)count * SECTOR_SIZE);
     return true;
 }
 
@@ -114,9 +117,11 @@ static void test_disk_moves(Disk *disk)
     entry(0, 0x10000, 0, true);
     master(disk, DMA_COMMAND, 1, READ_START);
     for (uint16_t i = COUNT; i <= HIGH; i++) port(disk, i, 0); // the long command's high halves
+    calls = 0;
     command(disk, 0x25, 0, 128);
     expect_end(disk, READY, 0x04);
     CHECK(memory[0x10000 + 127 * SECTOR_SIZE], 127);
+    CHECK(calls, 1); // all 128 sectors at once
 
     // Writing.
     memset(memory + 0x1000, 0xAB, 700);
@@ -128,6 +133,18 @@ static void test_disk_moves(Disk *disk)
     CHECK(sectors[20][0] == 0xAB && sectors[21][187] == 0xAB, true);
     CHECK(sectors[21][188] == 0xCD && sectors[21][511] == 0xCD, true);
     CHECK(sectors[22][0], 22);
+
+    // Whole sectors go straight to the disk, also from two pieces of memory.
+    memset(memory + 0x1000, 0x11, 2 * SECTOR_SIZE);
+    memset(memory + 0x5000, 0x22, SECTOR_SIZE);
+    entry(0, 0x1000, 2 * SECTOR_SIZE, false);
+    entry(1, 0x5000, SECTOR_SIZE, true);
+    calls = 0;
+    move(disk, 0xCA, 30, 3, WRITE_START);
+    expect_end(disk, READY, 0x04);
+    CHECK(sectors[30][0] == 0x11 && sectors[31][511] == 0x11, true);
+    CHECK(sectors[32][0] == 0x22 && sectors[32][511] == 0x22 && sectors[33][0] == 33, true);
+    CHECK(calls, 2);
 }
 
 static void test_wrong_moves(Disk *disk)
@@ -146,6 +163,13 @@ static void test_wrong_moves(Disk *disk)
     // A sector that can't be read, and one that doesn't exist.
     move(disk, 0xC8, BROKEN_SECTOR, 1, READ_START);
     expect_end(disk, FAILED, 0x04);
+    // One in the middle: the sectors before it still arrive.
+    entry(0, 0x1000, 4 * SECTOR_SIZE, true);
+    memset(memory + 0x1000, 0, 4 * SECTOR_SIZE);
+    move(disk, 0xC8, BROKEN_SECTOR - 2, 4, READ_START);
+    expect_end(disk, FAILED, 0x04);
+    CHECK(memory[0x1000 + SECTOR_SIZE], (BROKEN_SECTOR - 1) & 0xFF);
+    CHECK(memory[0x1000 + 2 * SECTOR_SIZE], 0);
     master(disk, DMA_STATUS, 1, 0x06);
     command(disk, 0xC8, SECTORS, 1);
     CHECK(disk_read(disk, STATUS, 1), FAILED);

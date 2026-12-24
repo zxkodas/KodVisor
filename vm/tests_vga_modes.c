@@ -83,7 +83,11 @@ static void test_depths(void)
     memcpy(pixels + (599 * 800 + 799) * 4, "\x33\x22\x11\xFF", 4); // blue comes first
     CHECK(vga_draw(&vga, 0, &picture), true);
     CHECK(pixel_at(799, 599), 0x112233);
+    CHECK(picture.changed_from == 599 && picture.changed_to == 600, true); // only the last row
     CHECK(vga_draw(&vga, 0, &picture), false); // nothing changed
+    pixels[10 * 800 * 4] = pixels[20 * 800 * 4] = 1;
+    CHECK(vga_draw(&vga, 0, &picture), true);
+    CHECK(picture.changed_from == 10 && picture.changed_to == 21, true); // and all between them
     pixels[800 * 600 * 4] = 1; // after the last row
     CHECK(vga_draw(&vga, 0, &picture), false);
 

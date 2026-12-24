@@ -18,19 +18,19 @@ enum { DATA, ERROR_PORT, COUNT, LOW, MIDDLE, HIGH, DEVICE, STATUS };
 
 static uint8_t sectors[FAKE_COUNT][SECTOR_SIZE];
 
-static bool fake_read(void *context, uint64_t sector, uint8_t *bytes)
+static bool fake_read(void *context, uint64_t sector, uint32_t count, uint8_t *bytes)
 {
-    CHECK(context == sectors && sector < FAKE_COUNT, true);
-    if (sector == BROKEN_SECTOR) return false;
-    memcpy(bytes, sectors[sector], SECTOR_SIZE);
+    CHECK(context == sectors && sector + count <= FAKE_COUNT, true);
+    if (sector <= BROKEN_SECTOR && BROKEN_SECTOR < sector + count) return false;
+    memcpy(bytes, sectors[sector], (size_t)count * SECTOR_SIZE);
     return true;
 }
 
-static bool fake_write(void *context, uint64_t sector, const uint8_t *bytes)
+static bool fake_write(void *context, uint64_t sector, uint32_t count, const uint8_t *bytes)
 {
-    CHECK(context == sectors && sector < FAKE_COUNT, true);
-    if (sector == BROKEN_SECTOR) return false;
-    memcpy(sectors[sector], bytes, SECTOR_SIZE);
+    CHECK(context == sectors && sector + count <= FAKE_COUNT, true);
+    if (sector <= BROKEN_SECTOR && BROKEN_SECTOR < sector + count) return false;
+    memcpy(sectors[sector], bytes, (size_t)count * SECTOR_SIZE);
     return true;
 }
 
@@ -315,17 +315,17 @@ static void test_file(void)
     CHECK(storage.sector_count, 3);
     CHECK(strcmp(disk_file_open(&second, path, &unused), "another program is using it"), 0);
     disk_file_close(&second); // never open
-    CHECK(storage.read(storage.context, 2, bytes), true);
+    CHECK(storage.read(storage.context, 2, 1, bytes), true);
     CHECK(bytes[0] == 2 && bytes[511] == 2, true);
     memset(bytes, 7, sizeof(bytes));
-    CHECK(storage.write(storage.context, 1, bytes), true);
+    CHECK(storage.write(storage.context, 1, 1, bytes), true);
     CHECK(storage.flush(storage.context), true);
     disk_file_close(&file);
 
     CHECK(disk_file_open(&file, path, &storage) == NULL, true);
     const int expected[] = {0, 7, 2};
     for (int i = 0; i < 3; i++) {
-        CHECK(storage.read(storage.context, i, bytes), true);
+        CHECK(storage.read(storage.context, i, 1, bytes), true);
         CHECK(bytes[0] == expected[i] && bytes[511] == expected[i], true);
     }
     disk_file_close(&file);
@@ -343,11 +343,11 @@ static void test_file(void)
     CHECK(strcmp(disk_file_create(path, SECTOR_SIZE), "that file already exists"), 0);
     CHECK(disk_file_open(&file, path, &storage) == NULL, true);
     CHECK(storage.sector_count, count);
-    CHECK(storage.read(storage.context, count - 1, bytes), true);
+    CHECK(storage.read(storage.context, count - 1, 1, bytes), true);
     CHECK(bytes[0] == 0 && bytes[511] == 0, true);
     memset(bytes, 7, sizeof(bytes));
-    CHECK(storage.write(storage.context, count - 1, bytes), true);
-    CHECK(storage.read(storage.context, count - 1 - 8 * 1024 * 1024, bytes), true); // 4 GiB before
+    CHECK(storage.write(storage.context, count - 1, 1, bytes), true);
+    CHECK(storage.read(storage.context, count - 1 - 8 * 1024 * 1024, 1, bytes), true); // 4 GiB before
     CHECK(bytes[0], 0);
     disk_file_close(&file);
     remove(path);

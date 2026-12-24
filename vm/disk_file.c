@@ -10,23 +10,23 @@ static OVERLAPPED position_of(uint64_t sector)
     return (OVERLAPPED){.Offset = (DWORD)position, .OffsetHigh = (DWORD)(position >> 32)};
 }
 
-static bool read_sector(void *context, uint64_t sector, uint8_t *bytes)
+static bool read_sectors(void *context, uint64_t sector, uint32_t count, uint8_t *bytes)
 {
     OVERLAPPED position = position_of(sector);
-    DWORD count = 0;
-    return ReadFile(((DiskFile *)context)->handle, bytes, SECTOR_SIZE, &count, &position)
-        && count == SECTOR_SIZE;
+    DWORD size = count * SECTOR_SIZE, moved = 0;
+    return ReadFile(((DiskFile *)context)->handle, bytes, size, &moved, &position)
+        && moved == size;
 }
 
 // Windows keeps what we write in memory for some seconds before it's really on the PC's disk.
 // That's fast, and nothing is lost if our program ends or crashes. Only a power cut is bad, and
 // guests ask for "flush" when something must survive that.
-static bool write_sector(void *context, uint64_t sector, const uint8_t *bytes)
+static bool write_sectors(void *context, uint64_t sector, uint32_t count, const uint8_t *bytes)
 {
     OVERLAPPED position = position_of(sector);
-    DWORD count = 0;
-    return WriteFile(((DiskFile *)context)->handle, bytes, SECTOR_SIZE, &count, &position)
-        && count == SECTOR_SIZE;
+    DWORD size = count * SECTOR_SIZE, moved = 0;
+    return WriteFile(((DiskFile *)context)->handle, bytes, size, &moved, &position)
+        && moved == size;
 }
 
 static bool flush(void *context)
@@ -35,9 +35,9 @@ static bool flush(void *context)
 }
 
 // A CD never changes, so its file can be shared with other programs, and can be read-only.
-static bool refuse_write(void *context, uint64_t sector, const uint8_t *bytes)
+static bool refuse_write(void *context, uint64_t sector, uint32_t count, const uint8_t *bytes)
 {
-    (void)context, (void)sector, (void)bytes;
+    (void)context, (void)sector, (void)count, (void)bytes;
     return false;
 }
 
@@ -63,7 +63,7 @@ static const char *open_file(DiskFile *file, const char *path, DiskStorage *stor
     file->handle = handle;
     *storage = (DiskStorage){
         .sector_count = size.QuadPart / SECTOR_SIZE,
-        .context = file, .read = read_sector, .write = is_cd ? refuse_write : write_sector,
+        .context = file, .read = read_sectors, .write = is_cd ? refuse_write : write_sectors,
         .flush = flush
     };
     return NULL;

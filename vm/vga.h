@@ -69,6 +69,9 @@ typedef struct {
     uint32_t pixels[VGA_MAX_WIDTH * VGA_MAX_HEIGHT]; // row by row, each 0x00RRGGBB
     uint8_t text[VGA_TEXT_SIZE]; // the text that is in the picture
     uint64_t blinks; // how often the cursor had changed
+    // Which rows are different since the picture before: from this one up to the one before
+    // "changed_to". If that is 0, it can be all of them.
+    int changed_from, changed_to;
 } VgaPicture;
 
 // "pixels" is NULL if the PC has no memory for high-resolution modes. It must be full of zeros.

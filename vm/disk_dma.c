@@ -95,6 +95,27 @@ bool disk_set_features(Disk *disk)
     return true;
 }
 
+// Moves as many whole sectors as fit in "room" straight between the disk and the guest's memory, all
+// at once. Asking Windows for each sector alone took much longer. Returns how many bytes moved. After
+// a 0, the slow way through "block" has to go on: for a CD, for a piece of memory that ends in the
+// middle of a sector, and for a sector that fails, because the slow way finds out which one it is.
+static uint32_t move_whole_sectors(Disk *disk, uint8_t *bytes, uint32_t room)
+{
+    bool is_between_sectors = disk->position == (disk->is_writing ? 0 : SECTOR_SIZE);
+    if (disk->is_cd || !is_between_sectors) return 0;
+    uint32_t count = room / SECTOR_SIZE;
+    if (count > disk->sectors_left) count = disk->sectors_left;
+    if (!count) return 0;
+    const DiskStorage *storage = &disk->storage;
+    bool worked = disk->is_writing ? storage->write(storage->context, disk->next_sector, count, bytes)
+                                   : storage->read(storage->context, disk->next_sector, count, bytes);
+    if (!worked) return 0;
+    disk->uses += count;
+    disk->next_sector += count;
+    disk->sectors_left -= count;
+    return count * SECTOR_SIZE;
+}
+
 // Goes through the table. Returns false if the memory that it names isn't enough, or isn't
 // there: the guest chose the addresses, and they must not reach the memory of our program.
 static bool move(Disk *disk, uint8_t *memory, size_t memory_size)
@@ -113,6 +134,12 @@ static bool move(Disk *disk, uint8_t *memory, size_t memory_size)
         uint32_t room = size & ~1u ? size & ~1u : 0x10000;
         if ((uint64_t)address + room > memory_size) return false;
         while (room) {
+            uint32_t moved = move_whole_sectors(disk, memory + address, room);
+            if (moved) {
+                address += moved;
+                room -= moved;
+                continue;
+            }
             uint8_t *bytes;
             uint32_t count = disk_dma_part(disk, &bytes);
             if (!count) return true; // all done, or the disk failed and said so

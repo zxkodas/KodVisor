@@ -173,6 +173,8 @@ bool vga_draw_pixels(const Vga *vga, VgaPicture *picture)
     bool is_new = width != picture->width || height != picture->height;
     picture->width = width;
     picture->height = height;
+    picture->changed_from = is_new ? 0 : height;
+    picture->changed_to = is_new ? height : 0;
 
     uint32_t pixel_size = bytes_per_pixel(vga);
     uint64_t row_size = bytes_per_row(vga);
@@ -186,7 +188,8 @@ bool vga_draw_pixels(const Vga *vga, VgaPicture *picture)
         uint32_t *old = picture->pixels + (size_t)y * width;
         if (!is_new && memcmp(old, row, width * sizeof(*row)) == 0) continue;
         memcpy(old, row, width * sizeof(*row));
-        is_new = true;
+        if (y < picture->changed_from) picture->changed_from = y;
+        if (y >= picture->changed_to) picture->changed_to = y + 1;
     }
-    return is_new;
+    return picture->changed_to > 0;
 }

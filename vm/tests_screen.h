@@ -29,6 +29,11 @@ extern const char *screen_log;
 bool screen_log_has(const char *expected);
 const char *screen_read_log(void); // all of it, until the next call
 
+// If the environment variable VM_MEASURE is set, prints how long this VM has run, how much CPU time it
+// used, and the most memory it had. "moment" says what just happened. See tools/measure.ps1. Returns
+// whether it's set, because then a test can leave out what comes afterwards.
+bool screen_measure(HANDLE process, const char *moment);
+
 // Closes its window, as the user does, and checks that the VM ends well.
 void screen_end_vm(HWND window, PROCESS_INFORMATION *process);
 

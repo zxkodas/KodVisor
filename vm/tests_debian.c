@@ -57,6 +57,7 @@ static bool wait_for(HWND window, const Screen *screen, int milliseconds)
 static void use_debian(HWND window, HANDLE vm, int port)
 {
     if (!wait_for(window, &login, BOOT_TIME)) return;
+    screen_measure(vm, "Debian's login");
     Sleep(2000); // it shows its fields a moment before they take keys
     fake_text(window, USER "\t");
     Sleep(500);

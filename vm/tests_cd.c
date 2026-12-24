@@ -19,16 +19,16 @@ enum { DATA, FEATURES, COUNT, LOW, MIDDLE, HIGH, DEVICE, STATUS };
 static uint8_t sectors[BLOCKS * 4][SECTOR_SIZE];
 static int writes;
 
-static bool fake_read(void *context, uint64_t sector, uint8_t *bytes)
+static bool fake_read(void *context, uint64_t sector, uint32_t count, uint8_t *bytes)
 {
-    CHECK(context == sectors && sector < BLOCKS * 4, true);
-    memcpy(bytes, sectors[sector], SECTOR_SIZE);
+    CHECK(context == sectors && sector + count <= BLOCKS * 4, true);
+    memcpy(bytes, sectors[sector], (size_t)count * SECTOR_SIZE);
     return true;
 }
 
-static bool fake_write(void *context, uint64_t sector, const uint8_t *bytes)
+static bool fake_write(void *context, uint64_t sector, uint32_t count, const uint8_t *bytes)
 {
-    (void)context, (void)sector, (void)bytes;
+    (void)context, (void)sector, (void)count, (void)bytes;
     writes++;
     return false;
 }
@@ -377,9 +377,9 @@ static void test_file(void)
     CHECK(problem == NULL, true);
     if (problem) return; // the rest needs the file
     CHECK(storage.sector_count, 8);
-    CHECK(storage.read(storage.context, 4, block), true);
+    CHECK(storage.read(storage.context, 4, 1, block), true);
     CHECK(block[0], 7);
-    CHECK(storage.write(storage.context, 0, block), false); // a CD is never written
+    CHECK(storage.write(storage.context, 0, 1, block), false); // a CD is never written
     // Other programs can still look at it: it doesn't change.
     FILE *other = fopen(path, "rb");
     CHECK(other != NULL, true);

@@ -20,6 +20,24 @@ static void make_title(const Window *window, wchar_t *title)
     swprintf(title, TITLE_ROOM, L"%ls%ls" TITLE, name, *name ? L" - " : L"");
 }
 
+// Asks Windows to let us paint the rows that changed. Often that's only a small part, like a clock
+// or a line of text, and painting the whole picture 30 times per second would be work for nothing.
+static void ask_to_paint(Window *window)
+{
+    const VgaPicture *picture = &window->picture;
+    RECT part;
+    if (!picture->changed_to || !picture->height || !GetClientRect(window->handle, &part)) {
+        InvalidateRect(window->handle, NULL, FALSE);
+        return;
+    }
+    // The window can be bigger or smaller than the picture. Then Windows mixes the colors of rows
+    // that touch, so one more on each side changes too. The 1 at each end is for what the division cuts off.
+    int height = part.bottom;
+    part.top = (picture->changed_from - 1) * height / picture->height - 1;
+    part.bottom = (picture->changed_to + 1) * height / picture->height + 1;
+    InvalidateRect(window->handle, &part, FALSE);
+}
+
 // If the picture is different, Windows will ask us to paint it.
 void window_update(Window *window)
 {
@@ -27,7 +45,7 @@ void window_update(Window *window)
     int width = window->picture.width, height = window->picture.height;
     if (!window->actions.draw(window->context, &window->picture)) return;
     if (width != window->picture.width || height != window->picture.height) size_picture_changed(window);
-    InvalidateRect(window->handle, NULL, FALSE);
+    ask_to_paint(window);
 }
 
 static void paint(Window *window)

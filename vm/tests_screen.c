@@ -5,6 +5,7 @@
 #include "window.h"
 #include "../ui/picture.h"
 
+#include <psapi.h>
 #include <stdlib.h>
 #include <string.h>
 #pragma comment(lib, "user32.lib")
@@ -71,6 +72,23 @@ uint64_t screen_time_used(HANDLE process)
     ULARGE_INTEGER kernel, user; // both have the same two halves as a FILETIME
     GetProcessTimes(process, &created, &ended, (FILETIME *)&kernel, (FILETIME *)&user);
     return (kernel.QuadPart + user.QuadPart) / 10000;
+}
+
+bool screen_measure(HANDLE process, const char *moment)
+{
+    if (!getenv("VM_MEASURE")) return false;
+    FILETIME created, unused, now;
+    GetProcessTimes(process, &created, &unused, &unused, &unused);
+    GetSystemTimeAsFileTime(&now);
+    ULARGE_INTEGER start = {.LowPart = created.dwLowDateTime, .HighPart = created.dwHighDateTime};
+    ULARGE_INTEGER end = {.LowPart = now.dwLowDateTime, .HighPart = now.dwHighDateTime};
+    PROCESS_MEMORY_COUNTERS memory = {.cb = sizeof(memory)};
+    GetProcessMemoryInfo(process, &memory, sizeof(memory));
+    // "In RAM" is what was really there. "Reserved" is what Windows promised, with all of the guest's.
+    printf("measure %s: %.1f s, CPU %.1f s, in RAM %llu MB, reserved %llu MB\n", moment,
+           (end.QuadPart - start.QuadPart) / 1e7, screen_time_used(process) / 1000.0,
+           (unsigned long long)memory.PeakWorkingSetSize >> 20, (unsigned long long)memory.PeakPagefileUsage >> 20);
+    return true;
 }
 
 // When nobody does anything, a guest halts its CPU, and then our VM uses almost none of ours.

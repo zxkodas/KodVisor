@@ -224,6 +224,7 @@ bool vga_draw(Vga *vga, uint64_t now, VgaPicture *picture)
         return false;
     }
     vga->changed = false;
+    picture->changed_from = picture->changed_to = 0; // these modes don't look at each row
     picture->blinks = blinks;
     memcpy(picture->text, vga->text, VGA_TEXT_SIZE);
 

@@ -105,13 +105,10 @@ static bool load_block(Disk *disk)
         atapi_fail(disk, SENSE_NOT_READY, CODE_NO_DISC);
         return false;
     }
-    for (int i = 0; i < parts; i++) {
-        uint64_t sector = (uint64_t)disk->cd.next_block * parts + i;
-        disk->uses++;
-        if (!disk->storage.read(disk->storage.context, sector, disk->cd.data + i * SECTOR_SIZE)) {
-            atapi_fail(disk, SENSE_MEDIUM_ERROR, CODE_UNREADABLE);
-            return false;
-        }
+    disk->uses += parts;
+    if (!disk->storage.read(disk->storage.context, (uint64_t)disk->cd.next_block * parts, parts, disk->cd.data)) {
+        atapi_fail(disk, SENSE_MEDIUM_ERROR, CODE_UNREADABLE);
+        return false;
     }
     disk->cd.next_block++;
     disk->cd.blocks_left--;
