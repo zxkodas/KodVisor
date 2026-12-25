@@ -55,6 +55,7 @@ typedef struct {
     uint8_t table[256];
     uint32_t bar_sizes[PCI_BARS]; // in bytes, a power of 2. 0: this BAR isn't used
     bool is_power; // it's the power chip. See pci_add_power
+    bool is_calling; // it wants the CPU now. See pci_calls
 } PciFunction;
 
 typedef struct {
@@ -88,9 +89,21 @@ PciFunction *pci_add_power(Pci *pci); // see power.h
 PciFunction *pci_add_network(Pci *pci, uint16_t vendor, uint16_t device, uint8_t revision,
                              uint32_t size, uint32_t port_count);
 
+// The disk controller for SATA disks (see ahci.h), with "size" bytes of memory addresses for its
+// registers. The AHCI specification says that they are in BAR 5. It isn't in slot 4, because SeaBIOS
+// and OVMF would give that one the network card's IRQ.
+#define PCI_AHCI_SLOT 5
+#define PCI_AHCI_BAR 5
+PciFunction *pci_add_ahci(Pci *pci, uint32_t size);
+
 // The IRQ that a function calls with, or 0 if it has none. Its wire goes to the ISA bridge, and
 // the BIOS chose there which IRQ that means.
 int pci_irq(const Pci *pci, const PciFunction *function);
+
+// Looks which functions call now. Two of them can share an IRQ, and then it calls while at least
+// one of them does. Returns the IRQs that belong to PCI, one bit for each, and "calling" gets those
+// that call.
+uint32_t pci_calls(const Pci *pci, uint32_t *calling);
 
 // What a function's table says when the PC gets power: no addresses yet, and nothing allowed.
 void pci_reset(Pci *pci);

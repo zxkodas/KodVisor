@@ -111,6 +111,9 @@ const char *bios_load(Machine *machine, const uint8_t *bios, size_t size, bool u
     copy_to_low_memory(machine);
     if (!add_settings(machine, uses_terminal, has_menu)) return "there's no room for its settings";
     machine->ide_function = pci_add_chipset(&machine->pci);
+    // The UEFI is much faster with AHCI: with the old ports, it waits 10 ms after every 32 KB. A BIOS
+    // PC keeps the old ports, because Windows XP and older systems have no driver for AHCI.
+    if (machine->has_uefi) machine->ahci_function = pci_add_ahci(&machine->pci, AHCI_SIZE);
     machine->power_function = pci_add_power(&machine->pci);
     machine->has_bios = true;
     machine->has_local_time = true; // DOS and Windows expect that. Linux prefers UTC
@@ -192,6 +195,12 @@ const char *bios_add_floppy(Machine *machine, const uint8_t *bytes, size_t size)
 
 void bios_add_disk(Machine *machine, const DiskStorage *storage)
 {
+    if (machine->ahci_function) {
+        int port = 0;
+        while (machine->ahci.ports[port].disk.storage.sector_count) port++; // the first empty one
+        ahci_connect(&machine->ahci, port, storage);
+        return;
+    }
     Disk *disk = machine->disks;
     while (disk->storage.sector_count) disk++; // the first cable that is empty
     disk_init(disk, storage);

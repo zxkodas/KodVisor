@@ -1,6 +1,6 @@
 // Starts Alpine, a small Linux, from its CD, and uses what a Linux needs from our PC: the clock in
 // UTC, Intel's network card, the CD drive that locks and ejects its disc, and the power button.
-// With a UEFI, it uses the flash chip and the power button instead.
+// With a UEFI, it uses the flash chip, a hard disk on the AHCI controller, and the power button.
 // The keys go to the window. The answers come from the serial port, because the guest draws its
 // own letters in the window, and we can't read those.
 #include "tests.h"
@@ -117,22 +117,41 @@ static bool log_in(HWND window)
 #define SETTING "KodVisor-6b2f1c52-3b0c-4c0e-9d5e-2f6a5d1c7e11"
 #define SETTINGS_FOLDER "/sys/firmware/efi/efivars/"
 
-static bool use_flash(HWND window)
+static bool save_setting(HWND window)
 {
-    if (!run(window, "printf '\\007\\000\\000\\000%s' it-stays >" SETTINGS_FOLDER SETTING "; echo saved-$?-end",
-             "saved-0-end")) return false;
+    return run(window, "printf '\\007\\000\\000\\000%s' it-stays >" SETTINGS_FOLDER SETTING "; echo saved-$?-end",
+               "saved-0-end");
+}
+
+// The hard disk is on the AHCI controller, which calls with IRQ 10. Alpine fills 20 MB of it with
+// random bytes. After them comes their checksum, to compare after the restart.
+static bool fill_disk(HWND window)
+{
+    return run(window, "grep '^ *10:.*ahci' /proc/interrupts; echo irq-$?-end", "irq-0-end")
+        && run(window, "head -c 20971520 /dev/urandom >r; cat r >/dev/sda && md5sum <r | "
+               "dd of=/dev/sda bs=1M seek=20; sync; echo filled-$?-end", "filled-0-end");
+}
+
+static bool check_disk(HWND window)
+{
+    return run(window, "head -c 20971520 /dev/sda | md5sum >a; dd if=/dev/sda bs=1M skip=20 count=1 | "
+               "head -n 1 >b; cmp a b; echo same-$?-end", "same-0-end");
+}
+
+static bool restart(HWND window)
+{
     fake_text(window, "reboot\r");
     if (!expect_answer("[the guest restarts]", 60000)) return false;
     since = "[the guest restarts]";
-    return log_in(window) && run(window, "cat " SETTINGS_FOLDER SETTING, "it-stays");
+    return log_in(window);
 }
 
 int main(int argc, char **argv)
 {
     // vm.exe, the BIOS or UEFI, the graphics card's program, the CD and a file for the VM's output.
-    // For a UEFI also a file for its settings, which doesn't exist yet
-    if (argc != 6 && argc != 7) return 2;
-    const char *settings = argc == 7 ? argv[6] : NULL;
+    // For a UEFI also a file for its settings, which doesn't exist yet, and an empty disk
+    if (argc != 6 && argc != 8) return 2;
+    const char *settings = argc == 8 ? argv[6] : NULL;
     if (!screen_prepare(argv[3])) return 1;
     char options[1024];
     port = web_start();
@@ -141,7 +160,7 @@ int main(int argc, char **argv)
              port, argv[4], argv[3], argv[2]);
     if (settings) {
         size_t used = strlen(options);
-        snprintf(options + used, sizeof(options) - used, " --uefi-settings \"%s\"", settings);
+        snprintf(options + used, sizeof(options) - used, " --uefi-settings \"%s\" --disk \"%s\"", settings, argv[7]);
     }
     screen_log = argv[5];
     PROCESS_INFORMATION process;
@@ -150,7 +169,10 @@ int main(int argc, char **argv)
         CHECK(window != NULL, true);
         if (window && log_in(window)) {
             if (settings) {
-                use_flash(window);
+                if (save_setting(window) && fill_disk(window) && restart(window)) {
+                    run(window, "cat " SETTINGS_FOLDER SETTING, "it-stays");
+                    check_disk(window);
+                }
             } else {
                 check_clock(window);
                 use_network(window);
@@ -164,7 +186,7 @@ int main(int argc, char **argv)
     if (failures) return 1; // and the file stays, to see what happened
     remove(screen_log);
     printf("ok      Alpine starts from its CD %s and the power button: %d checks\n",
-           settings ? "with a UEFI, and uses its settings, a restart"
+           settings ? "with a UEFI, and uses its settings, an AHCI disk, a restart"
                     : "and uses the clock, the network, the CD drive", checks);
     return 0;
 }

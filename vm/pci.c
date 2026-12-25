@@ -11,6 +11,7 @@
 #define HOST_BRIDGE 0x1237 // the 440FX, which connects the CPU, the memory and the bus
 #define ISA_BRIDGE 0x7000  // the PIIX3, a chip with the parts of older PCs
 #define IDE 0x7010         // its second function: the two cables for disks
+#define AHCI 0x2922        // the disk controller of the ICH9, a newer chip. QEMU has the same one
 #define POWER 0x7113       // from the newer PIIX4, because the PIIX3 has no ACPI
 
 #define ISA_SLOT 1
@@ -109,6 +110,17 @@ PciFunction *pci_add_network(Pci *pci, uint16_t vendor, uint16_t device, uint8_t
     return card;
 }
 
+PciFunction *pci_add_ahci(Pci *pci, uint32_t size)
+{
+    // Class 1: storage. Subclass 6: SATA. The last byte: it speaks AHCI. Systems choose their
+    // driver by these three, not by the maker.
+    PciFunction *ahci = pci_add(pci, PCI_AHCI_SLOT, 0, INTEL, AHCI, 0x010601);
+    if (!ahci) return NULL;
+    pci_add_bar(ahci, PCI_AHCI_BAR, size, 0);
+    ahci->table[PCI_IRQ_PIN] = 1;
+    return ahci;
+}
+
 int pci_irq(const Pci *pci, const PciFunction *function)
 {
     int pin = function->table[PCI_IRQ_PIN];
@@ -122,6 +134,19 @@ int pci_irq(const Pci *pci, const PciFunction *function)
         return choice & 0x80 ? 0 : choice & 0xF; // bit 7: the wire leads nowhere
     }
     return 0;
+}
+
+uint32_t pci_calls(const Pci *pci, uint32_t *calling)
+{
+    uint32_t used = 0;
+    *calling = 0;
+    for (int i = 0; i < pci->count; i++) {
+        int irq = pci_irq(pci, &pci->functions[i]);
+        if (!irq) continue; // it never calls, or the BIOS hasn't chosen its IRQ yet
+        used |= 1u << irq;
+        if (pci->functions[i].is_calling) *calling |= 1u << irq;
+    }
+    return used;
 }
 
 void pci_reset(Pci *pci)

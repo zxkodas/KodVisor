@@ -93,9 +93,11 @@ if ((Test-Path $bios) -and (Test-Path $alpine)) {
     Invoke-TestProgram 'vm-tests-alpine' "$build\vm.exe" $bios $vgabios $alpine "$build\tests-alpine.log"
     if (Test-Path $uefi) {
         $settings = "$build\tests-uefi-settings.bin"
-        if (Test-Path $settings) { Remove-Item $settings }
-        Invoke-TestProgram 'vm-tests-alpine' "$build\vm.exe" $uefi $vgabios $alpine "$build\tests-uefi.log" $settings
-        if (Test-Path $settings) { Remove-Item $settings }
+        $uefiDisk = "$build\tests-uefi.img"
+        foreach ($old in $settings, $uefiDisk) { if (Test-Path $old) { Remove-Item $old } }
+        Test-Guest 'a disk for the UEFI is made' @('--new-disk', $uefiDisk, 64) "$uefiDisk is now an empty disk of 64 MB" 0
+        Invoke-TestProgram 'vm-tests-alpine' "$build\vm.exe" $uefi $vgabios $alpine "$build\tests-uefi.log" $settings $uefiDisk
+        foreach ($old in $settings, $uefiDisk) { if (Test-Path $old) { Remove-Item $old } }
     } else {
         Write-Result 'UEFI' $false 'It is missing. Run tools\get-pc.ps1 to download it.'
     }

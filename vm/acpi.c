@@ -13,7 +13,9 @@
 
 #include <string.h>
 
-#define NETWORK_IRQ 11 // what SeaBIOS chooses for a card in slot 3. See pci_irq
+// What SeaBIOS and OVMF choose for the slots 3 and 5. See pci_irq.
+#define NETWORK_IRQ 11
+#define AHCI_IRQ 10
 
 #define TABLES_FILE "etc/acpi/tables"
 #define RSDP_FILE "etc/acpi/rsdp"
@@ -114,6 +116,18 @@ static void add_old_device(Aml *aml, const char *name, uint16_t kind, uint16_t p
     aml_close(aml, device);
 }
 
+// Says which IRQ a PCI device has. The entry says: this slot with all its functions, the first wire
+// (0), the IRQ directly (0), and which one.
+static void add_pci_irq(Aml *aml, int slot, int irq)
+{
+    size_t entry = aml_open_package(aml, 4);
+    aml_number(aml, slot << 16 | 0xFFFF);
+    aml_number(aml, 0);
+    aml_number(aml, 0);
+    aml_number(aml, irq);
+    aml_close(aml, entry);
+}
+
 static void add_pci_bus(Aml *aml, bool has_uefi)
 {
     size_t bus = aml_open_device(aml, "PCI0");
@@ -133,16 +147,11 @@ static void add_pci_bus(Aml *aml, bool has_uefi)
     // Where SeaBIOS puts the rest, or OVMF.
     aml_offers(aml, AML_MEMORY, has_uefi ? 0x80000000 : 0xE0000000, 0xFEBFFFFF);
     aml_close_buffer(aml, uses);
-    // Which IRQ each PCI device has. Only the network card uses one. Its entry says: slot 3 with all
-    // its functions, the first wire (0), the IRQ directly (0), and which one.
+    // Only a PC with a UEFI has the AHCI controller. See bios_load.
     aml_name(aml, "_PRT");
-    size_t irqs = aml_open_package(aml, 1);
-    size_t entry = aml_open_package(aml, 4);
-    aml_number(aml, PCI_NETWORK_SLOT << 16 | 0xFFFF);
-    aml_number(aml, 0);
-    aml_number(aml, 0);
-    aml_number(aml, NETWORK_IRQ);
-    aml_close(aml, entry);
+    size_t irqs = aml_open_package(aml, has_uefi ? 2 : 1);
+    add_pci_irq(aml, PCI_NETWORK_SLOT, NETWORK_IRQ);
+    if (has_uefi) add_pci_irq(aml, PCI_AHCI_SLOT, AHCI_IRQ);
     aml_close(aml, irqs);
 
     // The chip with the parts of older PCs. It's in slot 1, function 0 of the bus.

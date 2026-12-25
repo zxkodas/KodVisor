@@ -27,7 +27,7 @@ const char *bios_add_setup(Machine *machine, const uint8_t *program, size_t size
 const char *bios_add_floppy(Machine *machine, const uint8_t *bytes, size_t size);
 
 // Adds a hard disk. There's room for DISK_CABLES of them. The BIOS starts the system that is on
-// the first one.
+// the first one. With a UEFI, it goes on the AHCI controller, and otherwise on an IDE cable.
 void bios_add_disk(Machine *machine, const DiskStorage *storage);
 
 // Adds a CD drive, with a disc in it. It goes on the second cable, so a hard disk can only be on

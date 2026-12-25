@@ -88,6 +88,44 @@ void test_pci(void)
     CHECK(pci_irq(&pci, network), 0);
     CHECK(pci_irq(&pci, vga), 0); // it never calls
 
+    // The AHCI controller in slot 5 has the first wire of the bus, so another IRQ. Its registers are
+    // in BAR 5.
+    PciFunction *ahci = pci_add_ahci(&pci, 0x1000);
+    CHECK(read_at(&pci, 5, 0, PCI_REVISION, 4) >> 8, 0x010601);
+    CHECK(read_at(&pci, 5, 0, PCI_IRQ_PIN, 1), 1);
+    write_at(&pci, 1, 0, 0x60, 4, 0x0B0B0A0A); // what SeaBIOS and OVMF choose
+    CHECK(pci_irq(&pci, ahci), 10);
+    CHECK(pci_irq(&pci, network), 11);
+    const int ahci_bar = PCI_BAR0 + PCI_AHCI_BAR * 4;
+    write_at(&pci, 5, 0, ahci_bar, 4, 0xFFFFFFFF);
+    CHECK(read_at(&pci, 5, 0, ahci_bar, 4), 0xFFFFF000);
+    write_at(&pci, 5, 0, ahci_bar, 4, 0x80020000);
+    CHECK(pci_memory_address(ahci, PCI_AHCI_BAR), 0);
+    write_at(&pci, 5, 0, PCI_COMMAND, 2, PCI_USES_MEMORY);
+    CHECK(pci_memory_address(ahci, PCI_AHCI_BAR), 0x80020000);
+
+    // Each one calls with its own IRQ.
+    uint32_t calling;
+    CHECK(pci_calls(&pci, &calling), 1 << 10 | 1 << 11);
+    CHECK(calling, 0);
+    ahci->is_calling = true;
+    pci_calls(&pci, &calling);
+    CHECK(calling, 1 << 10);
+    // If they share one, it calls until both are quiet.
+    write_at(&pci, 1, 0, 0x60, 1, 11);
+    network->is_calling = true;
+    CHECK(pci_calls(&pci, &calling), 1 << 11);
+    CHECK(calling, 1 << 11);
+    ahci->is_calling = false;
+    pci_calls(&pci, &calling);
+    CHECK(calling, 1 << 11);
+    network->is_calling = false;
+    pci_calls(&pci, &calling);
+    CHECK(calling, 0);
+    // A wire that leads nowhere belongs to nobody.
+    write_at(&pci, 1, 0, 0x60, 4, 0x80808080);
+    CHECK(pci_calls(&pci, &calling), 0);
+
     // The BIOS asks how much memory the card needs: it writes all 1s, and the bits that stay 0
     // say the size. Bit 3 says that the memory works like RAM.
     write_at(&pci, 2, 0, PCI_BAR0, 4, 0xFFFFFFFF);

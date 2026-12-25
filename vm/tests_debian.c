@@ -7,7 +7,7 @@
 
 #define WIDTH 1024
 #define HEIGHT 768
-#define BOOT_TIME 240000 // milliseconds. It takes about a minute, and more if the PC is busy
+#define BOOT_TIME 240000 // milliseconds. It takes about 25 seconds, and more if the PC is busy
 #define DESKTOP_TIME 120000
 
 // The names from the lesson. They are only for this test machine.

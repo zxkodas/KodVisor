@@ -101,6 +101,7 @@ bool machine_create(Machine *machine, size_t memory_size,
     network_init(&machine->network, machine, send_to_guest, send_to_world);
     if (!hv_create(&machine->hv, memory_size, machine, bus_use_address, bus_use_port)) return false;
     init_devices(machine);
+    ahci_init(&machine->ahci, machine->hv.memory, machine->hv.memory_size);
     if (!alarm_create(&machine->alarm, machine, stop_guest)) {
         snprintf(machine->hv.error, sizeof(machine->hv.error), "starting the alarm failed");
         return false;
@@ -138,6 +139,7 @@ void machine_reset(Machine *machine)
         Disk *disk = &machine->disks[i];
         if (disk->storage.sector_count || disk->is_cd) disk_restart(disk);
     }
+    ahci_restart(&machine->ahci);
     bus_unlock_disks(machine);
     // The network isn't part of the PC, so it doesn't restart. Its old connections get no more
     // answers from the guest, and end.
@@ -194,6 +196,11 @@ bool machine_look_at_disks(const Machine *machine, bool is_cd, uint32_t *uses)
         const Disk *disk = &machine->disks[i];
         if (!disk->storage.sector_count || disk->is_cd != is_cd) continue;
         is_there = true;
+        *uses += disk->uses;
+    }
+    for (int i = 0; i < AHCI_PORTS && !is_cd; i++) {
+        const Disk *disk = &machine->ahci.ports[i].disk;
+        if (disk->storage.sector_count) is_there = true;
         *uses += disk->uses;
     }
     return is_there;
@@ -271,17 +278,6 @@ static void update_power(Machine *machine)
     else pic_cancel(&machine->pic, IRQ_POWER);
 }
 
-static void update_network(Machine *machine)
-{
-    if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);
-    if (!machine->network_function) return;
-    int irq = pci_irq(&machine->pci, machine->network_function);
-    if (!irq) return; // the BIOS hasn't chosen it yet
-    // PCI devices also call until the guest has done something about it.
-    if (intel_card_is_calling(&machine->intel_card)) pic_raise(&machine->pic, irq);
-    else pic_cancel(&machine->pic, irq);
-}
-
 static void set_alarm(Machine *machine)
 {
     uint64_t next = machine->network.tcp.next_time; // both use the same "never"
@@ -353,7 +349,8 @@ MachineResult machine_run(Machine *machine, const HvStart *start, HvStop *last)
         update_power(machine);
         nat_update(&machine->nat);
         tcp_update(&machine->network.tcp, alarm_now()); // after the NAT, which gives it data
-        update_network(machine);
+        if (netcard_take_call(&machine->card)) pic_raise(&machine->pic, IRQ_NETWORK);
+        bus_update_pci_calls(machine);
         bool woke = false;
         if (!give_interrupt(machine, last, &woke)) return MACHINE_FAILED;
         if (woke) halted = false;

@@ -2,6 +2,7 @@
 #ifndef MACHINE_H
 #define MACHINE_H
 
+#include "ahci.h"
 #include "alarm.h"
 #include "devices.h"
 #include "disk.h"
@@ -26,10 +27,12 @@ typedef struct {
     Pit pit;
     Rtc rtc;
     Disk disks[DISK_CABLES]; // see bios_add_disk
+    Ahci ahci; // the other place for hard disks. Only used if there is ahci_function
     Settings settings; // empty if there is no BIOS
     Pci pci;           // empty too
     PciFunction *vga_function; // the graphics card on it, or NULL
     PciFunction *ide_function; // the disks' chip on it, or NULL
+    PciFunction *ahci_function; // the newer chip for disks on it, or NULL
     PciFunction *power_function; // the power chip on it, or NULL
     PciFunction *network_function; // the Intel network card on it, or NULL
     Power power;

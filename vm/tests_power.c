@@ -127,8 +127,35 @@ static const uint8_t *follow(const SettingsFile *tables, const uint8_t *at, cons
     return table;
 }
 
+// Counts how often these bytes are in the tables of a PC with a BIOS or a UEFI.
+static int count_in_tables(bool has_uefi, const char *bytes, size_t size)
+{
+    static Settings settings;
+    int count = 0;
+    CHECK(acpi_add_tables(&settings, has_uefi), true);
+    const SettingsFile *tables = find_file(&settings, "etc/acpi/tables");
+    for (size_t i = 0; tables && i + size <= tables->size; i++) {
+        if (memcmp(tables->bytes + i, bytes, size) == 0) count++;
+    }
+    settings_destroy(&settings);
+    return count;
+}
+
+// Which IRQ the PCI devices have. The AHCI controller is only there with a UEFI.
+static void test_pci_irqs(void)
+{
+    // A list of 4 numbers: the slot in the upper half of the first one, and the IRQ at the end.
+    static const char network[] = "\x12\x4E\x00\x04\x0C\xFF\xFF\x03\x00\x0A\0\x0A\0\x0A\x0B";
+    static const char ahci[] = "\x12\x4E\x00\x04\x0C\xFF\xFF\x05\x00\x0A\0\x0A\0\x0A\x0A";
+    CHECK(count_in_tables(false, network, sizeof(network) - 1), 1);
+    CHECK(count_in_tables(false, ahci, sizeof(ahci) - 1), 0);
+    CHECK(count_in_tables(true, network, sizeof(network) - 1), 1);
+    CHECK(count_in_tables(true, ahci, sizeof(ahci) - 1), 1);
+}
+
 void test_acpi(void)
 {
+    test_pci_irqs();
     static Settings settings;
     CHECK(acpi_add_tables(&settings, false), true);
     const SettingsFile *orders = find_file(&settings, "etc/table-loader");

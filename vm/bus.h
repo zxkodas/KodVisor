@@ -13,6 +13,9 @@ bool bus_use_address(void *context, uint64_t address, uint8_t size, bool is_writ
 // where its table says.
 void bus_pci_changed(Machine *machine);
 
+// Passes the calls of the PCI devices on to the PIC. The main loop does it before the guest runs.
+void bus_update_pci_calls(Machine *machine);
+
 // Two threads use the graphics card and the keyboard chip: the main one, and the window's.
 // Whoever uses them takes the lock first. Then the other one waits until it's free again.
 void bus_lock(Machine *machine);

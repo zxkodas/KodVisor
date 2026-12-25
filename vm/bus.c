@@ -68,6 +68,25 @@ static uint8_t use_keyboard(Machine *machine, uint16_t port, bool is_write, uint
     return answer;
 }
 
+// The registers of the AHCI controller. Returns false if the address isn't one of them.
+static bool use_ahci(Machine *machine, uint64_t address, uint8_t size, bool is_write, uint64_t *value)
+{
+    uint64_t first = pci_memory_address(machine->ahci_function, PCI_AHCI_BAR);
+    if (!first || address < first || address >= first + AHCI_SIZE) return false;
+    uint32_t offset = (uint32_t)(address - first);
+    bus_lock_disks(machine);
+    if (!is_write) {
+        *value = ahci_read(&machine->ahci, offset) >> 8 * (offset & 3);
+        // Some registers are pairs, and a 64-bit guest may read both at once.
+        if (size == 8) *value |= (uint64_t)ahci_read(&machine->ahci, offset + 4) << 32;
+    } else if (size >= 4) { // the specification only allows whole registers
+        ahci_write(&machine->ahci, offset, (uint32_t)*value);
+        if (size == 8) ahci_write(&machine->ahci, offset + 4, (uint32_t)(*value >> 32));
+    }
+    bus_unlock_disks(machine);
+    return true;
+}
+
 // Finds the device that owns a memory address. Returns false if there is none.
 bool bus_use_address(void *context, uint64_t address, uint8_t size, bool is_write, uint64_t *value)
 {
@@ -98,6 +117,7 @@ bool bus_use_address(void *context, uint64_t address, uint8_t size, bool is_writ
         else *value = intel_card_read(&machine->intel_card, offset) >> 8 * (offset & 3);
         return true;
     }
+    if (machine->ahci_function && use_ahci(machine, address, size, is_write, value)) return true;
     if (address < NETCARD_ADDRESS || address >= NETCARD_ADDRESS + NETCARD_SIZE) {
         // Nothing is here. A BIOS tries such addresses on purpose, to find devices, and
         // real PCs answer with all bits on. KodasOS and Linux don't, so for them it's a bug.
@@ -172,6 +192,24 @@ static bool use_disk(Machine *machine, uint16_t port, uint8_t size, bool is_writ
         return true;
     }
     return false;
+}
+
+void bus_update_pci_calls(Machine *machine)
+{
+    if (machine->network_function) {
+        machine->network_function->is_calling = intel_card_is_calling(&machine->intel_card);
+    }
+    if (machine->ahci_function) {
+        machine->ahci_function->is_calling = ahci_is_calling(&machine->ahci);
+    }
+    // PCI devices call until the guest has done something about it, unlike the older ones, which
+    // call once.
+    uint32_t calling, used = pci_calls(&machine->pci, &calling);
+    for (int irq = 0; irq < 16; irq++) {
+        if (!(used >> irq & 1)) continue;
+        if (calling >> irq & 1) pic_raise(&machine->pic, irq);
+        else pic_cancel(&machine->pic, irq);
+    }
 }
 
 void bus_pci_changed(Machine *machine)
