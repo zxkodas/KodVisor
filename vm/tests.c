@@ -112,6 +112,7 @@ int main(void)
     test_disk();
     test_cd();
     test_dma();
+    test_ahci();
     test_keyboard();
     test_mouse();
     test_vga();

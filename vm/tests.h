@@ -29,6 +29,7 @@ void test_flash(void); // in tests_flash.c
 void test_disk(void); // in tests_disk.c
 void test_cd(void); // in tests_cd.c
 void test_dma(void); // in tests_dma.c
+void test_ahci(void); // in tests_ahci.c
 void test_keyboard(void); // in tests_keyboard.c
 void test_mouse(void); // in tests_mouse.c
 void test_vga(void); // in tests_vga.c

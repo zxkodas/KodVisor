@@ -99,7 +99,8 @@ bool disk_set_features(Disk *disk)
 // at once. Asking Windows for each sector alone took much longer. Returns how many bytes moved. After
 // a 0, the slow way through "block" has to go on: for a CD, for a piece of memory that ends in the
 // middle of a sector, and for a sector that fails, because the slow way finds out which one it is.
-static uint32_t move_whole_sectors(Disk *disk, uint8_t *bytes, uint32_t room)
+// The AHCI controller uses it too.
+uint32_t disk_move_whole_sectors(Disk *disk, uint8_t *bytes, uint32_t room)
 {
     bool is_between_sectors = disk->position == (disk->is_writing ? 0 : SECTOR_SIZE);
     if (disk->is_cd || !is_between_sectors) return 0;
@@ -134,7 +135,7 @@ static bool move(Disk *disk, uint8_t *memory, size_t memory_size)
         uint32_t room = size & ~1u ? size & ~1u : 0x10000;
         if ((uint64_t)address + room > memory_size) return false;
         while (room) {
-            uint32_t moved = move_whole_sectors(disk, memory + address, room);
+            uint32_t moved = disk_move_whole_sectors(disk, memory + address, room);
             if (moved) {
                 address += moved;
                 room -= moved;

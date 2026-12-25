@@ -1,4 +1,4 @@
-// What disk.c, atapi.c and disk_dma.c share: the ports of a cable, the numbers of its status and
+// What disk.c, atapi.c, disk_dma.c and ahci.c share: the ports of a cable, the numbers of its status and
 // errors, and the steps of a move by DMA.
 #ifndef DISK_PORTS_H
 #define DISK_PORTS_H
@@ -14,6 +14,8 @@ bool disk_set_features(Disk *disk);
 uint32_t disk_dma_part(Disk *disk, uint8_t **bytes);
 void disk_dma_moved(Disk *disk, uint32_t count); // "count" of those bytes are done
 bool disk_dma_end(Disk *disk); // ends the command. False if the memory had too little room
+// Many sectors at once, straight between the disk and "bytes". Returns how many bytes moved.
+uint32_t disk_move_whole_sectors(Disk *disk, uint8_t *bytes, uint32_t room);
 
 // The ports.
 enum {
