@@ -153,6 +153,7 @@ Each lesson is about one page. It explains one idea, shows where it is in the co
 18. [Alpine and Debian from their CDs](docs/lessons/18-linux-cds.md)
 19. [UEFI](docs/lessons/19-uefi.md): what came after the BIOS
 20. [Debian with a desktop](docs/lessons/20-debian.md)
+21. [AHCI](docs/lessons/21-ahci.md): why Debian starts faster now
 
 The comments in the code say *why* something is done, in plain words.
 

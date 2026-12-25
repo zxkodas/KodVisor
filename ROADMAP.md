@@ -82,9 +82,10 @@
     - **Times** (`tools/measure.ps1` on 2026-12-25, average of 3 runs each, old and new in turns): Debian's login 57.7 s before and 22.2 s after, with 54.5 s and 18.9 s of CPU time. XP, which stays on IDE, 16.2 s both times.
     - **Tried first on a copy of the installed Debian:** it wrote 1.7 GB in 11288 files and restarted, and all checksums were right. `dpkg --verify` found no changed file. Then the old `vm.exe`, with IDE, read the same disk in Alpine: `e2fsck` found no errors, and the checksums of the files that were still there were right. Two hard disks and a CD at the same time also worked, by hand in Alpine.
     - Not checked: pulling the plug in the middle of a write, and any guest other than Alpine and Debian.
-  - [ ] **7.3 A new Debian, and the lesson** (Sonnet, low). Install Debian from its CD on a new disk with the launcher, start it, and write `docs/lessons/21-ahci.md`. Lesson 20 says that AHCI is an idea: change that.
+  - [x] **7.3 A new Debian, and the lesson.** Debian 13.8 with Xfce was installed on 2026-12-25 on an empty AHCI disk, with the launcher alone (UEFI, 1536 MB, 10 GB), in about 13 minutes. Claude pressed the keys on a hidden desktop. It restarted from its own entry in the flash chip. Linux uses the `ahci` driver with IRQ 10. It found no disk errors and no failed services, and `dpkg --verify` found no wrong file. The power button turned it off. The next start, with the CD in the drive again, took 21 seconds until the login. The test machine is deleted again. The lesson is `docs/lessons/21-ahci.md`.
+    - Not checked: installing without the internet, and two disks through the launcher.
 
-**Next:** step 7.3 (Sonnet, low). Other ideas for stage 7: more than one CPU, which needs the IOAPIC; and a mouse that doesn't have to be caught. Stage 3 stays open until the user has tried `ssh` and `apk add`.
+**Next:** a plan for the rest of stage 7, which the user approves first (Opus, medium). Ideas: more than one CPU, which needs the IOAPIC; and a mouse that doesn't have to be caught. Stage 3 stays open until the user has tried `ssh` and `apk add`.
 
 ## Stages
 

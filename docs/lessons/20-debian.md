@@ -29,15 +29,15 @@ Debian downloads about 1200 packages. All of it took 15 minutes on the PC where 
 
 "Turn off" and then "Shut down" presses the PC's power button ([lesson 14](14-acpi.md)). Xfce hears it and asks what to do, as on a laptop. Choose its "Shut Down". Our own "Turn off" pulls the plug instead.
 
-## Why does the start take a minute?
+## Why did the start take a minute?
 
-More than half of that minute, the screen says "Loading initial ramdisk". We measured it instead of guessing:
+When this lesson was written, Debian needed about a minute until its login. More than half of that, the screen said "Loading initial ramdisk". We measured it instead of guessing:
 
 1. We counted what the guest does each second. The disk moved only 2.3 MB per second, and the CPU stopped 100,000 times.
 2. Each piece of 32 KB took 14 milliseconds. Moving it takes much less.
 3. The UEFI's source code has the answer. After each read from an old IDE disk, it waits 10 milliseconds, for the disks of the 1990s.
 
-Linux has its own driver and doesn't wait, so everything is fast later. A UEFI doesn't wait with a newer kind of disk controller, called **AHCI**. That's an idea for the next stage.
+Linux has its own driver and doesn't wait, so everything is fast later. A UEFI doesn't wait with a newer kind of disk controller, called **AHCI**. Our PC has one since [lesson 21](21-ahci.md), and now Debian needs less than half a minute.
 
 This is a good habit: when something is slow, count first. We had thought of our own disk code, and making that faster wouldn't have changed anything.
 
